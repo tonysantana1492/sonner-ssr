@@ -19,11 +19,14 @@ try {
   await page.goto(url, { waitUntil: 'networkidle' });
   await press('Create user');
   await toast('Enter a name from 1 to 40 characters');
-  await page.getByLabel('Name').fill('Ada');
+  const name = 'Ada <b>Example</b>';
+  await page.getByLabel('Name').fill(name);
   await press('Create user');
   await page.waitForURL('**/users');
   await toast('User created');
-  await page.getByRole('heading', { name: 'Ada' }).waitFor();
+  await page.getByRole('heading', { name }).waitFor();
+  await page.locator('[data-sonner-toast]').getByText(name, { exact: true }).waitFor();
+  assert.equal(await page.locator('[data-sonner-toast] b').count(), 0);
   assert.equal((await page.context().cookies()).filter((c) => c.name.includes('ssrflash-')).length, 0);
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal(await page.locator('[data-sonner-toast]').count(), 0);
@@ -67,6 +70,18 @@ try {
   await toast('Signed in');
   await press('Sign out');
   await toast('Signed out');
+  // A POST without navigation queues a message for the next page in this browser.
+  const session = new URL('/session', url).href;
+  const post = (origin) => page.request.post(session, { headers: { origin }, maxRedirects: 0 });
+  assert.equal((await post('https://other.example')).status(), 403);
+  assert.equal((await post(new URL(url).origin)).status(), 303);
+  const tab = await page.context().newPage();
+  await tab.goto(url);
+  await tab.locator('[data-sonner-toast]').getByText('Signed in', { exact: true }).waitFor();
+  await tab.close();
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Sign out' }).waitFor();
+  assert.equal(await page.locator('[data-sonner-toast]').count(), 0);
   assert.deepEqual(errors, []);
   console.log('Browser checks passed');
 } finally {
