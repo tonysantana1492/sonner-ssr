@@ -16,7 +16,6 @@ jobs:
         mode: [dev, production]
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      TEST_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,7 +30,11 @@ jobs:
         with:
           name: coverage-${{ matrix.mode }}
           path: coverage.txt
-      - run: echo "SONNER_SSR_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Set a temporary test secret
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          echo "SONNER_SSR_SECRET=$secret" >> "$GITHUB_ENV"
       - run: npm run pack:demo
       - run: pnpm exec playwright install --with-deps chromium
       - if: matrix.mode == 'production'

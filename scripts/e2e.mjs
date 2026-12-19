@@ -89,18 +89,9 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Sign out' }).waitFor();
   assert.equal(await page.locator('[data-sonner-toast]').count(), 0);
-  // Simulate a queue left by a previous session. The save must still redirect.
-  const secure = process.env.TEST_MODE === 'production';
-  const prefix = secure ? '__Host-ssrflash-' : 'ssrflash-';
-  await context.addCookies(
-    Array.from({ length: 6 }, () => ({
-      url,
-      name: prefix + crypto.randomUUID(),
-      value: 'invalid',
-      secure,
-    })),
-  );
-  assert.equal((await context.cookies()).filter((c) => c.name.startsWith(prefix)).length, 6);
+  // Queue six genuine writes without navigating. A seventh must still allow the save.
+  for (let i = 0; i < 6; i++) assert.equal((await post(new URL(url).origin)).status(), 303);
+  assert.equal((await context.cookies()).filter((c) => c.name.includes('ssrflash-')).length, 6);
   await page.getByLabel('Name').fill('Grace');
   await press('Create user');
   await page.waitForURL('**/users');

@@ -18,4 +18,4 @@ I chose a readable cookie so the receiver can clear it without another POST. Thi
 
 The beta keeps an action result distinct from its wording. Two clicks can legitimately produce the same message. A delivery ID filters repeats of the same event. Optional content grouping handles bursts. The renderer remains replaceable, and no React code is required for the core.
 
-The initial local checks included 100 isolated concurrent request jars. The core measured 706 bytes minified and gzipped, excluding peers. The [benchmark notes](benchmarks.md) explain how to reproduce the measurements. I would especially welcome small examples where navigation, account switching or parallel tabs produce surprising behavior.
+The initial local checks included 100 isolated concurrent request jars. The core measured 746 bytes minified and gzipped, excluding peers. The [benchmark notes](benchmarks.md) explain how to reproduce the measurements. I would especially welcome small examples where navigation, account switching or parallel tabs produce surprising behavior.

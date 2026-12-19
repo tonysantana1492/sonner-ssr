@@ -6,37 +6,34 @@ Send a notification from a Next.js Server Action and show it on the destination 
 
 ## Try the beta locally
 
-With Node 24 and pnpm 12.23.0, run `pnpm install --frozen-lockfile --ignore-scripts` and `npm pack` from this checkout. In your existing Next.js 16 / React 19 app, install the resulting tarball and Sonner.
+[Read the documentation](https://tonysantana1492.github.io/sonner-ssr/). In an existing Next.js 16 / React 19 App Router project with Git and Node 24, install the beta from the review branch. npm runs the TypeScript build during installation. Pin a reviewed commit in place of the branch for reproducible builds.
 
 ```sh
-npm install /path/to/sonner-ssr-2.0.0-beta.1.tgz sonner@2
+npm install git+https://github.com/tonysantana1492/sonner-ssr.git#feat/server-flash-v2 sonner@2.0.8
 openssl rand -hex 32
 ```
 
 Save the random output as `SONNER_SSR_SECRET` in your server environment. Keep it consistent across replicas and private. Never prefix it with `NEXT_PUBLIC_` or pass it to a client component.
 
-Mount a single Sonner toaster before the receiver in the nearest shared dynamic layout.
+Add one component to a shared dynamic layout.
 
 ```tsx
 // app/layout.tsx
-import { Suspense } from 'react';
-import { Toaster } from 'sonner';
-import { FlashToaster } from 'sonner-ssr/next';
+import { Notifications } from 'sonner-ssr/next';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
         {children}
-        <Toaster />
-        <Suspense fallback={null}>
-          <FlashToaster durations={{ error: 8000 }} />
-        </Suspense>
+        <Notifications durations={{ error: 8000 }} />
       </body>
     </html>
   );
 }
 ```
+
+Already have a Sonner toaster? Keep it and put `<FlashToaster />` from `sonner-ssr/next` after it inside Suspense. Use only one of these two setups.
 
 Write before redirecting. This example uses a public message suitable for anyone sharing the same browser.
 
@@ -154,14 +151,14 @@ Any synchronous `(event: Flash) => void` can replace the adapter. Render strings
 | --- | --- |
 | `sonner-ssr` or `/core` | `createFlash(type, title, options?, ttlSeconds?)`, `isFlash(value, now?)`, plain types. No React dependency. |
 | `/transport` | `createTransport({ secret, scope, ttl?, secure? })` returns async `write(jar, type, title, options?)` and `read(jar)`. Cookie jars must expose pending writes through getAll. |
-| `/server` | `createServer(config?)`, `readFlashes()`, `toast.success/error/info/warning(title, options?)` returning a promise of the toast ID. Next.js only. |
-| `/next` | `FlashToaster` server component accepts server config, durations and dedupeMs. |
+| `/server` | `createServer(config?)`, `readFlashes()`, `toast.success/error/info/warning(title, options?)` resolving to the toast ID or null if full. Next.js only. |
+| `/next` | `Notifications` mounts the viewport and receiver. `FlashToaster` alone accepts server config, durations and dedupeMs. |
 | `/client` | `FlashReceiver`, `useFlash(event, adapter, options?)` and `createInbox()` for manual consumption. |
 | `/sonner` | `sonnerAdapter`, `SonnerReceiver` and optional `FlashViewport`. |
 
 - Titles up to 240 JS string units, descriptions up to 480. Duration 1–120,000 ms. IDs and toaster IDs use letters, digits, underscores or hyphens, up to 64 characters.
 - Metadata accepts up to 12 scalar entries with identifier keys. Strings are limited to 160 characters. No callbacks, JSX, nested objects or HTML rendering.
-- TTL defaults to 30 seconds, range 1–300. Each request sees up to six pending flash cookies and a 3,200-byte aggregate budget. Overflow throws RangeError. Parallel HTTP responses cannot coordinate this limit. Avoid large batches.
+- TTL defaults to 30 seconds, range 1–300. Each request sees up to six pending flash cookies and a 3,200-byte aggregate budget. A full queue returns null, so the business action can still redirect. Individual messages over 2,300 serialized UTF-8 bytes throw RangeError. Parallel HTTP responses cannot coordinate this limit. Avoid large batches.
 - Client deduplication stores up to 128 keys per receiver. The grouping window is 0–60,000 ms. For action state use fresh IDs for separate submissions.
 - Production defaults to Secure, host-only cookies with Path=/ and SameSite=Lax. Use HTTPS. Custom transport defaults to secure even in development.
 
@@ -176,7 +173,7 @@ Delivery is best effort. Each event gets its own cookie. Tabs share cookies. Usu
 
 ## Run the playground
 
-After installing development dependencies, export a random server secret and run `npm run demo`. For a production build run `npm run build:demo` then `npm run start:demo`. The demo installs the packed artifact in its own node_modules. It simulates one user and a session using short-lived browser cookies. To deploy, use a Node host with the repository root as working directory, build with `npm run build:demo`, set a private secret, enable HTTPS and start with `npm run start:demo`.
+From the repository root, run `pnpm install --frozen-lockfile --ignore-scripts` with pnpm 12.23.0, export a random server secret and run `npm run demo`. For a production build run `npm run build:demo` then `npm run start:demo`. The demo installs the packed artifact in its own node_modules. It simulates one user and a session using short-lived browser cookies. To deploy, use a Node host with the repository root as working directory, build with `npm run build:demo`, set a private secret, enable HTTPS and start with `npm run start:demo`.
 
 ## Migrating from 1.x
 
@@ -184,6 +181,6 @@ Replace the old `Toaster`, client `toast` and `useSonner` imports with imports f
 
 ## Compatibility
 
-Test target: Node 24, TypeScript 5.9.3, Next.js 16.5.0 App Router, React 19.2.9, Sonner 2.0.7. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
+Test target: Node 24, TypeScript 5.9.3, Next.js 16.5.3 App Router, React 19.2.9, Sonner 2.0.8. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
 
 MIT. Independent project by Tony Santana. Sonner is maintained by Emil Kowalski. Original license attribution retained.
