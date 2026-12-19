@@ -79,14 +79,14 @@
   "license": "MIT",
   "devDependencies": {
     "@types/node": "20.19.32",
-    "@types/react": "19.2.13",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.2.3",
     "@biomejs/biome": "2.3.14",
     "esbuild": "0.28.2",
     "next": "16.5.3",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
-    "react": "19.2.9",
+    "react": "19.3.1",
     "react-dom": "19.2.9",
     "sonner": "2.0.8",
     "typescript": "5.9.3"
