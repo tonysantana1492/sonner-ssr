@@ -85,23 +85,22 @@ try {
       assert.equal(await item.locator("[data-description]").textContent(), "Notification description");
       if (variant === "native") {
         assert.equal(await item.evaluate(el => el.classList.contains("demo-toast")), false);
-        // Native Sonner relies on a filled SVG, not the site's stroke-based icons.
-        assert.notEqual(await item.locator("[data-icon] svg").evaluate(el => getComputedStyle(el).fill), "none");
-        assert.equal(await item.locator("[data-icon] svg").evaluate(el => getComputedStyle(el).stroke), "none");
       } else {
         assert.equal(await item.evaluate((el, variant) => el.classList.contains("demo-toast--" + variant), variant), true);
-        assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-success");
-        assert.equal(await item.locator("[data-icon] svg").evaluate(el => getComputedStyle(el).fill), "none");
       }
+      assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-success");
+      assert.equal(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).borderRadius), "14px");
+      assert.equal(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).width), "44px");
+      assert.match(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
       assert.equal(await item.evaluate(el => getComputedStyle(el).borderTopWidth), "0px");
-      assert.notEqual(await item.evaluate(el => getComputedStyle(el).boxShadow), "none");
+      assert.match(await item.evaluate(el => getComputedStyle(el).boxShadow), /inset/);
       if (variant !== "native") assert.match(await item.evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
       if (variant === "glass") assert.match(await item.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
       if (variant === "progress") {
         const fill = item.locator(".toast-fill");
         assert.equal(await fill.evaluate(el => getComputedStyle(el).animationName), "demo-progress");
         assert.equal(await fill.evaluate(el => getComputedStyle(el).pointerEvents), "none");
-        assert.equal(await fill.evaluate(el => getComputedStyle(el).borderRadius), "19px");
+        assert.equal(await fill.evaluate(el => getComputedStyle(el).borderRadius), "25px");
         assert.ok(await fill.evaluate(el => el.getBoundingClientRect().height > 60), "fill spans the interior");
         const before = await fill.evaluate(el => getComputedStyle(el).clipPath);
         await page.waitForTimeout(1100);
@@ -131,9 +130,9 @@ try {
         const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: kind[0].toUpperCase() + kind.slice(1) + " notification" });
         await item.waitFor();
         assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-" + kind);
-        const color = await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).color);
+        const color = await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).backgroundImage);
         colors.add(color);
-        assert.equal(color, await page.locator("#style-preview .preview-icon").evaluate(el => getComputedStyle(el).color));
+        assert.equal(color, await page.locator("#style-preview .preview-icon").evaluate(el => getComputedStyle(el).backgroundImage));
         assert.equal(await item.evaluate(el => getComputedStyle(el).borderTopWidth), "0px");
         await page.waitForTimeout(450);
         await review(item, theme + "-" + kind);
@@ -153,6 +152,12 @@ try {
     await send("batch");
     await visibleToast("Test grouped");
     await page.locator("#result").getByText("1 shown · 2 grouped").waitFor();
+    const mobileToast = page.locator('[data-sonner-toast][data-removed="false"]').filter({hasText:"Test grouped"});
+    await page.waitForTimeout(350);
+    const mobileRect = await mobileToast.boundingBox();
+    assert.ok(mobileRect.x >= 0 && mobileRect.x + mobileRect.width <= 391);
+    await review(mobileToast, "mobile");
+
     assert.equal(
       await page
         .locator("[data-sonner-toast]")

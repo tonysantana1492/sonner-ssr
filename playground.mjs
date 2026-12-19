@@ -13,10 +13,11 @@ const status = find("#phase");
 const root = createRoot(find("#viewport"));
 const native = sonnerAdapter();
 const variants = new Set(["native", "glass", "progress", "solid"]);
+const statusTypes = ["success", "info", "warning", "error"];
 function statusIcon(type) {
   return createElement("svg", {
     viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
-    strokeWidth: 1.65, strokeLinecap: "round", strokeLinejoin: "round",
+    strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round",
     "aria-hidden": true,
   }, createElement("use", { href: "#status-" + type }));
 }
@@ -58,6 +59,7 @@ function updateViewport() {
       closeButtonPosition: "right",
       closeButton: true,
       richColors: false,
+      icons: Object.fromEntries(statusTypes.map(type => [type, statusIcon(type)])),
       expand: false,
       visibleToasts: 3,
       gap: 12,
