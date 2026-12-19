@@ -1,4 +1,4 @@
-import { createElement, useEffect } from "react";
+import { createElement, Fragment, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { createInbox } from "sonner-ssr/client";
@@ -13,12 +13,23 @@ const status = find("#phase");
 const root = createRoot(find("#viewport"));
 const native = sonnerAdapter();
 const variants = new Set(["native", "glass", "progress", "solid"]);
+function statusIcon(type) {
+  return createElement("svg", {
+    viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    strokeWidth: 1.65, strokeLinecap: "round", strokeLinejoin: "round",
+    "aria-hidden": true,
+  }, createElement("use", { href: "#status-" + type }));
+}
 function renderer(variant) {
   if (!variants.has(variant) || variant === "native") return native;
   // Custom presentation only: the library still verifies and consumes the event.
-  return (event) => toast[event.type](event.title, {
+  return (event) => toast[event.type](
+    variant === "progress"
+      ? createElement(Fragment, null, event.title, createElement("span", { className: "toast-fill", "aria-hidden": true }))
+      : event.title, {
     id: event.id,
     description: event.description,
+    icon: statusIcon(event.type),
     duration: event.duration,
     className: "demo-toast demo-toast--" + variant,
     style: { "--demo-duration": (event.duration ?? 4000) + "ms" },
@@ -46,7 +57,7 @@ function updateViewport() {
       position: form.elements.placement.value,
       closeButtonPosition: "right",
       closeButton: true,
-      richColors: true,
+      richColors: false,
       expand: false,
       visibleToasts: 3,
       gap: 12,
@@ -77,8 +88,7 @@ function refresh() {
   find("#preview-message").textContent = opts.title || "Your message";
   find("#preview-description").textContent = opts.description;
   find("#preview-description").hidden = !opts.description;
-  const icons = { success: "check", info: "info", warning: "warning", error: "close" };
-  preview.querySelector("use").setAttribute("href", "#" + icons[opts.type]);
+  preview.querySelector("use").setAttribute("href", "#status-" + opts.type);
   find("#output-code").textContent =
     "await toast." +
     opts.type +

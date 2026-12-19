@@ -75,21 +75,60 @@ try {
       const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: "Style test" });
       await item.waitFor();
       assert.equal(await item.locator("[data-description]").textContent(), "Notification description");
-      if (variant === "native") assert.equal(await item.evaluate(el => el.classList.contains("demo-toast")), false);
-      else assert.equal(await item.evaluate((el, variant) => el.classList.contains("demo-toast--" + variant), variant), true);
+      if (variant === "native") {
+        assert.equal(await item.evaluate(el => el.classList.contains("demo-toast")), false);
+        // Native Sonner relies on a filled SVG, not the site's stroke-based icons.
+        assert.notEqual(await item.locator("[data-icon] svg").evaluate(el => getComputedStyle(el).fill), "none");
+        assert.equal(await item.locator("[data-icon] svg").evaluate(el => getComputedStyle(el).stroke), "none");
+      } else {
+        assert.equal(await item.evaluate((el, variant) => el.classList.contains("demo-toast--" + variant), variant), true);
+        assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-success");
+        assert.equal(await item.locator("[data-icon] svg").evaluate(el => getComputedStyle(el).fill), "none");
+      }
       if (variant === "glass") assert.match(await item.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
       if (variant === "progress") {
-        assert.equal(await item.evaluate(el => getComputedStyle(el, "::before").animationName), "demo-progress");
-        const before = await item.evaluate(el => getComputedStyle(el, "::before").transform);
-        await page.waitForTimeout(400);
-        const after = await item.evaluate(el => getComputedStyle(el, "::before").transform);
-        assert.notEqual(before, after, "progress bar advances");
+        const fill = item.locator(".toast-fill");
+        assert.equal(await fill.evaluate(el => getComputedStyle(el).animationName), "demo-progress");
+        assert.equal(await fill.evaluate(el => getComputedStyle(el).pointerEvents), "none");
+        assert.equal(await fill.evaluate(el => getComputedStyle(el).borderRadius), "19px");
+        assert.ok(await fill.evaluate(el => el.getBoundingClientRect().height > 60), "fill spans the interior");
+        const before = await fill.evaluate(el => getComputedStyle(el).clipPath);
+        await page.waitForTimeout(1100);
+        const after = await fill.evaluate(el => getComputedStyle(el).clipPath);
+        assert.notEqual(before, after, "interior fill advances");
+      } else await page.waitForTimeout(450);
+      await item.screenshot({ path: "toast-" + variant + ".png" });
+      if (process.env.VISUAL_REVIEW) {
+        const jpeg = await item.screenshot({ type: "jpeg", quality: 85 });
+        console.log("VISUAL_" + variant + "=" + jpeg.toString("base64"));
+      }
+      if (variant === "progress") {
+        const fill = item.locator(".toast-fill");
+        await item.hover();
+        await page.waitForTimeout(120);
+        assert.equal(await fill.evaluate(el => getComputedStyle(el).animationPlayState), "paused");
+        await page.mouse.move(20, 100);
         await item.waitFor({ state: "detached", timeout: 7000 });
       }
       await page.locator("#clear").click();
       await page.locator('[data-sonner-toast][data-removed="false"]').waitFor({ state: "detached", timeout: 3000 });
     }
     await radio("variant", "glass").click();
+    await page.locator("#theme").click();
+    for (const kind of ["success", "info", "warning", "error"]) {
+      await radio("kind", kind).click();
+      await select("message").fill(kind[0].toUpperCase() + kind.slice(1) + " notification");
+      await send("one");
+      const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: kind[0].toUpperCase() + kind.slice(1) + " notification" });
+      await item.waitFor();
+      assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-" + kind);
+      await page.waitForTimeout(450);
+      await item.screenshot({ path: "toast-light-" + kind + ".png" });
+      if (process.env.VISUAL_REVIEW) console.log("VISUAL_light-" + kind + "=" + (await item.screenshot({ type:"jpeg", quality:85 })).toString("base64"));
+      await page.locator("#clear").click();
+      await item.waitFor({state:"detached"});
+    }
+    await radio("kind", "success").click();
     await page.screenshot({ path: "playground-desktop.png" });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator("#playground").scrollIntoViewIfNeeded();
