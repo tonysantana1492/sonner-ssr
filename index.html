@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sonner SSR · Next.js flash notifications</title>
+<style>body{font:18px/1.6 system-ui;max-width:680px;padding:10vh 6vw;margin:auto;color:#211c36}pre{background:#191827;color:white;padding:24px;border-radius:14px;overflow:auto}a{color:#6045cf}</style>
+<main><strong>Sonner SSR · 2.0 beta</strong>
+<h1>Toasts that survive redirects.</h1>
+<p>Send a flash message from a Next.js Server Action. Show it on the destination page with Sonner.</p>
+<pre>await toast.success('User created');
+redirect('/users');</pre>
+<p>Install the beta from source, configure a server secret and mount the receiver next to your Sonner toaster. Use only non-sensitive text. A short-lived signed cookie carries the message between requests.</p>
+<a href="https://github.com/tonysantana1492/sonner-ssr/tree/bdf0d7c8ebcad5f03f7f7bab098b72a6139cd3f6#try-the-beta-locally">Installation and API reference →</a></main></html>
