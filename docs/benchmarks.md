@@ -1,6 +1,6 @@
 # Measuring the bridge
 
-Local sample on Linux x64, Intel Core i7-1265U, Node 24.22.1, TypeScript 5.9.3, esbuild 0.28.2, beta code at 55d051d. Run `npm run build && npm run size && npm run bench`. Results vary with hardware and scheduling.
+Local sample on Linux x64, Intel Core i7-1265U, Node 24.22.1, TypeScript 5.9.3, esbuild 0.28.2, source code at 55d051d. Run `npm run build && npm run size && npm run bench`. Results vary with hardware and scheduling.
 
 Each entry is bundled separately with external packages excluded. Gzip sizes are not additive. The App Router also splits the client and server graphs.
 
@@ -14,7 +14,7 @@ Each entry is bundled separately with external packages excluded. Gzip sizes are
 | Sonner adapter | 3163 | 1609 |
 | 1.0.3 index, including its renderer and CSS | 32517 | 9498 |
 
-To reproduce the last row, extract the old src tree from commit 5757c06 and run `LEGACY_ENTRY=/path/to/old/src/index.tsx npm run size`. The original includes a renderer. The beta needs a peer renderer. The difference is not a claim of end-user savings.
+To reproduce the last row, extract the old src tree from commit 5757c06 and run `LEGACY_ENTRY=/path/to/old/src/index.tsx npm run size`. The original includes a renderer. Version 2 needs a peer renderer. The difference is not a claim of end-user savings.
 
 Median of five 10,000-operation rounds after one warm-up: manual ID/time plus JSON 2.41 µs, validated event creation plus JSON 5.58 µs, serializing an existing event 1.93 µs. The manual variant does less work. These figures exclude signing, React and HTTP.
 

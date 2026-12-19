@@ -2,14 +2,16 @@
 
 Send a notification from a Next.js Server Action and show it on the destination page after a redirect. Keep your existing Sonner UI.
 
-**2.0 beta • ESM • App Router.** This branch contains a breaking change. The public 1.x package uses a different API. [Migration guide](#migrating-from-1x) · [Playground](#run-the-playground) · [Design and evidence](docs/design.md) · [Measurements](docs/benchmarks.md)
+**2.0 • ESM • App Router.** Upgrading from 1.x requires a few changes. [Migration guide](#migrating-from-1x) · [Playground](#run-the-playground) · [Design and evidence](docs/design.md) · [Measurements](docs/benchmarks.md)
 
-## Try the beta locally
+## Install
 
-[Read the documentation](https://tonysantana1492.github.io/sonner-ssr/). In an existing Next.js 16 / React 19 App Router project with Git and Node 24, install the beta from the review branch. npm runs the TypeScript build during installation. Pin a reviewed commit in place of the branch for reproducible builds.
+[Documentation](https://tonysantana1492.github.io/sonner-ssr/) · [Interactive playground](https://tonysantana1492.github.io/sonner-ssr/#playground)
+
+In an existing Next.js 16 App Router project with React 19, install the package and generate a private secret for signed flash messages.
 
 ```sh
-npm install git+https://github.com/tonysantana1492/sonner-ssr.git#feat/server-flash-v2 sonner@2.0.8
+npm install sonner-ssr@2.0.0 sonner@2.0.8
 openssl rand -hex 32
 ```
 
@@ -177,7 +179,7 @@ From the repository root, run `pnpm install --frozen-lockfile --ignore-scripts` 
 
 ## Migrating from 1.x
 
-Replace the old `Toaster`, client `toast` and `useSonner` imports with imports from `sonner`. Remove `ToasterServerRegister`, bundled styles and references to `self.__toasts`. Add the server receiver and move redirect notifications to awaited calls from `/server`. This beta ships ESM only. See [changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md).
+Replace the old `Toaster`, client `toast` and `useSonner` imports with imports from `sonner`. Remove `ToasterServerRegister`, bundled styles and references to `self.__toasts`. Add the server receiver and move redirect notifications to awaited calls from `/server`. Version 2 ships ESM only. See [changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md).
 
 ## Compatibility
 

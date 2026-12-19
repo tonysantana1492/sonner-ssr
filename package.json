@@ -1,6 +1,6 @@
 {
   "name": "sonner-ssr",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0",
   "description": "Signed flash notifications for Next.js Server Actions and redirects, with Sonner or your own UI.",
   "exports": {
     ".": {
@@ -60,10 +60,14 @@
     "snackbar",
     "message",
     "ssr",
-    "next",
+    "nextjs",
+    "server-actions",
+    "flash-messages",
+    "sonner",
     "server components"
   ],
-  "homepage": "https://github.com/tonysantana1492/sonner-ssr",
+  "homepage": "https://tonysantana1492.github.io/sonner-ssr/",
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tonysantana1492/sonner-ssr.git"
