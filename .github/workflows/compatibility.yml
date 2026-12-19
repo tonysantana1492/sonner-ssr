@@ -25,7 +25,8 @@ jobs:
           node-version: 24
       - name: Install in an isolated checkout
         run: |
-          npm install --no-save --no-package-lock --no-fund --no-audit --ignore-scripts next@16.5.3 sonner@2.0.8
+          npm pkg set devDependencies.next=16.5.3 devDependencies.sonner=2.0.8
+          npm install --no-package-lock --no-fund --no-audit --ignore-scripts
           npm ls next sonner react react-dom
           npm view sonner dist-tags.latest
       - run: npm test && npm run typecheck && npm run lint && npm run size && npm run pack:demo
