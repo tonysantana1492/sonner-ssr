@@ -1,1 +1,1 @@
-export default { reactStrictMode:true, devIndicators:false, experimental:{cpus:2, useTypeScriptCli:false, workerThreads:true, webpackBuildWorker:false} };
+export default { reactStrictMode:true, devIndicators:false, experimental:{cpus:2, useTypeScriptCli:true, workerThreads:true, webpackBuildWorker:false} };
