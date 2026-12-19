@@ -45,3 +45,18 @@ jobs:
           trap 'kill "$pid" || true; cat server.log' EXIT
           curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://localhost:3100/ >/dev/null
           npm run test:e2e
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bdf0d7c8ebcad5f03f7f7bab098b72a6139cd3f6
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: |
+          npm pkg set devDependencies.next=16.5.3 devDependencies.sonner=2.0.8
+          pnpm install --lockfile-only --ignore-scripts
+          git diff --no-color -- pnpm-lock.yaml
