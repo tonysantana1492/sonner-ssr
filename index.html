@@ -101,13 +101,13 @@ redirect('/users');</code></pre>
 <div class="live-code"><div class="strip"><span>Server Action equivalent</span><button id="copy-example" type="button" class="icon" aria-label="Copy playground code"><svg><use href="#copy"/></svg></button></div>
 <code id="output-code">await toast.success('Changes saved');</code></div>
 </div>
-<p class="caption">The installed package runs its transport, duplicate filter and Sonner adapter here. This static page uses a disposable browser key and temporary tab storage for reloads. Use sample text only. A real application keeps its signing key on the server.</p>
+<p class="caption">This playground is bundled from the published npm packages sonner-ssr@2.0.0 and sonner@2.0.8. It runs the actual transport, duplicate filter and Sonner adapter here. This static page uses a disposable browser key and temporary tab storage for reloads. Use sample text only. A real application keeps its signing key on the server.</p>
 <p><a href="#local">Run the Next.js app locally →</a> · <a href="#delivery">Delivery guarantees</a></p>
 </section>
 <section id="installation"><h2>Installation</h2>
-<p class="note"><strong>Version 2.0.0 · Git install.</strong> While npm publication is pending, install the pinned version from <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1">PR #1</a>. Version 1.x has a different API.</p>
-<p>In a Next.js 16 App Router project with React 19, install the pinned source revision. Use Node 24, npm and Git. The Git install compiles TypeScript and needs install scripts enabled.</p>
-<pre data-label="Your Next.js app"><code>npm install git+https://github.com/tonysantana1492/sonner-ssr.git#8792de02d7ad186641b02ca31b7468032b6d56f8 sonner@2.0.8
+<p class="note"><strong>Version 2.0.0 · Stable on npm.</strong> Install the <a href="https://www.npmjs.com/package/sonner-ssr/v/2.0.0">published package</a>. Version 1.x has a different API.</p>
+<p>In a Next.js 16 App Router project with React 19, install the published package. The examples use Node 24 and Sonner 2.0.8.</p>
+<pre data-label="Your Next.js app"><code>npm install sonner-ssr@2.0.0 sonner@2.0.8
 openssl rand -hex 32</code></pre>
 <p>Save the generated value as <code>SONNER_SSR_SECRET</code> in your app’s server environment. Restart the app. Use the same private value across replicas. Never use the <code>NEXT_PUBLIC_</code> prefix.</p>
 </section>
@@ -312,7 +312,7 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 <details><summary>Why did the toast disappear after redirecting?</summary><p>Await the write before redirecting. Check the destination layout, expiry, host, HTTPS, secret and scope. Verify the cookie was set. Check for a full queue and confirm that the destination toaster ID matches.</p></details>
 <details><summary>Why does the same notification appear twice?</summary><p>Mount a single receiver and keep the toaster mounted across routes. Use fresh IDs for distinct form submissions. Group identical content only when intended. Two tabs can still race.</p></details>
 <details><summary>Why do I get a cookie write error?</summary><p>Move writes out of the rendering phase. A Server Component can read cookies, while a Server Action or Route Handler can set them before streaming starts.</p></details>
-<details><summary>Why is the server import missing?</summary><p>Run <code>npm ls sonner-ssr</code> and check for version 2.0.0. For a Git install, enable the build step or create a tarball with <code>npm pack</code> from the version 2 checkout.</p></details>
+<details><summary>Why is the server import missing?</summary><p>Run <code>npm ls sonner-ssr</code> and check for version 2.0.0. Reinstall the published version if your lockfile still resolves version 1.x.</p></details>
 </section>
 <section id="local"><h2>Run the Next.js demo</h2>
 <p>Try create, update, delete, form errors, login, logout and multiple notifications in a real Next.js application. The demo uses temporary browser cookies for sample data. It does not create accounts.</p>

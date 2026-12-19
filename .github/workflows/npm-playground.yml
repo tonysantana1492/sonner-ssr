@@ -5,7 +5,7 @@ on:
     paths: ['.github/workflows/npm-playground.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   bundle:
     runs-on: ubuntu-latest
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          persist-credentials: false
+          persist-credentials: true
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -38,3 +38,11 @@ jobs:
             runtime.js
             licenses.txt
           if-no-files-found: error
+      - name: Commit the verified bundle
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add runtime.js licenses.txt
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Bundle playground from npm sonner-ssr 2.0.0"
+          git push origin HEAD:gh-pages
