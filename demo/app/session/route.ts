@@ -1,5 +1,4 @@
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
 import { toast } from 'sonner-ssr/server';
 
 export async function POST(request: Request) {
@@ -14,5 +13,5 @@ export async function POST(request: Request) {
     jar.set('demo-session', 'on', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 900 });
     await toast.success('Signed in');
   }
-  redirect('/');
+  return new Response(null, { status: 303, headers: { Location: '/' } });
 }

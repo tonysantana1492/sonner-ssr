@@ -52,7 +52,17 @@ try {
   await page.setViewportSize({ width: 690, height: 850 });
   await press('Simulate error');
   await toast('Upload failed');
-  await page.locator('[data-sonner-toaster][data-x-position="center"][data-y-position="top"]').waitFor();
+  const mobileToast = page
+    .locator('[data-sonner-toaster][data-x-position="center"][data-y-position="top"] [data-sonner-toast]')
+    .filter({ hasText: 'Upload failed' });
+  await mobileToast.waitFor({ state: 'visible' });
+  await page.waitForFunction(
+    (element) => {
+      const box = element.getBoundingClientRect();
+      return box.top >= 0 && box.top < innerHeight / 3 && Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2;
+    },
+    await mobileToast.elementHandle(),
+  );
   await press('Sign in');
   await toast('Signed in');
   await press('Sign out');
