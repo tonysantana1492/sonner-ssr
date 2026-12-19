@@ -39,3 +39,22 @@ jobs:
           npx next start -p 3100 &
           curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://localhost:3100/ >/dev/null
           node ../.github/check.mjs example
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the live GitHub Pages files over HTTPS
+        run: |
+          for asset in index.html style.css app.js mark.svg; do
+            for attempt in {1..30}; do
+              if curl --max-time 10 -fsSL "https://tonysantana1492.github.io/sonner-ssr/$asset?rev=$GITHUB_SHA" -o "$RUNNER_TEMP/public" && cmp -s "$asset" "$RUNNER_TEMP/public"; then
+                echo "Verified $asset"
+                break
+              fi
+              if [ "$attempt" = 30 ]; then exit 1; fi
+              sleep 10
+            done
+          done

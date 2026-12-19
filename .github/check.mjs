@@ -41,6 +41,10 @@ try {
     await page.locator("dialog input").fill("tenant");
     await page.locator('dialog a[href="#scope"]').click();
     await page.waitForURL("**/#scope");
+    await page.keyboard.press("Control+k");
+    await page.locator("dialog input").fill("troubleshooting");
+    await page.keyboard.press("Enter");
+    await page.waitForURL("**/#troubleshooting");
     await page.locator("#theme").click();
     await page.locator(".brand").click();
     await page.locator("#run").click();

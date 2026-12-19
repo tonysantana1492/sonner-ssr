@@ -79,8 +79,8 @@ redirect('/users');</code></pre>
 <p>For a client-only click, call Sonner directly. For a form that stays mounted, use <a href="#forms">action state</a> without cookies. For alerts that must be recoverable, use a persistent inbox.</p>
 </section>
 <section id="installation"><h2>Installation</h2>
-<p class="note"><strong>2.0.0-beta.1 is a source preview.</strong> The examples use the code in <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1">PR #1</a>. A plain npm install of version 1.x has a different API.</p>
-<p>In a Next.js 16 App Router project with React 19, install the reviewed source revision. Use Node 24, npm and Git. The Git install compiles TypeScript and needs install scripts enabled.</p>
+<p class="note"><strong>2.0.0-beta.1 is a source preview.</strong> The examples use the code in <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1">PR #1</a>. Version 1.x has a different API.</p>
+<p>In a Next.js 16 App Router project with React 19, install the pinned source revision. Use Node 24, npm and Git. The Git install compiles TypeScript and needs install scripts enabled.</p>
 <pre data-label="Your Next.js app"><code>npm install git+https://github.com/tonysantana1492/sonner-ssr.git#fe1d82b21f8b6bfd55f0f5c4a153a892cfa3c5bc sonner@2.0.8
 openssl rand -hex 32</code></pre>
 <p>Save the generated value as <code>SONNER_SSR_SECRET</code> in your app’s server environment. Restart the app. Use the same private value across replicas. Never use the <code>NEXT_PUBLIC_</code> prefix.</p>
@@ -301,6 +301,6 @@ npm run demo</code></pre>
 </section>
 <footer>Sonner SSR by Tony Santana · MIT · Independent project using <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski.<a href="#overview">Back to top ↑</a></footer>
 </main></div>
-<dialog aria-label="Search documentation"><form method="dialog"><svg><use href="#search"/></svg><input type="search" placeholder="Search documentation…" aria-label="Search documentation" autocomplete="off"><button class="icon" aria-label="Close search"><svg><use href="#close"/></svg></button></form><div id="results"></div></dialog>
+<dialog aria-label="Search documentation"><form method="dialog"><svg><use href="#search"/></svg><input type="search" placeholder="Search documentation…" aria-label="Search documentation" autocomplete="off"><button type="button" class="icon" aria-label="Close search"><svg><use href="#close"/></svg></button></form><div id="results"></div></dialog>
 <div id="feedback" role="status"></div>
 </body></html>
