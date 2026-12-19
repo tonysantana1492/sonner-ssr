@@ -54,8 +54,27 @@ const chapters = links.map((link) => {
     text: (link.textContent + " " + section.textContent).toLowerCase(),
   };
 });
+const homeSections = new Set(["overview","playground","agent","home-next"]);
+const allSections = all("main > section");
+function route(scroll = true) {
+  const id = location.hash.slice(1) || "overview";
+  const target = allSections.find(section=>section.id===id);
+  const home = !target || homeSections.has(id);
+  root.dataset.view = home ? "home" : "docs";
+  for (const section of allSections) section.hidden = home ? !homeSections.has(section.id) : homeSections.has(section.id);
+  toggle(false);
+  if(scroll) requestAnimationFrame(()=>{
+    if(target) target.scrollIntoView({block:"start",behavior:"instant"});
+    else window.scrollTo(0,0);
+    track();
+  });
+}
+addEventListener("hashchange", () => route());
+route(false);
+if(location.hash) requestAnimationFrame(()=>route());
 let current;
 function track() {
+  if(root.dataset.view!=="docs") return;
   let active = chapters[0].link;
   for (const { section, link } of chapters)
     if (section.getBoundingClientRect().top < 128) active = link;
@@ -202,3 +221,44 @@ for (const pre of all("pre")) {
   };
 }
 track();
+
+// Two short entry points, one versioned, self-contained integration contract.
+const agentCommon = `Integrate Sonner SSR 2.0.0 into this repository. Work in the current project; inspect its package manager, lockfile, Next.js version, router, layouts, existing notification components and server actions before editing. Preserve the app's visual design and unrelated code.
+
+Official docs: https://tonysantana1492.github.io/sonner-ssr/
+Agent reference: https://tonysantana1492.github.io/sonner-ssr/llms.txt
+Source and API at v2.0.0: https://github.com/tonysantana1492/sonner-ssr/tree/v2.0.0
+Install the stable sonner-ssr@2.0.0 and a compatible sonner version using the existing package manager. Verify peer dependencies; do not upgrade unrelated dependencies.
+
+- Use Next.js App Router. Verify compatibility rather than inventing APIs. Keep client-only toast calls imported from sonner.
+- Set SONNER_SSR_SECRET to a securely generated private server-side value via the project's environment mechanism; add only an empty placeholder to the example env file. Never expose or commit secrets.
+- Mount one Notifications component from sonner-ssr/next in the nearest shared dynamic layout, OR use the existing Sonner Toaster plus FlashToaster inside Suspense. Do not mount both approaches.
+- In redirecting Server Actions or Route Handlers, import toast from sonner-ssr/server, await toast.success/info/warning/error before redirect or a 303 response. Never write during a Server Component render or swallow Next.js redirect exceptions.
+- For same-page forms use returned action state and sonner-ssr/client useFlash; leave client-only actions with Sonner. Derive account/tenant scope from verified session data if required. No sensitive data in messages or metadata.
+- Keep existing auth, validation, routing and accessibility. Use custom adapters only if necessary. Optional style recipes: https://tonysantana1492.github.io/sonner-ssr/#customization
+- Add or update focused tests: a redirect shows exactly one toast, refresh does not replay it, a duplicate is grouped only if configured, invalid/expired messages are not rendered. Test error paths and relevant session transitions. Run the project's lint, typecheck, tests and production build. Do not claim tests passed unless they did.
+
+Make the edits now; return a concise summary of files changed, setup steps and test results. Flag any blocker rather than guessing. Do not publish, deploy, or commit secrets without separate permission.`;
+const agentPrompts = {
+  new: `Create or integrate a new Next.js App Router notification flow from scratch. If the repository is empty, scaffold a minimal compatible Next.js app using its chosen package manager, then demonstrate one form Server Action that creates a signed success flash and redirects to a destination page. Include a same-page validation example if appropriate.\n\n` + agentCommon,
+  migrate: `Migrate this existing app to Sonner SSR 2.0.0. First inventory existing toast libraries, 1.x Sonner SSR imports, server action redirects and duplicate renderers. Keep UI styling and client-only behavior unchanged; migrate server-side redirect feedback selectively. If using Sonner SSR 1.x, replace old server registers, bundled CSS and self.__toasts bootstrap with the 2.0.0 API. Reuse the existing toaster where possible and remove legacy code only when no longer referenced.\n\n` + agentCommon,
+};
+const promptArea = get("#agent-prompt");
+const agentFeedback = get("#agent-feedback");
+function setAgentMode(mode) {
+  all("[data-agent-mode]").forEach(btn=>btn.setAttribute("aria-pressed", String(btn.dataset.agentMode===mode)));
+  promptArea.value = agentPrompts[mode];
+  promptArea.scrollTop = 0;
+  agentFeedback.textContent = "";
+}
+all("[data-agent-mode]").forEach(btn => btn.onclick = () => setAgentMode(btn.dataset.agentMode));
+setAgentMode("new");
+get("#copy-agent").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(promptArea.value);
+    agentFeedback.textContent = "Copied. Paste into your coding agent.";
+  } catch {
+    promptArea.focus();promptArea.select();
+    agentFeedback.textContent = "Selected. Use your copy shortcut.";
+  }
+};

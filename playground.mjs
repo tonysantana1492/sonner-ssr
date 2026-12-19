@@ -1,9 +1,10 @@
-import { createElement, Fragment, useEffect } from "react";
+import { createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { createInbox } from "sonner-ssr/client";
-import { FlashViewport, sonnerAdapter } from "sonner-ssr/sonner";
+import { FlashViewport } from "sonner-ssr/sonner";
 import { createTransport } from "sonner-ssr/transport";
+import { presets, statusTypes, statusIcon, createPresetAdapter } from "./presets.mjs";
 
 const find = (selector) => document.querySelector(selector);
 const form = find("#lab");
@@ -11,32 +12,8 @@ const stateKey = "sonner-ssr-playground-v2";
 const result = find("#result");
 const status = find("#phase");
 const root = createRoot(find("#viewport"));
-const native = sonnerAdapter();
-const variants = new Set(["native", "glass", "progress", "solid"]);
-const statusTypes = ["success", "info", "warning", "error"];
-function statusIcon(type) {
-  return createElement("svg", {
-    viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
-    strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round",
-    "aria-hidden": true,
-  }, createElement("use", { href: "#status-" + type }));
-}
-function renderer(variant) {
-  if (!variants.has(variant) || variant === "native") return native;
-  // Custom presentation only: the library still verifies and consumes the event.
-  return (event) => toast[event.type](
-    variant === "progress"
-      ? createElement(Fragment, null, event.title, createElement("span", { className: "toast-fill", "aria-hidden": true }))
-      : event.title, {
-    id: event.id,
-    description: event.description,
-    icon: statusIcon(event.type),
-    duration: event.duration,
-    className: "demo-toast demo-toast--" + variant,
-    style: { "--demo-duration": (event.duration ?? 4000) + "ms" },
-    richColors: false,
-  });
-}
+const variants = new Set(presets);
+const renderer = (variant) => createPresetAdapter(variant, {onAction: (action) => report(action === "open" ? "Quick action · Open details selected" : "Quick action · Dismissed")});
 document.addEventListener("visibilitychange", () => {
   document.documentElement.classList.toggle("demo-hidden", document.hidden);
 });
@@ -86,11 +63,14 @@ function refresh() {
   preview.className = "style-preview demo-toast demo-toast--" + opts.variant;
   preview.dataset.type = opts.type;
   preview.dataset.position = opts.position;
-  find("#preview-style").textContent = opts.variant[0].toUpperCase() + opts.variant.slice(1);
+  find("#preview-style").textContent = opts.variant === "pressjet" ? "PressJet" : opts.variant[0].toUpperCase() + opts.variant.slice(1);
+  find("#preview-expand").hidden = opts.variant !== "interactive";
+  if(opts.variant !== "interactive") setPreviewExpanded(false);
+  find("#duration-note").hidden = opts.variant !== "interactive";
   find("#preview-message").textContent = opts.title || "Your message";
   find("#preview-description").textContent = opts.description;
   find("#preview-description").hidden = !opts.description;
-  preview.querySelector("use").setAttribute("href", "#status-" + opts.type);
+  preview.querySelector(".preview-icon use").setAttribute("href", "#status-" + opts.type);
   find("#output-code").textContent =
     "await toast." +
     opts.type +
@@ -100,6 +80,14 @@ function refresh() {
   form.elements.message.setCustomValidity(opts.title ? "" : "Enter a message.");
   updateViewport();
 }
+function setPreviewExpanded(value) {
+  find("#preview-expand").setAttribute("aria-expanded", String(value));
+  find("#preview-actions").hidden = !value;
+  find("#style-preview").classList.toggle("preview-expanded", value);
+}
+find("#preview-expand").onclick = () => setPreviewExpanded(find("#preview-expand").getAttribute("aria-expanded") !== "true");
+find("#preview-open").onclick = () => {setPreviewExpanded(false);report("Preview · Open details selected");};
+find("#preview-dismiss").onclick = () => {setPreviewExpanded(false);report("Preview · Dismissed");};
 form.addEventListener("input", refresh);
 new MutationObserver(updateViewport).observe(document.documentElement, {
   attributes: true,
@@ -148,7 +136,7 @@ async function deliver(data, mode, run) {
     report("Reloaded · " + delivered + " shown · queue cleared");
   else report(delivered + " shown · " + grouped + " grouped");
 }
-async function send(mode) {
+async function send(mode, override) {
   if (active || (mode !== "quick" && !form.reportValidity())) return;
   busy(true);
   const run = ++epoch;
@@ -161,6 +149,7 @@ async function send(mode) {
             description: "View your new user in the list.",
             type: "success",
             grouping: false,
+            ...override,
           }
         : fields();
     // Disposable browser fixture. No real server key or account data is involved.
@@ -197,6 +186,12 @@ async function send(mode) {
   }
 }
 find("#run").onclick = () => send("quick");
+document.querySelectorAll("[data-demo-preset]").forEach(button => button.onclick = () => {
+  if(active) return;
+  form.elements.variant.value = button.dataset.demoPreset;
+  refresh();
+  void send("quick", {type:button.dataset.type,title:button.querySelector("strong").textContent,description:button.querySelector("small").textContent});
+});
 form.onsubmit = (e) => {
   e.preventDefault();
   send(e.submitter?.value || "one");
@@ -233,6 +228,7 @@ async function restore() {
     form.elements.kind.value = data.opts.type;
     form.elements.description.value = data.opts.description || "";
     form.elements.variant.value = variants.has(data.opts.variant) ? data.opts.variant : "glass";
+    setPreviewExpanded(false);
     form.elements.duration.value = data.opts.duration;
     form.elements.placement.value = data.opts.position;
     form.elements.group.checked = data.opts.grouping;

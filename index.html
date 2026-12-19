@@ -8,6 +8,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="presets.css">
 <script defer src="app.js"></script>
 <script type="module" src="runtime.js"></script>
 </head>
@@ -28,6 +29,7 @@
  <symbol id="status-info" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 4.3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm-1.6 6.1a1.6 1.6 0 0 1 3.2 0v6.3h1a1.3 1.3 0 1 1 0 2.6H9.4a1.3 1.3 0 1 1 0-2.6h1z"/></symbol>
  <symbol id="status-warning" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M9.4 5.9a2.6 2.6 0 1 1 5.2 0l-.65 7.7a1.96 1.96 0 0 1-3.9 0zM12 16.7a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5z"/></symbol>
  <symbol id="status-error" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="m6.6 6.6 10.8 10.8m0-10.8L6.6 17.4"/></symbol>
+ <symbol id="spark" viewBox="0 0 24 24"><path d="M12 2.5 14.6 9.4 21.5 12l-6.9 2.6L12 21.5l-2.6-6.9L2.5 12l6.9-2.6L12 2.5Z"/><path d="M19.5 2v5M17 4.5h5"/></symbol>
  <symbol id="send" viewBox="0 0 24 24"><path d="m4 4 17 8-17 8 3-8-3-8Zm3 8h14"/></symbol>
  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
  <symbol id="reload" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></symbol>
@@ -38,6 +40,7 @@
 <button class="icon" id="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="#overview"><img width="32" height="32" src="mark.svg" alt="">Sonner SSR</a>
 <a class="badge" href="#compatibility">v2.0.0</a>
+<div class="site-links" aria-label="Product navigation"><a href="#playground">Playground</a><a href="#agent">Build with AI</a><a class="docs-link" href="#installation">Documentation <svg><use href="#arrow"/></svg></a></div>
 <button id="finder" aria-label="Search documentation"><svg><use href="#search"/></svg><span>Search documentation</span><kbd>Ctrl K</kbd></button>
 <a class="git" href="https://github.com/tonysantana1492/sonner-ssr" aria-label="GitHub repository"><svg><use href="#repo"/></svg><span>GitHub</span></a>
 <button id="theme" class="icon" aria-label="Toggle color scheme"><svg><use href="#moon"/></svg></button>
@@ -45,9 +48,7 @@
 <div class="shell">
 <nav id="nav" aria-label="Documentation">
 <h2>Get started</h2>
-<a href="#overview" aria-current="location">Overview</a>
-<a href="#playground">Playground</a>
-<a href="#installation">Installation</a>
+<a href="#installation" aria-current="location">Installation</a>
 <a href="#quickstart">Quick start</a>
 <h2>Guides</h2>
 <a href="#redirects">Actions &amp; redirects</a>
@@ -66,10 +67,21 @@
 </nav>
 <main>
 <section id="overview">
-<div class="crumb">Documentation <span>/</span> Get started</div>
-<h1>Toasts that <em>survive redirects.</em></h1>
-<p class="lead">Send a notification from a Next.js Server Action and show it on the next page. Keep your existing Sonner toaster.</p>
-<div class="buttons"><a class="primary" href="#installation">Get started <svg><use href="#arrow"/></svg></a><a class="secondary" href="#playground">Try the playground</a></div>
+<div class="hero-intro">
+<div class="hero-kicker"><span class="hero-dot"></span> Next.js · React · Sonner</div>
+<h1>Feedback that <em>feels right.</em></h1>
+<p class="lead">Beautiful notifications that survive server redirects. Build the experience your application deserves, without losing a message.</p>
+<div class="buttons"><a class="primary" href="#playground">Explore styles <svg><use href="#arrow"/></svg></a><a class="secondary" href="#agent">Build with AI <svg><use href="#spark"/></svg></a><a class="secondary" href="#installation">Documentation</a></div>
+</div>
+<div class="hero-art" aria-label="Interactive notification examples">
+  <div class="hero-art-top"><span>Notification studio</span><span>LIVE PREVIEW</span></div>
+  <div class="hero-stack">
+  <button type="button" class="hero-sample demo-toast demo-toast--glass" data-demo-preset="glass" data-type="success"><span class="preview-icon"><svg><use href="#status-success"/></svg></span><span><strong>You're all set.</strong><small>Changes saved successfully.</small></span><span class="hero-sample-arrow">↗</span></button>
+  <button type="button" class="hero-sample demo-toast demo-toast--minimal" data-demo-preset="minimal" data-type="info"><span class="preview-icon"><svg><use href="#status-info"/></svg></span><span><strong>New update available</strong><small>Everything is ready for you.</small></span><span class="hero-sample-arrow">↗</span></button>
+  <button type="button" class="hero-sample demo-toast demo-toast--pressjet" data-demo-preset="pressjet" data-type="warning"><span class="preview-icon"><svg><use href="#status-warning"/></svg></span><span><strong>Document needs review</strong><small>Check the details before continuing.</small></span><span class="hero-sample-arrow">↗</span></button>
+  </div>
+  <div class="hero-art-bottom"><span>Click a notification to try it</span><a href="#playground">Customize yours →</a></div>
+</div>
 <div class="illustration" aria-label="Server Action code and browser preview">
 <div class="snippet"><div class="strip"><span><b>TS</b> app/actions.ts</span></div>
 <pre><code>'use server';
@@ -102,10 +114,14 @@ redirect('/users');</code></pre>
 <div class="lab-controls">
 <div class="control-heading"><h3>Appearance</h3><span>Choose a style</span></div>
 <div class="variant-grid" role="group" aria-label="Notification style">
-<label class="variant-option"><input type="radio" name="variant" value="native"><span class="variant-card"><span class="mini-toast native"><i></i><b></b></span><strong>Native</strong><small>Standard layout</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="glass" checked><span class="variant-card"><span class="mini-toast glass"><i></i><b></b></span><strong>Glass</strong><small>Liquid glass</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="progress"><span class="variant-card"><span class="mini-toast progress"><i></i><b></b></span><strong>Progress</strong><small>Interior fill</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="solid"><span class="variant-card"><span class="mini-toast solid"><i></i><b></b></span><strong>Solid</strong><small>Soft material</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="native"><span class="variant-card"><span class="mini-toast native"><i></i><b></b></span><strong>Native</strong><small>Original layout</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="glass" checked><span class="variant-card"><span class="mini-toast glass"><i></i><b></b></span><strong>Glass</strong><small>Frosted crystal</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="progress"><span class="variant-card"><span class="mini-toast progress"><i></i><b></b></span><strong>Progress</strong><small>Timer fill</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="solid"><span class="variant-card"><span class="mini-toast solid"><i></i><b></b></span><strong>App tile</strong><small>Dimensional icon</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="minimal"><span class="variant-card"><span class="mini-toast minimal"><i></i><b></b></span><strong>Minimal</strong><small>Color only in icon</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="pressjet"><span class="variant-card"><span class="mini-toast pressjet"><i></i><b></b></span><strong>PressJet</strong><small>Editorial paper</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="spotlight"><span class="variant-card"><span class="mini-toast spotlight"><i></i><b></b></span><strong>Spotlight</strong><small>Ambient light</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="interactive"><span class="variant-card"><span class="mini-toast interactive"><i></i><b></b></span><strong>Interactive</strong><small>Quick actions</small></span></label>
 </div>
 <div class="control-heading"><h3>Content</h3></div>
 <div class="kind-grid" role="group" aria-label="Notification type">
@@ -124,6 +140,8 @@ redirect('/users');</code></pre>
 <div id="style-preview" class="style-preview demo-toast demo-toast--glass" data-type="success">
 <span class="toast-fill" aria-hidden="true"></span><span class="preview-icon" aria-hidden="true"><svg><use href="#status-success"/></svg></span>
 <div class="preview-copy"><strong id="preview-message">Changes saved</strong><small id="preview-description">Your updates are ready.</small></div>
+<button id="preview-expand" type="button" class="preset-expand" aria-label="Expand preview" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+<div id="preview-actions" class="preset-quick-actions" hidden><button id="preview-open" type="button">Open details</button><button id="preview-dismiss" type="button">Dismiss</button></div>
 <svg class="preview-close" aria-hidden="true"><use href="#close"/></svg>
 </div>
 </div>
@@ -137,6 +155,7 @@ redirect('/users');</code></pre>
 <label><input type="radio" name="placement" value="bottom-center"><span><i class="pos bc"></i>Bottom center</span></label>
 <label><input type="radio" name="placement" value="bottom-right" checked><span><i class="pos br"></i>Bottom right</span></label>
 </div>
+<p id="duration-note" class="caption" hidden>Interactive notifications stay until dismissed.</p>
 <label class="duration-field">Duration <span id="seconds">4s</span><input type="range" name="duration" min="1000" max="10000" step="500" value="4000"><span class="range-labels"><span>1s</span><span>10s</span></span></label>
 <label class="check"><input name="group" type="checkbox" checked><span class="switch" aria-hidden="true"></span><span><strong>Group duplicates</strong><small>Combine identical messages within 800 ms</small></span></label>
 </div>
@@ -151,9 +170,20 @@ redirect('/users');</code></pre>
 <div class="live-code"><div class="strip"><span>Server Action equivalent</span><button id="copy-example" type="button" class="icon" aria-label="Copy playground code"><svg><use href="#copy"/></svg></button></div>
 <code id="output-code">await toast.success('Changes saved');</code></div>
 </div>
+<div class="recipe-callout"><div><h3>Take the styles into your app</h3><p>Copy the presentation recipes and CSS. Works with the published library and your existing Sonner viewport.</p></div><div class="recipe-links"><a href="presets.mjs" download>Adapter ↓</a><a href="presets.css" download>Styles ↓</a><a href="#customization">Setup →</a></div></div>
 <p class="caption">Built with <a href="https://www.npmjs.com/package/sonner-ssr/v/2.0.0">sonner-ssr@2.0.0</a> and sonner@2.0.8. Native uses the package's Sonner adapter; the styled variants customize the renderer while retaining its real transport and inbox. This static demo uses a disposable browser key and temporary tab storage. A real application keeps signing keys on the server.</p>
 <p><a href="#local">Run the Next.js app locally →</a> · <a href="#delivery">Delivery guarantees</a></p>
 </section>
+<section id="agent" aria-labelledby="agent-heading">
+<div class="agent-panel">
+<div class="agent-intro"><div class="agent-mark"><svg><use href="#spark"/></svg></div><div><h2 id="agent-heading">Let your coding agent do it.</h2><p>Choose your starting point, then paste the prompt into Claude Code, Codex, Cursor or any coding agent. It will inspect your project, wire Sonner SSR and test the result.</p></div></div>
+<div class="agent-toggle" role="group" aria-label="Integration goal"><button type="button" data-agent-mode="new" aria-pressed="true">Start from scratch</button><button type="button" data-agent-mode="migrate" aria-pressed="false">Migrate existing app</button></div>
+<div class="agent-body"><div class="agent-steps"><span><b>1</b> Copy the prompt</span><span><b>2</b> Paste into your agent</span><span><b>3</b> Review the implementation</span></div>
+<textarea id="agent-prompt" aria-label="Coding agent instructions" readonly rows="5" spellcheck="false"></textarea>
+<div class="agent-actions"><button type="button" class="primary" id="copy-agent"><svg><use href="#copy"/></svg><span>Copy instructions</span></button><span id="agent-feedback" role="status"></span><a href="llms.txt" target="_blank" rel="noopener">Agent reference ↗</a></div></div>
+</div>
+</section>
+<section id="home-next" class="home-next"><h2>Ready to integrate?</h2><p>Read the setup guide, explore the API and see how Sonner SSR works with your application.</p><a class="primary" href="#installation">Read the documentation <svg><use href="#arrow"/></svg></a></section>
 <section id="installation"><h2>Installation</h2>
 <p class="note"><strong>Version 2.0.0 · Stable on npm.</strong> Install the <a href="https://www.npmjs.com/package/sonner-ssr/v/2.0.0">published package</a>. Version 1.x has a different API.</p>
 <p>In a Next.js 16 App Router project with React 19, install the published package. The examples use Node 24 and Sonner 2.0.8.</p>
@@ -285,6 +315,18 @@ return &lt;Notifications scope={scope} /&gt;;</code></pre>
   }}
 /&gt;</code></pre>
 <p>Per-message durations win. Grouping is off by default. It compares type, title, description, metadata in insertion order and toaster ID. Matching content from different actions can be intentional.</p>
+<h3>Using the style collection</h3>
+<p>These optional recipes are source files, not additional exports of the 2.0.0 npm package. Download <a href="presets.mjs" download>presets.mjs</a> and <a href="presets.css" download>presets.css</a> into your project. Import the stylesheet and use the adapter in your client receiver below. Choose an interactive action handler appropriate to your app.</p>
+<pre data-label="Example · client receiver"><code>import { FlashReceiver } from 'sonner-ssr/client';
+import { createPresetAdapter } from './presets.mjs';
+import './presets.css';
+
+const adapter = createPresetAdapter('pressjet');
+
+export function StyledReceiver({ deliveries }) {
+  return &lt;FlashReceiver deliveries={deliveries} adapter={adapter} /&gt;;
+}</code></pre>
+<p>Mount a single &lt;FlashViewport closeButton /&gt; before the receiver. Interactive is deliberately persistent; quick actions are supplied by your client callback, not server metadata.</p>
 <p>Responsive props switch at the configured width. Sonner still controls its internal CSS breakpoint. Close placement relies on Sonner’s styled mode. For a custom renderer, mount <code>FlashViewport</code> or your existing toaster separately.</p>
 </section>
 <section id="adapters"><h2>Custom adapters</h2>

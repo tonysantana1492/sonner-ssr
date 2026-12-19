@@ -17,6 +17,26 @@ try {
     console.log("Documented example redirected and consumed its toast.");
   } else {
     await page.goto("http://127.0.0.1:3180/");
+    for (const asset of ["hero.webp","presets.css","presets.mjs","llms.txt"]) assert.equal((await page.request.get("http://127.0.0.1:3180/"+asset)).ok(),true);
+    await page.setViewportSize({width:1440,height:920});
+    await page.locator(".hero-art").waitFor();
+    await page.waitForTimeout(900);
+    await page.screenshot({path:"studio-hero.png"});
+    if (process.env.VISUAL_REVIEW) console.log("VISUAL_hero="+(await page.screenshot({type:"jpeg",quality:50,scale:"css"})).toString("base64"));
+    await page.context().grantPermissions(["clipboard-write","clipboard-read"]);
+    await page.locator('.site-links a[href="#agent"]').click();
+    await page.locator("#agent-prompt").waitFor();
+    assert.match(await page.locator("#agent-prompt").inputValue(),/from scratch/);
+    await page.locator("#copy-agent").click();
+    await page.getByText("Copied. Paste into your coding agent.",{exact:true}).waitFor();
+    assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/SONNER_SSR_SECRET/);
+    await page.locator('[data-agent-mode="migrate"]').click();
+    assert.match(await page.locator("#agent-prompt").inputValue(),/Migrate this existing app/);
+    await page.locator("#copy-agent").click();
+    await page.getByText("Copied. Paste into your coding agent.",{exact:true}).waitFor();
+    assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/self\.__toasts/);
+    await page.screenshot({path:"studio-agent.png"});
+    await page.locator(".brand").click();
     assert.deepEqual(
       await page
         .locator('a[href^="#"]')
@@ -35,8 +55,14 @@ try {
       );
       await page.screenshot({ path: "docs-" + width + ".png" });
     }
+    await page.evaluate(()=>window.__spaProbe="retained");
+    await page.locator(".site-links .docs-link").click();
+    await page.locator('html[data-view="docs"]').waitFor();
+    assert.equal(await page.locator("#overview").isVisible(),false);
+    assert.equal(await page.locator("#installation").isVisible(),true);
+    assert.equal(await page.evaluate(()=>window.__spaProbe),"retained");
     await page.locator("#menu").click();
-    await page.locator('nav a[href="#installation"]').click();
+    await page.locator('nav a[href="#quickstart"]').click();
     await page.keyboard.press("Control+k");
     await page.locator("dialog input").fill("tenant");
     await page.locator('dialog a[href="#scope"]').click();
@@ -47,12 +73,20 @@ try {
     await page.waitForURL("**/#troubleshooting");
     await page.locator("#theme").click();
     await page.locator(".brand").click();
+    await page.locator('html[data-view="home"]').waitFor();
+    assert.equal(await page.locator("#installation").isVisible(),false);
     await page.locator("#run").click();
     await page
       .locator("[data-sonner-toast]")
       .getByText("User created", { exact: true })
       .first()
       .waitFor();
+    await page.locator("#clear").click();
+    await page.locator('[data-demo-preset="minimal"]').click();
+    await page.locator('[data-sonner-toast]').getByText("New update available",{exact:true}).waitFor();
+    await page.locator("#clear").click();
+    await page.locator('[data-demo-preset="glass"]').click();
+    await page.locator('[data-sonner-toast]').getByText("You're all set.",{exact:true}).waitFor();
     await page.locator("#clear").click();
     const select = (name) => page.locator('#lab [name="' + name + '"]');
     const send = (kind) =>
@@ -64,7 +98,7 @@ try {
         .first()
         .waitFor();
     await page.setViewportSize({ width: 1440, height: 920 });
-    await page.locator('nav a[href="#playground"]').click();
+    await page.locator('.site-links a[href="#playground"]').click();
     await select("message").fill("Style test");
     await select("description").fill("Notification description");
     const radio = (name, value) => page.locator('label:has(input[name="' + name + '"][value="' + value + '"])');
@@ -76,7 +110,7 @@ try {
       await page.screenshot({ path: "toast-" + name + ".png", clip });
       if (process.env.VISUAL_REVIEW) console.log("VISUAL_" + name + "=" + (await page.screenshot({ type: "jpeg", quality: 82, clip })).toString("base64"));
     };
-    for (const variant of ["native", "glass", "solid", "progress"]) {
+    for (const variant of ["native", "glass", "solid", "progress", "minimal", "pressjet", "spotlight"]) {
       await radio("variant", variant).click();
       await send("one");
       await visibleToast("Style test");
@@ -88,13 +122,12 @@ try {
       } else {
         assert.equal(await item.evaluate((el, variant) => el.classList.contains("demo-toast--" + variant), variant), true);
       }
-      assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-success");
-      assert.equal(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).borderRadius), "14px");
-      assert.equal(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).width), "44px");
-      assert.match(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
+      assert.equal(await item.locator("[data-status-icon]").getAttribute("data-status-icon"), "success");
       assert.equal(await item.evaluate(el => getComputedStyle(el).borderTopWidth), "0px");
-      assert.match(await item.evaluate(el => getComputedStyle(el).boxShadow), /inset/);
-      if (variant !== "native") assert.match(await item.evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
+      assert.notEqual(await item.evaluate(el => getComputedStyle(el).boxShadow), "none");
+      if (variant === "solid") assert.match(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
+      if (variant === "minimal") assert.equal(await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
+      if (variant === "pressjet") assert.equal(await item.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(247, 245, 238)");
       if (variant === "glass") assert.match(await item.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
       if (variant === "progress") {
         const fill = item.locator(".toast-fill");
@@ -119,6 +152,20 @@ try {
       await page.locator("#clear").click();
       await page.locator('[data-sonner-toast][data-removed="false"]').waitFor({ state: "detached", timeout: 3000 });
     }
+    await radio("variant", "interactive").click();
+    await send("one");
+    const interactive = page.locator('[data-sonner-toast][data-removed="false"]').filter({hasText:"Style test"});
+    await interactive.waitFor();
+    const collapsed = await interactive.boundingBox();
+    await interactive.getByRole("button",{name:"Expand notification"}).click();
+    await interactive.getByRole("button",{name:"Open details"}).waitFor();
+    await page.waitForTimeout(450);
+    const expanded = await interactive.boundingBox();
+    assert.ok(expanded.height > collapsed.height + 20, "interactive toast grows to show actions");
+    await review(interactive,"interactive-expanded");
+    await interactive.getByRole("button",{name:"Open details"}).click();
+    await page.locator("#result").getByText("Quick action · Open details selected").waitFor();
+    await interactive.waitFor({state:"detached"});
     await radio("variant", "glass").click();
     for (const theme of ["dark", "light"]) {
       if (await page.locator("html").getAttribute("data-theme") !== theme) await page.locator("#theme").click();
@@ -129,10 +176,10 @@ try {
         await send("one");
         const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: kind[0].toUpperCase() + kind.slice(1) + " notification" });
         await item.waitFor();
-        assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-" + kind);
-        const color = await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).backgroundImage);
+        assert.equal(await item.locator("[data-status-icon]").getAttribute("data-status-icon"), kind);
+        const color = await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).color);
         colors.add(color);
-        assert.equal(color, await page.locator("#style-preview .preview-icon").evaluate(el => getComputedStyle(el).backgroundImage));
+        assert.equal(color, await page.locator("#style-preview .preview-icon").evaluate(el => getComputedStyle(el).color));
         assert.equal(await item.evaluate(el => getComputedStyle(el).borderTopWidth), "0px");
         await page.waitForTimeout(450);
         await review(item, theme + "-" + kind);

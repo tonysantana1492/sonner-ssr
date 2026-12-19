@@ -1,0 +1,28 @@
+# Sonner SSR 2.0.0
+
+> Sonner SSR carries short-lived, signed flash messages across Next.js App Router server actions and redirects, using Sonner for rendering. Version 2.0.0 is stable on npm. It is not a durable notification inbox or a confidential channel.
+
+## Official sources
+- [Documentation](https://tonysantana1492.github.io/sonner-ssr/)
+- [Install](https://tonysantana1492.github.io/sonner-ssr/#installation)
+- [Quick start](https://tonysantana1492.github.io/sonner-ssr/#quickstart)
+- [Migration from 1.x](https://tonysantana1492.github.io/sonner-ssr/#migration)
+- [Custom adapters](https://tonysantana1492.github.io/sonner-ssr/#adapters)
+- [Delivery and security](https://tonysantana1492.github.io/sonner-ssr/#delivery)
+- [Versioned source and README](https://github.com/tonysantana1492/sonner-ssr/tree/v2.0.0)
+- [Registry](https://www.npmjs.com/package/sonner-ssr/v/2.0.0)
+
+## Integration contract
+- Check package peer dependencies and lockfile before installation. The documented consumer uses Next.js 16, React 19, Node 24 and Sonner 2.0.8.
+- Use a server-only cryptographically random SONNER_SSR_SECRET. Do not expose or commit it.
+- Use Notifications in the nearest shared dynamic layout, or a single existing Sonner Toaster plus FlashToaster inside Suspense. Never duplicate receivers.
+- Await the server toast call before redirecting in a Server Action or before returning a 303 from a Route Handler. Writes cannot occur in Server Components.
+- For client-only feedback, keep using sonner directly. For same-page form results, use action state with useFlash. Validate session/tenant scope on the server.
+- Never embed credentials or private records in flash messages. Signatures protect integrity, not confidentiality. Cookies are short-lived, bounded and best-effort; concurrent tabs can race.
+- Check the actual package declarations before using an API. Do not assume any unlisted exports. Optional styles in presets.mjs and presets.css are copyable examples on the documentation site and not part of the npm package.
+- Validate with a redirect, reload, expiry, error paths, and relevant auth/session transitions; run lint, typecheck and build.
+
+## Optional presentation recipes
+- [Source adapter](https://tonysantana1492.github.io/sonner-ssr/presets.mjs)
+- [Styles](https://tonysantana1492.github.io/sonner-ssr/presets.css)
+- [Playground](https://tonysantana1492.github.io/sonner-ssr/#playground)
