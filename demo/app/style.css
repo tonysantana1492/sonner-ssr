@@ -1,0 +1,132 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f7f8f6;
+  color: #171d1a;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+header,
+main {
+  width: min(960px, 90%);
+  margin: auto;
+}
+header,
+form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+  padding: 24px 0;
+  border-bottom: 1px solid #d8ddd9;
+}
+header span {
+  background: #153d30;
+  color: #bcf9ce;
+  border-radius: 9px;
+  padding: 3px 8px;
+  margin-right: 6px;
+}
+a {
+  color: #22583e;
+  text-underline-offset: 4px;
+  font-size: 14px;
+}
+main {
+  padding: 55px 0 90px;
+}
+h1 {
+  font-size: clamp(42px, 7vw, 76px);
+  line-height: 1.03;
+  letter-spacing: -0.06em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+p {
+  color: #53625b;
+  margin: 14px 0 24px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 38px;
+}
+.wide {
+  grid-column: 1/-1;
+}
+section:not([aria-live]) {
+  background: white;
+  border: 1px solid #dde3dd;
+  padding: clamp(18px, 4vw, 32px);
+  border-radius: 18px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+h2 {
+  margin: 0;
+  letter-spacing: -0.04em;
+  font-size: 24px;
+}
+section p {
+  font-size: 15px;
+}
+form {
+  margin-top: auto;
+}
+form + form {
+  margin-top: 12px;
+}
+form button,
+form input {
+  font: inherit;
+  border-radius: 9px;
+  padding: 11px 17px;
+  min-width: 0;
+}
+form button {
+  border: 0;
+  background: #154e38;
+  color: #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+form button:hover {
+  background: #27694d;
+}
+button.secondary {
+  background: #f1f4f2;
+  color: #23372e;
+}
+input {
+  flex: 1;
+  border: 1px solid #bdc8bf;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f2f5f2;
+  border-radius: 10px;
+  padding: 16px;
+  font: 13px/1.65 monospace;
+  color: #285940;
+  margin: 22px 0 0;
+}
+@media (max-width: 720px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  main {
+    padding-top: 38px;
+  }
+  input {
+    flex-basis: 100%;
+  }
+}

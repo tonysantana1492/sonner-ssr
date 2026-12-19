@@ -1,0 +1,68 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dev, production]
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: npm run lint && npm test && npm run typecheck && npm run size
+      - run: npm run coverage | tee coverage.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.mode }}
+          path: coverage.txt
+      - name: Set a temporary test secret
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          echo "SONNER_SSR_SECRET=$secret" >> "$GITHUB_ENV"
+      - run: npm run pack:demo
+      - run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.mode == 'production'
+        run: pnpm exec next build demo --webpack
+      - name: Test installed tarball
+        run: |
+          if [ "${{ matrix.mode }}" = production ]; then
+            pnpm exec next start demo -p 3100 >server.log 2>&1 &
+          else
+            pnpm exec next dev demo --webpack -p 3100 >server.log 2>&1 &
+          fi
+          pid=$!
+          trap 'kill "$pid" || true; cat server.log' EXIT
+          curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://localhost:3100/ >/dev/null
+          npm run test:e2e
+
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install from Git in an empty consumer
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir consumer && cd consumer
+          npm init -y
+          npm install --no-audit --no-fund "git+https://github.com/tonysantana1492/sonner-ssr.git#$REVISION" sonner@2.0.8 react@19.2.9 react-dom@19.2.9 next@16.5.3
+          node --input-type=module -e "import { Notifications } from 'sonner-ssr/next'; import { toast } from 'sonner-ssr/server'; if (!Notifications || !toast.success) process.exit(1)"
