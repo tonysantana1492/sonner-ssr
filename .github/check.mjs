@@ -99,7 +99,23 @@ try {
       0,
     );
     await select("message").fill("Cross reload");
-    await send("reload");
+    page.on("console", (m) => {
+      if (m.type() === "error") console.log(m.text());
+    });
+    await Promise.all([page.waitForEvent("load"), send("reload")]);
+    await page.locator("#live").getByText("Live · 2.0.0").waitFor();
+    await page
+      .locator("#result")
+      .filter({ hasText: "Reloaded" })
+      .waitFor({ timeout: 5000 })
+      .catch(async (e) => {
+        console.log(
+          "After reload:",
+          await page.locator("#result").textContent(),
+          errors,
+        );
+        throw e;
+      });
     await visibleToast("Cross reload");
     await page.reload({ waitUntil: "networkidle" });
     assert.equal(await page.locator("[data-sonner-toast]").count(), 0);

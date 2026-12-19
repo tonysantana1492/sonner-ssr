@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { createInbox } from "sonner-ssr/client";
@@ -15,9 +15,18 @@ const show = sonnerAdapter();
 let inbox = createInbox();
 let active = false;
 let epoch = 0;
+// React runs the child toaster subscription before this parent effect.
+function DemoViewport(props) {
+  useEffect(() => {
+    busy(false);
+    find("#live").textContent = "Live · 2.0.0";
+    void restore();
+  }, []);
+  return createElement(FlashViewport, props);
+}
 function updateViewport() {
   root.render(
-    createElement(FlashViewport, {
+    createElement(DemoViewport, {
       position: form.elements.placement.value,
       closeButtonPosition: "right",
       closeButton: true,
@@ -126,7 +135,7 @@ async function send(mode) {
     if (run !== epoch) return;
     if (mode === "reload") {
       sessionStorage.setItem(stateKey, JSON.stringify(data));
-      location.hash = "playground";
+      history.replaceState(null, "", "#playground");
       location.reload();
       return;
     }
@@ -183,17 +192,10 @@ async function restore() {
     refresh();
     busy(true);
     await deliver(data, "restore", ++epoch);
-  } catch {
+  } catch (error) {
+    console.error("Restore failed", error);
     report("The stored example could not be restored.");
   } finally {
     busy(false);
   }
 }
-// Wait until Sonner has subscribed before delivering a restored message.
-requestAnimationFrame(() =>
-  requestAnimationFrame(() => {
-    busy(false);
-    find("#live").textContent = "Live · 2.0.0";
-    restore();
-  }),
-);
