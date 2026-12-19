@@ -11,7 +11,23 @@ const stateKey = "sonner-ssr-playground-v2";
 const result = find("#result");
 const status = find("#phase");
 const root = createRoot(find("#viewport"));
-const show = sonnerAdapter();
+const native = sonnerAdapter();
+const variants = new Set(["native", "glass", "progress", "solid"]);
+function renderer(variant) {
+  if (!variants.has(variant) || variant === "native") return native;
+  // Custom presentation only: the library still verifies and consumes the event.
+  return (event) => toast[event.type](event.title, {
+    id: event.id,
+    description: event.description,
+    duration: event.duration,
+    className: "demo-toast demo-toast--" + variant,
+    style: { "--demo-duration": (event.duration ?? 4000) + "ms" },
+    richColors: false,
+  });
+}
+document.addEventListener("visibilitychange", () => {
+  document.documentElement.classList.toggle("demo-hidden", document.hidden);
+});
 let inbox = createInbox();
 let active = false;
 let epoch = 0;
@@ -31,7 +47,11 @@ function updateViewport() {
       closeButtonPosition: "right",
       closeButton: true,
       richColors: true,
-      expand: true,
+      expand: false,
+      visibleToasts: 3,
+      gap: 12,
+      offset: 22,
+      mobileOffset: 14,
       theme: document.documentElement.dataset.theme || "system",
     }),
   );
@@ -39,6 +59,8 @@ function updateViewport() {
 const fields = () => ({
   type: form.elements.kind.value,
   title: form.elements.message.value.trim(),
+  description: form.elements.description.value.trim(),
+  variant: form.elements.variant.value,
   duration: +form.elements.duration.value,
   grouping: form.elements.group.checked,
   position: form.elements.placement.value,
@@ -46,14 +68,23 @@ const fields = () => ({
 function refresh() {
   const opts = fields();
   find("#seconds").textContent = opts.duration / 1000 + "s";
+  form.elements.duration.style.setProperty("--range", ((opts.duration - 1000) / 9000 * 100) + "%");
+  const preview = find("#style-preview");
+  preview.className = "style-preview demo-toast demo-toast--" + opts.variant;
+  preview.dataset.type = opts.type;
+  preview.dataset.position = opts.position;
+  find("#preview-style").textContent = opts.variant[0].toUpperCase() + opts.variant.slice(1);
+  find("#preview-message").textContent = opts.title || "Your message";
+  find("#preview-description").textContent = opts.description;
+  find("#preview-description").hidden = !opts.description;
+  const icons = { success: "check", info: "info", warning: "warning", error: "close" };
+  preview.querySelector("use").setAttribute("href", "#" + icons[opts.type]);
   find("#output-code").textContent =
     "await toast." +
     opts.type +
     "(" +
     JSON.stringify(opts.title) +
-    ", { duration: " +
-    opts.duration +
-    " });";
+    ", " + JSON.stringify({ ...(opts.description && { description: opts.description }), duration: opts.duration }) + ");";
   form.elements.message.setCustomValidity(opts.title ? "" : "Enter a message.");
   updateViewport();
 }
@@ -90,7 +121,7 @@ async function deliver(data, mode, run) {
   for (const item of deliveries) {
     inbox(
       item.event,
-      show,
+      renderer(data.opts.variant),
       {
         dedupeMs: data.opts.grouping ? 800 : 0,
         onEvent: (_, event) =>
@@ -115,6 +146,7 @@ async function send(mode) {
         ? {
             ...fields(),
             title: "User created",
+            description: "View your new user in the list.",
             type: "success",
             grouping: false,
           }
@@ -131,6 +163,7 @@ async function send(mode) {
     for (let i = 0; i < count; i++)
       await transport.write(store, opts.type, opts.title, {
         duration: opts.duration,
+        ...(opts.description && { description: opts.description }),
       });
     if (run !== epoch) return;
     if (mode === "reload") {
@@ -186,6 +219,8 @@ async function restore() {
       throw new Error("Bad demo state");
     form.elements.message.value = data.opts.title;
     form.elements.kind.value = data.opts.type;
+    form.elements.description.value = data.opts.description || "";
+    form.elements.variant.value = variants.has(data.opts.variant) ? data.opts.variant : "glass";
     form.elements.duration.value = data.opts.duration;
     form.elements.placement.value = data.opts.position;
     form.elements.group.checked = data.opts.grouping;

@@ -21,6 +21,12 @@
  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/></symbol>
+ <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 6v5m0 3h.01"/></symbol>
+ <symbol id="send" viewBox="0 0 24 24"><path d="m4 4 17 8-17 8 3-8-3-8Zm3 8h14"/></symbol>
+ <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
+ <symbol id="reload" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></symbol>
+ <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
 </svg>
 <a class="skip" href="#overview">Skip to content</a>
 <header><div class="top">
@@ -82,26 +88,65 @@ redirect('/users');</code></pre>
 </section>
 <section id="playground" aria-labelledby="lab-heading">
 <div class="lab-title"><h2 id="lab-heading">Playground</h2><span class="live" id="live">Loading 2.0.0…</span></div>
-<p>Send a message, group three copies or reload this page to test one-time consumption. Try the same action with grouping off.</p>
+<p>Design a notification, then test how it is delivered, grouped, expires or survives a reload.</p>
 <div class="labbox">
 <form id="lab">
 <fieldset disabled>
-<legend>Message settings</legend>
-<div class="grid2">
-<label>Message<input name="message" value="Changes saved" required maxlength="100" autocomplete="off"></label>
-<label>Type<select name="kind"><option value="success">Success</option><option value="info">Info</option><option value="warning">Warning</option><option value="error">Error</option></select></label>
-<label>Position<select name="placement"><option value="bottom-right">Bottom right</option><option value="bottom-center">Bottom center</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-center">Top center</option><option value="top-left">Top left</option></select></label>
-<label>Duration <span id="seconds">4s</span><input type="range" name="duration" min="1000" max="10000" step="500" value="4000"></label>
+<legend>Notification settings</legend>
+<div class="lab-layout">
+<div class="lab-controls">
+<div class="control-heading"><h3>Appearance</h3><span>Choose a style</span></div>
+<div class="variant-grid" role="group" aria-label="Notification style">
+<label class="variant-option"><input type="radio" name="variant" value="native"><span class="variant-card"><span class="mini-toast native"><i></i><b></b></span><strong>Native</strong><small>Standard Sonner</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="glass" checked><span class="variant-card"><span class="mini-toast glass"><i></i><b></b></span><strong>Glass</strong><small>Frosted surface</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="progress"><span class="variant-card"><span class="mini-toast progress"><i></i><b></b></span><strong>Progress</strong><small>Dismissal timer</small></span></label>
+<label class="variant-option"><input type="radio" name="variant" value="solid"><span class="variant-card"><span class="mini-toast solid"><i></i><b></b></span><strong>Solid</strong><small>Color accent</small></span></label>
 </div>
-<label class="check"><input name="group" type="checkbox" checked>Group identical messages for 800 ms</label>
+<div class="control-heading"><h3>Content</h3></div>
+<div class="kind-grid" role="group" aria-label="Notification type">
+<label class="chip success"><input type="radio" name="kind" value="success" checked><span><svg><use href="#check"/></svg>Success</span></label>
+<label class="chip info"><input type="radio" name="kind" value="info"><span><svg><use href="#info"/></svg>Info</span></label>
+<label class="chip warning"><input type="radio" name="kind" value="warning"><span><svg><use href="#warning"/></svg>Warning</span></label>
+<label class="chip error"><input type="radio" name="kind" value="error"><span><svg><use href="#close"/></svg>Error</span></label>
+</div>
+<label class="field">Message<input type="text" name="message" value="Changes saved" required maxlength="100" autocomplete="off" placeholder="Notification title"></label>
+<label class="field">Description <span class="optional">Optional</span><input type="text" name="description" value="Your updates are ready." maxlength="180" autocomplete="off" placeholder="Add more context"></label>
+</div>
+<div class="lab-preview">
+<div class="preview-head"><span><i></i> Style preview</span><span id="preview-style">Glass</span></div>
+<div class="preview-canvas">
+<div class="preview-app" aria-hidden="true"><div class="preview-app-header"><i></i><b></b><b></b></div><div class="preview-app-body"><b></b><b></b><b></b><div><i></i><i></i><i></i></div></div></div>
+<div id="style-preview" class="style-preview demo-toast demo-toast--glass" data-type="success">
+<span class="preview-icon" aria-hidden="true"><svg><use href="#check"/></svg></span>
+<div class="preview-copy"><strong id="preview-message">Changes saved</strong><small id="preview-description">Your updates are ready.</small></div>
+<svg class="preview-close" aria-hidden="true"><use href="#close"/></svg>
+</div>
+</div>
+<div class="preview-settings">
+<div class="control-heading"><h3>Position</h3><span>On screen</span></div>
+<div class="positions" role="group" aria-label="Notification position">
+<label><input type="radio" name="placement" value="top-left"><span><i class="pos tl"></i>Top left</span></label>
+<label><input type="radio" name="placement" value="top-center"><span><i class="pos tc"></i>Top center</span></label>
+<label><input type="radio" name="placement" value="top-right"><span><i class="pos tr"></i>Top right</span></label>
+<label><input type="radio" name="placement" value="bottom-left"><span><i class="pos bl"></i>Bottom left</span></label>
+<label><input type="radio" name="placement" value="bottom-center"><span><i class="pos bc"></i>Bottom center</span></label>
+<label><input type="radio" name="placement" value="bottom-right" checked><span><i class="pos br"></i>Bottom right</span></label>
+</div>
+<label class="duration-field">Duration <span id="seconds">4s</span><input type="range" name="duration" min="1000" max="10000" step="500" value="4000"><span class="range-labels"><span>1s</span><span>10s</span></span></label>
+<label class="check"><input name="group" type="checkbox" checked><span class="switch" aria-hidden="true"></span><span><strong>Group duplicates</strong><small>Combine identical messages within 800 ms</small></span></label>
+</div>
+</div>
+</div>
 <div class="lab-actions">
-<button class="send" value="one">Send toast</button><button value="batch">Send ×3</button><button value="reload">Test reload</button><button value="expire">Test expiry</button>
-</div></fieldset></form>
-<div class="outcome"><output id="result" aria-live="polite">Ready to send</output><button id="clear" type="button">Clear</button></div>
+<button class="send" value="one"><svg><use href="#send"/></svg>Send toast</button><button value="batch"><svg><use href="#layers"/></svg>Send ×3</button><button value="reload"><svg><use href="#reload"/></svg>Test reload</button><button value="expire"><svg><use href="#clock"/></svg>Test expiry</button>
+<button id="clear" type="button">Clear</button>
+</div>
+</fieldset></form>
+<div class="outcome"><span class="outcome-label">Delivery result</span><output id="result" aria-live="polite">Ready to send</output></div>
 <div class="live-code"><div class="strip"><span>Server Action equivalent</span><button id="copy-example" type="button" class="icon" aria-label="Copy playground code"><svg><use href="#copy"/></svg></button></div>
 <code id="output-code">await toast.success('Changes saved');</code></div>
 </div>
-<p class="caption">This playground is bundled from the published npm packages sonner-ssr@2.0.0 and sonner@2.0.8. It runs the actual transport, duplicate filter and Sonner adapter here. This static page uses a disposable browser key and temporary tab storage for reloads. Use sample text only. A real application keeps its signing key on the server.</p>
+<p class="caption">Built with <a href="https://www.npmjs.com/package/sonner-ssr/v/2.0.0">sonner-ssr@2.0.0</a> and sonner@2.0.8. Native uses the package's Sonner adapter; the styled variants customize the renderer while retaining its real transport and inbox. This static demo uses a disposable browser key and temporary tab storage. A real application keeps signing keys on the server.</p>
 <p><a href="#local">Run the Next.js app locally →</a> · <a href="#delivery">Delivery guarantees</a></p>
 </section>
 <section id="installation"><h2>Installation</h2>
@@ -318,12 +363,12 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 <p>Try create, update, delete, form errors, login, logout and multiple notifications in a real Next.js application. The demo uses temporary browser cookies for sample data. It does not create accounts.</p>
 <pre data-label="Terminal · Node 24 and pnpm 12.23.0"><code>git clone https://github.com/tonysantana1492/sonner-ssr.git
 cd sonner-ssr
-git checkout 8792de02d7ad186641b02ca31b7468032b6d56f8
+git checkout v2.0.0
 pnpm install --frozen-lockfile --ignore-scripts
 export SONNER_SSR_SECRET=$(openssl rand -hex 32)
 npm run demo</code></pre>
 <p>Visit <code>http://localhost:3000</code>. For production mode, stop the dev server, keep the secret set and run <code>npm run build:demo &amp;&amp; npm run start:demo</code>.</p>
-<p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/feat/server-flash-v2/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/CONTRIBUTING.md">Contribute ↗</a></p>
+<p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/v2.0.0/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/v2.0.0/CONTRIBUTING.md">Contribute ↗</a></p>
 </section>
 <footer>Sonner SSR by Tony Santana · MIT · Independent project using <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski. <a href="licenses.txt">Licenses</a><a href="#overview">Back to top ↑</a></footer>
 </main></div>

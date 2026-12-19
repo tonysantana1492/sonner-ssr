@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { strict as assert } from "node:assert";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {});
 try {
   const page = await browser.newPage();
   const errors = [];
@@ -63,9 +63,40 @@ try {
         .getByText(title, { exact: true })
         .first()
         .waitFor();
+    await page.setViewportSize({ width: 1440, height: 920 });
+    await page.locator('nav a[href="#playground"]').click();
+    await select("message").fill("Style test");
+    await select("description").fill("Notification description");
+    const radio = (name, value) => page.locator('label:has(input[name="' + name + '"][value="' + value + '"])');
+    for (const variant of ["native", "glass", "solid", "progress"]) {
+      await radio("variant", variant).click();
+      await send("one");
+      await visibleToast("Style test");
+      const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: "Style test" });
+      await item.waitFor();
+      assert.equal(await item.locator("[data-description]").textContent(), "Notification description");
+      if (variant === "native") assert.equal(await item.evaluate(el => el.classList.contains("demo-toast")), false);
+      else assert.equal(await item.evaluate((el, variant) => el.classList.contains("demo-toast--" + variant), variant), true);
+      if (variant === "glass") assert.match(await item.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
+      if (variant === "progress") {
+        assert.equal(await item.evaluate(el => getComputedStyle(el, "::before").animationName), "demo-progress");
+        const before = await item.evaluate(el => getComputedStyle(el, "::before").transform);
+        await page.waitForTimeout(400);
+        const after = await item.evaluate(el => getComputedStyle(el, "::before").transform);
+        assert.notEqual(before, after, "progress bar advances");
+        await item.waitFor({ state: "detached", timeout: 7000 });
+      }
+      await page.locator("#clear").click();
+      await page.locator('[data-sonner-toast][data-removed="false"]').waitFor({ state: "detached", timeout: 3000 });
+    }
+    await radio("variant", "glass").click();
+    await page.screenshot({ path: "playground-desktop.png" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#playground").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "playground-mobile.png" });
     await select("message").fill("Test grouped");
-    await select("kind").selectOption("warning");
-    await select("placement").selectOption("top-center");
+    await radio("kind", "warning").click();
+    await radio("placement", "top-center").click();
     await send("batch");
     await visibleToast("Test grouped");
     await page.locator("#result").getByText("1 shown · 2 grouped").waitFor();
@@ -77,8 +108,8 @@ try {
       1,
     );
     await page.locator("#clear").click();
-    await select("placement").selectOption("bottom-right");
-    await select("group").uncheck();
+    await radio("placement", "bottom-right").click();
+    await page.locator("label.check").click();
     await select("message").fill("Test separate");
     await send("batch");
     await page.locator("#result").getByText("3 shown · 0 grouped").waitFor();
@@ -98,6 +129,7 @@ try {
         .count(),
       0,
     );
+    await radio("variant", "progress").click();
     await select("message").fill("Cross reload");
     page.on("console", (m) => {
       if (m.type() === "error") console.log(m.text());
@@ -117,6 +149,7 @@ try {
         throw e;
       });
     await visibleToast("Cross reload");
+    assert.equal(await page.locator('input[name="variant"][value="progress"]').isChecked(), true);
     await page.reload({ waitUntil: "networkidle" });
     assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
     console.log(
