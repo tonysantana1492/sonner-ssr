@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - name: Confirm the registered package before publication
         run: |
           npm view sonner-ssr name version repository.url dist-tags --json
