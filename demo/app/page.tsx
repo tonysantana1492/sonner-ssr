@@ -61,9 +61,8 @@ export default async function Home() {
             <button type="submit">{signedIn ? 'Sign out' : 'Sign in'}</button>
           </form>
           <pre>
-            {signedIn
-              ? 'await toast.info("Signed out");\nredirect("/");'
-              : 'await toast.success("Signed in");\nredirect("/");'}
+            {(signedIn ? 'await toast.info("Signed out");' : 'await toast.success("Signed in");') +
+              '\nreturn new Response(null, { status: 303, headers: { Location: "/" } });'}
           </pre>
         </section>
       </div>

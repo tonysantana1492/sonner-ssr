@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 const url = process.env.BASE_URL || 'http://localhost:3100';
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   const errors = [];
   const requests = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -75,9 +76,10 @@ try {
   const post = (origin) => page.request.post(session, { headers: { origin }, maxRedirects: 0 });
   assert.equal((await post('https://other.example')).status(), 403);
   assert.equal((await post(new URL(url).origin)).status(), 303);
-  const tab = await page.context().newPage();
+  const tab = await context.newPage();
   await tab.goto(url);
   await tab.locator('[data-sonner-toast]').getByText('Signed in', { exact: true }).waitFor();
+  assert.equal((await context.cookies()).filter((c) => c.name.includes('ssrflash-')).length, 0);
   await tab.close();
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Sign out' }).waitFor();
