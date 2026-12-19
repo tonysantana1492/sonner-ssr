@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
       - name: Verify the live GitHub Pages files over HTTPS
         run: |
-          for asset in index.html style.css app.js mark.svg; do
+          for asset in index.html style.css app.js mark.svg runtime.js licenses.txt; do
             for attempt in {1..30}; do
               if curl --max-time 10 -fsSL "https://tonysantana1492.github.io/sonner-ssr/$asset?rev=$GITHUB_SHA" -o "$RUNNER_TEMP/public" && cmp -s "$asset" "$RUNNER_TEMP/public"; then
                 echo "Verified $asset"

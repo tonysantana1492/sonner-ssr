@@ -48,7 +48,64 @@ try {
     await page.locator("#theme").click();
     await page.locator(".brand").click();
     await page.locator("#run").click();
-    await page.locator('.stage[data-phase="done"]').waitFor();
+    await page
+      .locator("[data-sonner-toast]")
+      .getByText("User created", { exact: true })
+      .first()
+      .waitFor();
+    await page.locator("#clear").click();
+    const select = (name) => page.locator('#lab [name="' + name + '"]');
+    const send = (kind) =>
+      page.locator('#lab button[value="' + kind + '"]').click();
+    const visibleToast = (title) =>
+      page
+        .locator("[data-sonner-toast]")
+        .getByText(title, { exact: true })
+        .first()
+        .waitFor();
+    await select("message").fill("Test grouped");
+    await select("kind").selectOption("warning");
+    await select("placement").selectOption("top-center");
+    await send("batch");
+    await visibleToast("Test grouped");
+    await page.locator("#result").getByText("1 shown · 2 grouped").waitFor();
+    assert.equal(
+      await page
+        .locator("[data-sonner-toast]")
+        .getByText("Test grouped", { exact: true })
+        .count(),
+      1,
+    );
+    await page.locator("#clear").click();
+    await select("placement").selectOption("bottom-right");
+    await select("group").uncheck();
+    await select("message").fill("Test separate");
+    await send("batch");
+    await page.locator("#result").getByText("3 shown · 0 grouped").waitFor();
+    await page
+      .locator("[data-sonner-toast]")
+      .getByText("Test separate", { exact: true })
+      .nth(2)
+      .waitFor({ state: "attached" });
+    await page.locator("#clear").click();
+    await select("message").fill("Out of time");
+    await send("expire");
+    await page.locator("#result").getByText("Expired · 0 shown").waitFor();
+    assert.equal(
+      await page
+        .locator("[data-sonner-toast]")
+        .getByText("Out of time")
+        .count(),
+      0,
+    );
+    await select("message").fill("Cross reload");
+    await send("reload");
+    await visibleToast("Cross reload");
+    await page.reload({ waitUntil: "networkidle" });
+    assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
+    console.log(
+      "Playground passed grouped, separate, expiration and reload tests.",
+    );
     await page
       .context()
       .grantPermissions(["clipboard-write", "clipboard-read"]);
@@ -61,10 +118,11 @@ try {
     mkdirSync("consumer");
     const command = await page.locator("#installation pre code").textContent();
     const url = command.split(" ")[2];
-    assert.match(
-      url,
-      /^git\+https:\/\/github\.com\/tonysantana1492\/sonner-ssr\.git#[a-f0-9]{40}$/,
-    );
+    if (url !== "sonner-ssr@2.0.0")
+      assert.match(
+        url,
+        /^git\+https:\/\/github\.com\/tonysantana1492\/sonner-ssr\.git#[a-f0-9]{40}$/,
+      );
     writeFileSync("consumer/install-url", url);
     for (const path of [
       "app/layout.tsx",

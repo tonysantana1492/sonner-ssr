@@ -201,22 +201,4 @@ for (const pre of all("pre")) {
     }
   };
 }
-const run = get("#run");
-function phase(name, route, label) {
-  get(".stage").dataset.phase = name;
-  get(".route span").textContent = route;
-  get("#phase").textContent = label;
-}
-run.onclick = () => {
-  run.disabled = true;
-  phase("writing", "/new", "Saving the signed cookie…");
-  setTimeout(
-    () => phase("moving", "303 → /users", "Redirecting to the user list…"),
-    650,
-  );
-  setTimeout(() => {
-    phase("done", "/users", "Toast shown after redirect");
-    run.disabled = false;
-  }, 1450);
-};
 track();

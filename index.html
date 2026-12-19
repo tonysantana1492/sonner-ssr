@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sonner SSR — Flash notifications for Next.js Server Actions</title>
-<meta name="description" content="Show a Sonner toast after a Next.js redirect. Learn how to use signed flash cookies, React action state, scoped messages and custom adapters in Sonner SSR 2.0 beta.">
+<meta name="description" content="Show a Sonner toast after a Next.js redirect. Learn how to use signed flash cookies, React action state, scoped messages and custom adapters in Sonner SSR 2.0.0.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script defer src="app.js"></script>
+<script type="module" src="runtime.js"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="sprites" aria-hidden="true">
@@ -25,7 +26,7 @@
 <header><div class="top">
 <button class="icon" id="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="#overview"><img width="32" height="32" src="mark.svg" alt="">Sonner SSR</a>
-<a class="badge" href="#compatibility">v2.0 beta</a>
+<a class="badge" href="#compatibility">v2.0.0</a>
 <button id="finder" aria-label="Search documentation"><svg><use href="#search"/></svg><span>Search documentation</span><kbd>Ctrl K</kbd></button>
 <a class="git" href="https://github.com/tonysantana1492/sonner-ssr" aria-label="GitHub repository"><svg><use href="#repo"/></svg><span>GitHub</span></a>
 <button id="theme" class="icon" aria-label="Toggle color scheme"><svg><use href="#moon"/></svg></button>
@@ -34,6 +35,7 @@
 <nav id="nav" aria-label="Documentation">
 <h2>Get started</h2>
 <a href="#overview" aria-current="location">Overview</a>
+<a href="#playground">Playground</a>
 <a href="#installation">Installation</a>
 <a href="#quickstart">Quick start</a>
 <h2>Guides</h2>
@@ -49,26 +51,26 @@
 <a href="#compatibility">Compatibility</a>
 <a href="#migration">Migrate from 1.x</a>
 <a href="#troubleshooting">Troubleshooting</a>
-<a href="#playground">Run the demo</a>
+<a href="#local">Next.js demo</a>
 </nav>
 <main>
 <section id="overview">
 <div class="crumb">Documentation <span>/</span> Get started</div>
 <h1>Toasts that <em>survive redirects.</em></h1>
 <p class="lead">Send a notification from a Next.js Server Action and show it on the next page. Keep your existing Sonner toaster.</p>
-<div class="buttons"><a class="primary" href="#installation">Get started <svg><use href="#arrow"/></svg></a><a class="secondary" href="#api">Explore the API</a></div>
-<div class="illustration" aria-label="Simulated Server Action and destination toast">
+<div class="buttons"><a class="primary" href="#installation">Get started <svg><use href="#arrow"/></svg></a><a class="secondary" href="#playground">Try the playground</a></div>
+<div class="illustration" aria-label="Server Action code and browser preview">
 <div class="snippet"><div class="strip"><span><b>TS</b> app/actions.ts</span></div>
 <pre><code>'use server';
 
 await toast.success('User created');
 redirect('/users');</code></pre>
-<button id="run"><svg viewBox="0 0 20 20"><path d="M5 3.5v13L16 10Z" fill="currentColor" stroke="none"/></svg>Run example</button></div>
+<button id="run" disabled><svg viewBox="0 0 20 20"><path d="M5 3.5v13L16 10Z" fill="currentColor" stroke="none"/></svg>Show toast</button></div>
 <div class="stage" data-phase="done"><div class="route"><i></i><span>/users</span></div>
 <div class="card"><div class="tick"><svg><use href="#check"/></svg></div><div><strong>User created</strong><small>View your new user in the list.</small></div></div>
-<div id="phase" role="status">Toast shown after redirect</div></div>
+<div id="phase" role="status">Preview · /users</div></div>
 </div>
-<p class="caption">Interactive simulation. <a href="#playground">Run the real Next.js demo ↗</a></p>
+<p class="caption">Show toast runs the client adapter in your browser. <a href="#local">Try a real Next.js redirect ↗</a></p>
 <h2>How it works</h2>
 <p>Calling <code>redirect()</code> ends the action. The original form may disappear before it can display a success message. Sonner SSR carries that message across requests.</p>
 <ol class="flow">
@@ -78,10 +80,34 @@ redirect('/users');</code></pre>
 </ol>
 <p>For a client-only click, call Sonner directly. For a form that stays mounted, use <a href="#forms">action state</a> without cookies. For alerts that must be recoverable, use a persistent inbox.</p>
 </section>
+<section id="playground" aria-labelledby="lab-heading">
+<div class="lab-title"><h2 id="lab-heading">Playground</h2><span class="live" id="live">Loading 2.0.0…</span></div>
+<p>Send a message, group three copies or reload this page to test one-time consumption. Try the same action with grouping off.</p>
+<div class="labbox">
+<form id="lab">
+<fieldset disabled>
+<legend>Message settings</legend>
+<div class="grid2">
+<label>Message<input name="message" value="Changes saved" required maxlength="100" autocomplete="off"></label>
+<label>Type<select name="kind"><option value="success">Success</option><option value="info">Info</option><option value="warning">Warning</option><option value="error">Error</option></select></label>
+<label>Position<select name="placement"><option value="bottom-right">Bottom right</option><option value="bottom-center">Bottom center</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-center">Top center</option><option value="top-left">Top left</option></select></label>
+<label>Duration <span id="seconds">4s</span><input type="range" name="duration" min="1000" max="10000" step="500" value="4000"></label>
+</div>
+<label class="check"><input name="group" type="checkbox" checked>Group identical messages for 800 ms</label>
+<div class="lab-actions">
+<button class="send" value="one">Send toast</button><button value="batch">Send ×3</button><button value="reload">Test reload</button><button value="expire">Test expiry</button>
+</div></fieldset></form>
+<div class="outcome"><output id="result" aria-live="polite">Ready to send</output><button id="clear" type="button">Clear</button></div>
+<div class="live-code"><div class="strip"><span>Server Action equivalent</span><button id="copy-example" type="button" class="icon" aria-label="Copy playground code"><svg><use href="#copy"/></svg></button></div>
+<code id="output-code">await toast.success('Changes saved');</code></div>
+</div>
+<p class="caption">The installed package runs its transport, duplicate filter and Sonner adapter here. This static page uses a disposable browser key and temporary tab storage for reloads. Use sample text only. A real application keeps its signing key on the server.</p>
+<p><a href="#local">Run the Next.js app locally →</a> · <a href="#delivery">Delivery guarantees</a></p>
+</section>
 <section id="installation"><h2>Installation</h2>
-<p class="note"><strong>2.0.0-beta.1 is a source preview.</strong> The examples use the code in <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1">PR #1</a>. Version 1.x has a different API.</p>
+<p class="note"><strong>Version 2.0.0 · Git install.</strong> While npm publication is pending, install the pinned version from <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1">PR #1</a>. Version 1.x has a different API.</p>
 <p>In a Next.js 16 App Router project with React 19, install the pinned source revision. Use Node 24, npm and Git. The Git install compiles TypeScript and needs install scripts enabled.</p>
-<pre data-label="Your Next.js app"><code>npm install git+https://github.com/tonysantana1492/sonner-ssr.git#fe1d82b21f8b6bfd55f0f5c4a153a892cfa3c5bc sonner@2.0.8
+<pre data-label="Your Next.js app"><code>npm install git+https://github.com/tonysantana1492/sonner-ssr.git#8792de02d7ad186641b02ca31b7468032b6d56f8 sonner@2.0.8
 openssl rand -hex 32</code></pre>
 <p>Save the generated value as <code>SONNER_SSR_SECRET</code> in your app’s server environment. Restart the app. Use the same private value across replicas. Never use the <code>NEXT_PUBLIC_</code> prefix.</p>
 </section>
@@ -264,7 +290,7 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 <p><a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/SECURITY.md">Read the security policy ↗</a></p>
 </section>
 <section id="compatibility"><h2>Compatibility</h2>
-<p>This guide covers the 2.0 beta. The <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1/checks">PR checks</a> track the latest build, including Chromium tests against the packed package.</p>
+<p>This guide covers version 2.0.0. The <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1/checks">PR checks</a> track the latest build, including Chromium tests against the packed package.</p>
 <table><thead><tr><th>Component</th><th>Test target</th></tr></thead><tbody>
 <tr><td>Next.js</td><td>16.5.3 App Router, development and production with webpack</td></tr>
 <tr><td>React / React DOM</td><td>19.2.9 with Strict Mode</td></tr>
@@ -286,21 +312,22 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 <details><summary>Why did the toast disappear after redirecting?</summary><p>Await the write before redirecting. Check the destination layout, expiry, host, HTTPS, secret and scope. Verify the cookie was set. Check for a full queue and confirm that the destination toaster ID matches.</p></details>
 <details><summary>Why does the same notification appear twice?</summary><p>Mount a single receiver and keep the toaster mounted across routes. Use fresh IDs for distinct form submissions. Group identical content only when intended. Two tabs can still race.</p></details>
 <details><summary>Why do I get a cookie write error?</summary><p>Move writes out of the rendering phase. A Server Component can read cookies, while a Server Action or Route Handler can set them before streaming starts.</p></details>
-<details><summary>Why is the server import missing?</summary><p>Check that the installed package is the 2.0 beta. Enable the build step for the reviewed Git dependency or create a tarball with <code>npm pack</code> from the beta checkout.</p></details>
+<details><summary>Why is the server import missing?</summary><p>Run <code>npm ls sonner-ssr</code> and check for version 2.0.0. For a Git install, enable the build step or create a tarball with <code>npm pack</code> from the version 2 checkout.</p></details>
 </section>
-<section id="playground"><h2>Run the demo</h2>
+<section id="local"><h2>Run the Next.js demo</h2>
 <p>Try create, update, delete, form errors, login, logout and multiple notifications in a real Next.js application. The demo uses temporary browser cookies for sample data. It does not create accounts.</p>
 <pre data-label="Terminal · Node 24 and pnpm 12.23.0"><code>git clone https://github.com/tonysantana1492/sonner-ssr.git
 cd sonner-ssr
-git checkout fe1d82b21f8b6bfd55f0f5c4a153a892cfa3c5bc
+git checkout 8792de02d7ad186641b02ca31b7468032b6d56f8
 pnpm install --frozen-lockfile --ignore-scripts
 export SONNER_SSR_SECRET=$(openssl rand -hex 32)
 npm run demo</code></pre>
 <p>Visit <code>http://localhost:3000</code>. For production mode, stop the dev server, keep the secret set and run <code>npm run build:demo &amp;&amp; npm run start:demo</code>.</p>
 <p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/feat/server-flash-v2/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/CONTRIBUTING.md">Contribute ↗</a></p>
 </section>
-<footer>Sonner SSR by Tony Santana · MIT · Independent project using <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski.<a href="#overview">Back to top ↑</a></footer>
+<footer>Sonner SSR by Tony Santana · MIT · Independent project using <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski. <a href="licenses.txt">Licenses</a><a href="#overview">Back to top ↑</a></footer>
 </main></div>
 <dialog aria-label="Search documentation"><form method="dialog"><svg><use href="#search"/></svg><input type="search" placeholder="Search documentation…" aria-label="Search documentation" autocomplete="off"><button type="button" class="icon" aria-label="Close search"><svg><use href="#close"/></svg></button></form><div id="results"></div></dialog>
+<div id="viewport"></div>
 <div id="feedback" role="status"></div>
 </body></html>
