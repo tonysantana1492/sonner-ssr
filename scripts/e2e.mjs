@@ -4,6 +4,11 @@ const url = process.env.BASE_URL || 'http://localhost:3100';
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext();
+  // The server controls cookie expiry. A fast client clock must not lose messages.
+  await context.addInitScript(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 61000;
+  });
   const page = await context.newPage();
   const errors = [];
   const requests = [];
@@ -84,6 +89,22 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Sign out' }).waitFor();
   assert.equal(await page.locator('[data-sonner-toast]').count(), 0);
+  // Simulate a queue left by a previous session. The save must still redirect.
+  const secure = process.env.TEST_MODE === 'production';
+  const prefix = secure ? '__Host-ssrflash-' : 'ssrflash-';
+  await context.addCookies(
+    Array.from({ length: 6 }, () => ({
+      url,
+      name: prefix + crypto.randomUUID(),
+      value: 'invalid',
+      secure,
+    })),
+  );
+  assert.equal((await context.cookies()).filter((c) => c.name.startsWith(prefix)).length, 6);
+  await page.getByLabel('Name').fill('Grace');
+  await press('Create user');
+  await page.waitForURL('**/users');
+  await page.getByRole('heading', { name: 'Grace' }).waitFor();
   assert.deepEqual(errors, []);
   console.log('Browser checks passed');
 } finally {

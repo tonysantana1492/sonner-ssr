@@ -11,6 +11,7 @@ export interface Flash extends Options {
   id: string;
   type: Kind;
   title: string;
+  issuedAt: number;
   expiresAt: number;
 }
 export type Adapter = (event: Flash) => void;
@@ -20,7 +21,7 @@ const text = (v: unknown, max: number) => typeof v === 'string' && v.length <= m
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 const identifier = (v: unknown) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v);
-const fields = ['id', 'title', 'description', 'type', 'duration', 'metadata', 'expiresAt', 'toasterId'];
+const fields = ['id', 'title', 'description', 'type', 'duration', 'metadata', 'issuedAt', 'expiresAt', 'toasterId'];
 
 function validMetadata(value: unknown) {
   return (
@@ -46,7 +47,11 @@ export function isFlash(value: unknown, now = Date.now()): value is Flash {
     (toasterId === undefined || identifier(toasterId)) &&
     (duration === undefined ||
       (typeof duration === 'number' && Number.isInteger(duration) && duration >= 1 && duration <= 120000)) &&
+    typeof value.issuedAt === 'number' &&
+    Number.isSafeInteger(value.issuedAt) &&
     typeof expiresAt === 'number' &&
+    expiresAt > value.issuedAt &&
+    expiresAt - value.issuedAt <= 300000 &&
     Number.isSafeInteger(expiresAt) &&
     expiresAt > now &&
     (metadata === undefined || validMetadata(metadata))
@@ -56,7 +61,15 @@ export function isFlash(value: unknown, now = Date.now()): value is Flash {
 /** Return this as action state for forms that stay on the current page. */
 export function createFlash(type: Kind, title: string, options: Options = {}, ttl = 30): Flash {
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > 300) throw new RangeError('TTL must be 1–300 seconds');
-  const event = { ...options, type, title, id: options.id ?? crypto.randomUUID(), expiresAt: Date.now() + ttl * 1000 };
+  const issuedAt = Date.now();
+  const event = {
+    ...options,
+    type,
+    title,
+    id: options.id ?? crypto.randomUUID(),
+    issuedAt,
+    expiresAt: issuedAt + ttl * 1000,
+  };
   if (!isFlash(event)) throw new TypeError('Invalid notification');
   return event;
 }

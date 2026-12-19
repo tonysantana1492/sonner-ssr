@@ -80,11 +80,11 @@ test('concurrent requests and tenants use independent stores', async () => {
     }),
   );
 });
-test('rejects overflow before writing', async () => {
+test('returns null on a full queue and rejects invalid payloads', async () => {
   const bus = make(),
     store = jar();
   for (let i = 0; i < 6; i++) await bus.write(store, 'info', 'a');
-  await assert.rejects(bus.write(store, 'info', 'overflow'), RangeError);
+  assert.equal(await bus.write(store, 'info', 'overflow'), null);
   assert.equal(store.getAll().length, 6);
   await assert.rejects(
     bus.write(jar(), 'info', '界'.repeat(240), { description: '界'.repeat(480), metadata: { text: '界'.repeat(160) } }),
@@ -116,4 +116,42 @@ test('Sonner uses localized messages, routing, and per-event duration overrides'
   show(createFlash('error', 'invalid', { id: 'invalid', metadata: { lang: 'en' }, duration: 3210 }));
   const [a, b] = toast.getHistory().slice(-2);
   assert.deepEqual([a.title, a.toasterId, a.duration, b.duration], ['es-missing', 'account', 9000, 3210]);
+});
+test('an unrelated full queue cannot interrupt the redirect after a save', async () => {
+  const store = jar();
+  for (let i = 0; i < 6; i++) await make('A').write(store, 'info', 'Queued');
+  assert.deepEqual(await make('B').read(store), []);
+  const result = await make('B').write(store, 'success', 'Saved');
+  assert.equal(result, null);
+  assert.equal((await make('A').read(store)).length, 6);
+});
+
+test('a verified message respects the server clock when the client runs ahead', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10000 });
+  const bus = make(),
+    store = jar();
+  await bus.write(store, 'success', 'Saved');
+  const [item] = await bus.read(store);
+  t.mock.timers.tick(31000);
+  const inbox = createInbox(),
+    received = [];
+  for (let i = 0; i < 2; i++) inbox(item.event, (e) => received.push(e.title), {}, item.cookie, item.verifiedAt);
+  assert.deepEqual(received, ['Saved']);
+  assert.deepEqual(await bus.read(store), []);
+});
+
+test('coalesced events stay consumed after the grouping window closes', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10000 });
+  const inbox = createInbox(),
+    messages = [];
+  const send = (event) => inbox(event, (e) => messages.push(e.id), { dedupeMs: 800 });
+  const first = createFlash('info', 'Hello'),
+    second = createFlash('info', 'Hello');
+  send(first);
+  send(second);
+  t.mock.timers.tick(850);
+  send(second);
+  assert.deepEqual(messages, [first.id]);
+  send(createFlash('info', 'Hello'));
+  assert.equal(messages.length, 2);
 });

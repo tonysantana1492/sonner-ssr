@@ -16,6 +16,7 @@ jobs:
         mode: [dev, production]
     env:
       NEXT_TELEMETRY_DISABLED: '1'
+      TEST_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,3 +47,19 @@ jobs:
           trap 'kill "$pid" || true; cat server.log' EXIT
           curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://localhost:3100/ >/dev/null
           npm run test:e2e
+
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install from Git in an empty consumer
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir consumer && cd consumer
+          npm init -y
+          npm install --no-audit --no-fund "git+https://github.com/tonysantana1492/sonner-ssr.git#$REVISION" sonner@2.0.8 react@19.2.9 react-dom@19.2.9 next@16.5.3
+          node --input-type=module -e "import { Notifications } from 'sonner-ssr/next'; import { toast } from 'sonner-ssr/server'; if (!Notifications || !toast.success) process.exit(1)"

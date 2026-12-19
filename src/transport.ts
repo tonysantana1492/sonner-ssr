@@ -21,6 +21,8 @@ export interface Writer extends Reader {
 export interface Delivery {
   event: Flash;
   cookie: string;
+  /** Used to measure remaining lifetime without assuming matching clocks. */
+  verifiedAt: number;
 }
 const utf8 = new TextEncoder();
 const encode = (v: Uint8Array) =>
@@ -58,7 +60,7 @@ export function createTransport({ secret, scope, ttl = 30, secure = true }: Conf
       queue.length >= limit ||
       queue.reduce((n, c) => n + c.name.length + c.value.length + 2, name.length + value.length + 2) > maxBytes
     )
-      throw new RangeError('Flash cookie budget exceeded');
+      return null;
     jar.set(name, value, { path: '/', secure, sameSite: 'lax', maxAge: ttl, httpOnly: false });
     return event.id;
   }
@@ -73,7 +75,8 @@ export function createTransport({ secret, scope, ttl = 30, secure = true }: Conf
         if (encode(sig) !== signature || !(await crypto.subtle.verify('HMAC', await key, sig, data(name, payload))))
           continue;
         const event: unknown = JSON.parse(new TextDecoder().decode(decode(payload)));
-        if (isFlash(event)) result.push({ event, cookie: name });
+        const verifiedAt = Date.now();
+        if (isFlash(event, verifiedAt)) result.push({ event, cookie: name, verifiedAt });
       } catch (error) {
         // Ignore only malformed input. Surface crypto/runtime failures.
         if (!(
