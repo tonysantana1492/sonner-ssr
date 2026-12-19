@@ -1,0 +1,40 @@
+name: Build playground from published npm packages
+on:
+  push:
+    branches: [gh-pages]
+    paths: ['.github/workflows/npm-playground.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install exact registry versions
+        run: |
+          for i in {1..36}; do
+            if [ "$(npm view sonner-ssr@2.0.0 version --prefer-online 2>/dev/null)" = 2.0.0 ]; then break; fi
+            if [ "$i" = 36 ]; then echo "Registry processing has not completed"; exit 1; fi
+            sleep 10
+          done
+          test "$(npm view sonner-ssr@2.0.0 dist.integrity --prefer-online)" = "sha512-W9dYiTMAp6YMy619jP8pfathGoRem5EEQiWmoYFbtfG9aY4mYenPAX9kHFSVxdWcKGVpv0jtrFMxlJ41kMtW+Q=="
+          test "$(npm view sonner-ssr dist-tags.latest --prefer-online)" = 2.0.0
+          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.0.0 sonner@2.0.8 react@19.2.9 react-dom@19.2.9 esbuild@0.28.2
+          node -e 'for (const n of ["sonner-ssr","sonner","react","react-dom","esbuild"]) console.log(n,require("./node_modules/"+n+"/package.json").version)'
+          npm view sonner-ssr@2.0.0 dist.integrity
+          node build.mjs
+          sha256sum runtime.js licenses.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-playground-build
+          path: |
+            runtime.js
+            licenses.txt
+          if-no-files-found: error
