@@ -1,0 +1,41 @@
+name: Documentation and quick start
+on:
+  push:
+    branches: [gh-pages]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - name: Check the site and extract live examples
+        run: |
+          python3 -m http.server 3180 --bind 127.0.0.1 >/dev/null 2>&1 &
+          node .github/check.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documentation-previews
+          path: '*.png'
+      - name: Build an independent Next.js app from the documented code
+        working-directory: consumer
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm init -y
+          npm install --no-audit --no-fund next@16.5.3 react@19.2.9 react-dom@19.2.9 typescript@5.9.3 @types/node@20 @types/react@19 @types/react-dom@19
+          npm install --no-audit --no-fund "$(cat install-url)" sonner@2.0.8
+          export SONNER_SSR_SECRET=$(openssl rand -hex 32)
+          npx next build --webpack
+          npx next start -p 3100 &
+          curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://localhost:3100/ >/dev/null
+          node ../.github/check.mjs example

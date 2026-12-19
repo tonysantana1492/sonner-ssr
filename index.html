@@ -1,10 +1,306 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sonner SSR · Next.js flash notifications</title>
-<style>body{font:18px/1.6 system-ui;max-width:680px;padding:10vh 6vw;margin:auto;color:#211c36}pre{background:#191827;color:white;padding:24px;border-radius:14px;overflow:auto}a{color:#6045cf}</style>
-<main><strong>Sonner SSR · 2.0 beta</strong>
-<h1>Toasts that survive redirects.</h1>
-<p>Send a flash message from a Next.js Server Action. Show it on the destination page with Sonner.</p>
-<pre>await toast.success('User created');
-redirect('/users');</pre>
-<p>Install the beta from source, configure a server secret and mount the receiver next to your Sonner toaster. Use only non-sensitive text. A short-lived signed cookie carries the message between requests.</p>
-<a href="https://github.com/tonysantana1492/sonner-ssr/tree/bdf0d7c8ebcad5f03f7f7bab098b72a6139cd3f6#try-the-beta-locally">Installation and API reference →</a></main></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonner SSR — Flash notifications for Next.js Server Actions</title>
+<meta name="description" content="Show a Sonner toast after a Next.js redirect. Learn how to use signed flash cookies, React action state, scoped messages and custom adapters in Sonner SSR 2.0 beta.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="sprites" aria-hidden="true">
+ <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+ <symbol id="copy" viewBox="0 0 24 24"><rect width="12" height="13" x="9" y="8" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+ <symbol id="repo" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.57.1.78-.25.78-.56v-2.22c-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.2 1.77 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.12 3.05a4.47 4.47 0 0 1 1.18 3.09c0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.21c0 .31.21.67.79.56A11.5 11.5 0 0 0 12 .8Z"/></symbol>
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M20.9 13.2A9 9 0 0 1 10.8 3.1a9 9 0 1 0 10.1 10.1Z"/></symbol>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<a class="skip" href="#overview">Skip to content</a>
+<header><div class="top">
+<button class="icon" id="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+<a class="brand" href="#overview"><img width="32" height="32" src="mark.svg" alt="">Sonner SSR</a>
+<a class="badge" href="#compatibility">v2.0 beta</a>
+<button id="finder" aria-label="Search documentation"><svg><use href="#search"/></svg><span>Search documentation</span><kbd>Ctrl K</kbd></button>
+<a class="git" href="https://github.com/tonysantana1492/sonner-ssr" aria-label="GitHub repository"><svg><use href="#repo"/></svg><span>GitHub</span></a>
+<button id="theme" class="icon" aria-label="Toggle color scheme"><svg><use href="#moon"/></svg></button>
+</div></header>
+<div class="shell">
+<nav id="nav" aria-label="Documentation">
+<h2>Get started</h2>
+<a href="#overview" aria-current="location">Overview</a>
+<a href="#installation">Installation</a>
+<a href="#quickstart">Quick start</a>
+<h2>Guides</h2>
+<a href="#redirects">Actions &amp; redirects</a>
+<a href="#forms">Form feedback</a>
+<a href="#handlers">Route Handlers</a>
+<a href="#scope">Sessions &amp; tenants</a>
+<a href="#customization">Customize Sonner</a>
+<a href="#adapters">Custom adapters</a>
+<h2>Reference</h2>
+<a href="#api">API reference</a>
+<a href="#delivery">Delivery &amp; security</a>
+<a href="#compatibility">Compatibility</a>
+<a href="#migration">Migrate from 1.x</a>
+<a href="#troubleshooting">Troubleshooting</a>
+<a href="#playground">Run the demo</a>
+</nav>
+<main>
+<section id="overview">
+<div class="crumb">Documentation <span>/</span> Get started</div>
+<h1>Toasts that <em>survive redirects.</em></h1>
+<p class="lead">Send a notification from a Next.js Server Action and show it on the next page. Keep your existing Sonner toaster.</p>
+<div class="buttons"><a class="primary" href="#installation">Get started <svg><use href="#arrow"/></svg></a><a class="secondary" href="#api">Explore the API</a></div>
+<div class="illustration" aria-label="Simulated Server Action and destination toast">
+<div class="snippet"><div class="strip"><span><b>TS</b> app/actions.ts</span></div>
+<pre><code>'use server';
+
+await toast.success('User created');
+redirect('/users');</code></pre>
+<button id="run"><svg viewBox="0 0 20 20"><path d="M5 3.5v13L16 10Z" fill="currentColor" stroke="none"/></svg>Run example</button></div>
+<div class="stage" data-phase="done"><div class="route"><i></i><span>/users</span></div>
+<div class="card"><div class="tick"><svg><use href="#check"/></svg></div><div><strong>User created</strong><small>View your new user in the list.</small></div></div>
+<div id="phase" role="status">Toast shown after redirect</div></div>
+</div>
+<p class="caption">Interactive simulation. <a href="#playground">Run the real Next.js demo ↗</a></p>
+<h2>How it works</h2>
+<p>Calling <code>redirect()</code> ends the action. The original form may disappear before it can display a success message. Sonner SSR carries that message across requests.</p>
+<ol class="flow">
+<li><strong>Write on the server</strong><p>The action stores a signed, short-lived cookie before redirecting.</p></li>
+<li><strong>Read on the destination</strong><p>A Server Component verifies the signature, scope and expiration.</p></li>
+<li><strong>Display in the browser</strong><p>The receiver expires the cookie and passes the message to Sonner or your adapter.</p></li>
+</ol>
+<p>For a client-only click, call Sonner directly. For a form that stays mounted, use <a href="#forms">action state</a> without cookies. For alerts that must be recoverable, use a persistent inbox.</p>
+</section>
+<section id="installation"><h2>Installation</h2>
+<p class="note"><strong>2.0.0-beta.1 is a source preview.</strong> The examples use the code in <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1">PR #1</a>. A plain npm install of version 1.x has a different API.</p>
+<p>In a Next.js 16 App Router project with React 19, install the reviewed source revision. Use Node 24, npm and Git. The Git install compiles TypeScript and needs install scripts enabled.</p>
+<pre data-label="Your Next.js app"><code>npm install git+https://github.com/tonysantana1492/sonner-ssr.git#fe1d82b21f8b6bfd55f0f5c4a153a892cfa3c5bc sonner@2.0.8
+openssl rand -hex 32</code></pre>
+<p>Save the generated value as <code>SONNER_SSR_SECRET</code> in your app’s server environment. Restart the app. Use the same private value across replicas. Never use the <code>NEXT_PUBLIC_</code> prefix.</p>
+</section>
+<section id="quickstart"><h2>Quick start</h2>
+<p>Add one component to the nearest shared dynamic layout. It mounts Sonner and reads the pending messages inside a Suspense boundary.</p>
+<pre data-label="app/layout.tsx"><code>import { Notifications } from 'sonner-ssr/next';
+
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return (
+    &lt;html lang="en"&gt;
+      &lt;body&gt;
+        {children}
+        &lt;Notifications /&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</code></pre>
+<p><strong>Already using Sonner?</strong> Keep your existing <code>&lt;Toaster /&gt;</code> and put <code>&lt;FlashToaster /&gt;</code> from <code>sonner-ssr/next</code> right after it, inside Suspense. Choose one approach to avoid two renderers.</p>
+<p>In a fresh project, add this page. Click the button. You should land on the destination page with a success toast. Reload to check that the message has been consumed.</p>
+<pre data-label="app/page.tsx"><code>import { redirect } from 'next/navigation';
+import { toast } from 'sonner-ssr/server';
+
+export default function Page() {
+  async function finish() {
+    'use server';
+    await toast.success('Tutorial complete');
+    redirect('/done');
+  }
+
+  return &lt;form action={finish}&gt;&lt;button&gt;Finish tutorial&lt;/button&gt;&lt;/form&gt;;
+}</code></pre>
+<pre data-label="app/done/page.tsx"><code>export default function Done() {
+  return &lt;h1&gt;You finished the tutorial.&lt;/h1&gt;;
+}</code></pre>
+</section>
+<section id="redirects"><h2>Actions &amp; redirects</h2>
+<p>Authorize and save first. Await each notification before calling <code>redirect()</code>. Next.js interrupts control flow at that call, so keep it outside any block that catches errors.</p>
+<pre data-label="app/actions.ts"><code>'use server';
+
+import { redirect } from 'next/navigation';
+import { toast } from 'sonner-ssr/server';
+
+export async function finishExport() {
+  // Call your own authorized export operation here.
+  await toast.success('Report saved', { duration: 3200 });
+  await toast.info('Export queued', {
+    description: 'Check Downloads in a minute.'
+  });
+  redirect('/reports');
+}</code></pre>
+<p>Each call returns an ID. When the pending cookie budget is full, the call returns <code>null</code> and the redirect can proceed. Handle failed notification delivery separately from failed data writes. Invalid options, oversized messages and misconfiguration can still throw.</p>
+</section>
+<section id="forms"><h2>Form feedback</h2>
+<p>Staying on the same page? Return a typed result through React’s <code>useActionState</code>. This path needs a mounted toaster and uses no cookie or secret.</p>
+<pre data-label="app/validate.ts"><code>'use server';
+
+import { createFlash, type Flash } from 'sonner-ssr';
+
+export async function validate(_: Flash | null, data: FormData) {
+  return String(data.get('name') ?? '').trim()
+    ? createFlash('success', 'Ready')
+    : createFlash('error', 'Enter a name');
+}</code></pre>
+<pre data-label="app/editor.tsx"><code>'use client';
+
+import { useActionState } from 'react';
+import { useFlash } from 'sonner-ssr/client';
+import { sonnerAdapter } from 'sonner-ssr/sonner';
+import { validate } from './validate';
+
+export function Editor() {
+  const [state, action, pending] = useActionState(validate, null);
+  useFlash(state, sonnerAdapter());
+  return (
+    &lt;form action={action}&gt;
+      &lt;label&gt;Name &lt;input name="name" /&gt;&lt;/label&gt;
+      &lt;button disabled={pending}&gt;Check&lt;/button&gt;
+      {state?.type === 'error' &amp;&amp; &lt;p&gt;{state.title}&lt;/p&gt;}
+    &lt;/form&gt;
+  );
+}</code></pre>
+<p>Keep validation guidance next to the field so it remains accessible when the toast disappears.</p>
+</section>
+<section id="handlers"><h2>Route Handlers</h2>
+<p>For a native form POST, return a 303 so the next request is a GET. The following same-origin example assumes the public request URL is available to the handler. Add authorization before changing any data.</p>
+<pre data-label="app/confirm/route.ts"><code>import { toast } from 'sonner-ssr/server';
+
+export async function POST(request: Request) {
+  if (request.headers.get('origin') !== new URL(request.url).origin) {
+    return new Response(null, { status: 403 });
+  }
+  await toast.success('Confirmed');
+  return new Response(null, {
+    status: 303, headers: { Location: '/done' }
+  });
+}</code></pre>
+<p>Submit with <code>&lt;form action="/confirm" method="post"&gt;</code>. A background fetch needs a subsequent server render, such as <code>router.refresh()</code>, to read the new cookie.</p>
+</section>
+<section id="scope"><h2>Sessions &amp; tenants</h2>
+<p>The default scope is public. For account-specific actions, derive a stable value from trusted server-side session data in both the action and the destination layout. After login, use the destination session.</p>
+<pre data-label="Inside an authenticated action"><code>import { createServer } from 'sonner-ssr/server';
+
+// tenant and session come from your verified server context.
+const scope = JSON.stringify([tenant.id, session.id]);
+const { toast } = createServer({ scope, ttl: 20 });
+await toast.success('Preferences saved');</code></pre>
+<pre data-label="Inside the destination layout"><code>import { Notifications } from 'sonner-ssr/next';
+
+// Recompute this on the server for the current viewer.
+const scope = JSON.stringify([tenant.id, session.id]);
+return &lt;Notifications scope={scope} /&gt;;</code></pre>
+<p>The signature binds the scope without exposing the scope value in the cookie. The payload remains readable. Never include tokens, private records or sensitive information.</p>
+</section>
+<section id="customization"><h2>Customize Sonner</h2>
+<p>Set durations by type, group repeated content and change presentation for narrower screens.</p>
+<pre data-label="Inside your layout"><code>&lt;Notifications
+  dedupeMs={800}
+  durations={{ success: 3000, error: 8000 }}
+  viewport={{
+    closeButton: true,
+    closeButtonPosition: 'right',
+    position: 'bottom-right',
+    mobileBreakpoint: 740,
+    mobile: { position: 'top-center', visibleToasts: 2 }
+  }}
+/&gt;</code></pre>
+<p>Per-message durations win. Grouping is off by default. It compares type, title, description, metadata in insertion order and toaster ID. Matching content from different actions can be intentional.</p>
+<p>Responsive props switch at the configured width. Sonner still controls its internal CSS breakpoint. Close placement relies on Sonner’s styled mode. For a custom renderer, mount <code>FlashViewport</code> or your existing toaster separately.</p>
+</section>
+<section id="adapters"><h2>Custom adapters</h2>
+<p>For translation, analytics or your own UI, call <code>await readFlashes()</code> from <code>sonner-ssr/server</code> in a Server Component. Pass those deliveries to your own client receiver in place of <code>FlashToaster</code>. Keep a single Sonner toaster mounted before the receiver.</p>
+<pre data-label="app/receiver.tsx"><code>'use client';
+
+import { FlashReceiver } from 'sonner-ssr/client';
+import { sonnerAdapter } from 'sonner-ssr/sonner';
+import type { Delivery } from 'sonner-ssr/transport';
+
+const labels: Record&lt;string, string&gt; = { saved: 'Guardado' };
+
+export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
+  return (
+    &lt;FlashReceiver
+      deliveries={deliveries}
+      adapter={sonnerAdapter({ translate: key =&gt; labels[key] ?? key })}
+      onEvent={(event, status) =&gt; console.debug(event.type, status)}
+    /&gt;
+  );
+}</code></pre>
+<p>Replace the adapter with a synchronous <code>(event: Flash) =&gt; void</code> to use your UI. The hook reports delivery to that adapter or suppression as a duplicate. Direct calls to Sonner are outside this hook.</p>
+</section>
+<section id="api"><h2>API reference</h2>
+<p>Import only the modules your app uses. All entry points are ESM with TypeScript declarations.</p>
+<table><thead><tr><th>Import path</th><th>Exports and purpose</th></tr></thead><tbody>
+<tr><td>sonner-ssr</td><td><code>createFlash(type, title, options?, ttl?)</code> and <code>isFlash(value, now?)</code>. Framework-independent messages.</td></tr>
+<tr><td>/server</td><td><code>toast.success</code>, <code>info</code>, <code>warning</code>, <code>error</code> accept a title and options. Also <code>createServer(config)</code> and <code>readFlashes()</code>.</td></tr>
+<tr><td>/next</td><td><code>Notifications</code> includes the viewport. <code>FlashToaster</code> only reads and forwards messages. Both take server config, durations and dedupeMs.</td></tr>
+<tr><td>/client</td><td><code>useFlash(event, adapter, options?)</code>, <code>FlashReceiver</code> and <code>createInbox()</code> handle delivery and deduplication.</td></tr>
+<tr><td>/sonner</td><td><code>sonnerAdapter</code>, <code>SonnerReceiver</code> and <code>FlashViewport</code> for client customization.</td></tr>
+<tr><td>/transport</td><td><code>createTransport({ secret, scope, ttl?, secure? })</code> exposes async <code>write(jar, type, title, options?)</code> and <code>read(jar)</code>. The jar must reflect pending writes.</td></tr>
+</tbody></table>
+<h3>Options and limits</h3>
+<table><thead><tr><th>Field</th><th>Accepted value</th></tr></thead><tbody>
+<tr><td>title / description</td><td>Non-empty text up to 240 / 480 UTF-16 units. Only the title is required.</td></tr>
+<tr><td>id / toasterId</td><td>1–64 letters A–Z, digits, underscores or hyphens. Match the destination toaster ID. Omit id for a fresh UUID.</td></tr>
+<tr><td>duration</td><td>1–120,000 ms. Overrides the default for that type.</td></tr>
+<tr><td>metadata</td><td>Up to 12 scalar values with identifier keys. Strings up to 160 units, finite numbers, booleans or null.</td></tr>
+<tr><td>ttl</td><td>Server configuration. 1–300 seconds, default 30. Controls how long the message can wait for delivery.</td></tr>
+<tr><td>dedupeMs</td><td>Receiver configuration. 0–60,000 ms, default 0. Each receiver remembers up to 128 keys.</td></tr>
+</tbody></table>
+</section>
+<section id="delivery"><h2>Delivery &amp; security</h2>
+<p class="note"><strong>Use flash messages for feedback only.</strong> The browser can read the cookie. Signing protects message integrity on the server. It provides neither confidentiality nor proof that the user saw the message.</p>
+<ul>
+<li>Use HTTPS in production. Production cookies use Secure, Path=/, SameSite=Lax and the __Host- prefix. Keep your random signing key private and stable across servers. Rotating it invalidates pending cookies.</li>
+<li>Messages expire after 30 seconds by default. The server verifies expiry, and the client uses the remaining lifetime measured by the server. A browser with JavaScript disabled cannot display or clear a toast.</li>
+<li>Tabs share cookies. A different tab may consume a message first. Simultaneous receivers can race. The client clears the cookie before invoking the adapter, so an adapter failure can lose a message.</li>
+<li>The limit is six pending cookies and a total budget of 3,200 bytes per observed queue. Different sessions on the same host share that budget. Concurrent responses cannot coordinate it. A single serialized payload over 2,300 bytes is rejected.</li>
+<li>Only Server Actions and Route Handlers can write cookies. Reading cookies can make the receiving route dynamic. Prefer the closest shared dynamic layout and avoid caching personalized responses.</li>
+</ul>
+<p><a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/SECURITY.md">Read the security policy ↗</a></p>
+</section>
+<section id="compatibility"><h2>Compatibility</h2>
+<p>This guide covers the 2.0 beta. The <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1/checks">PR checks</a> track the latest build, including Chromium tests against the packed package.</p>
+<table><thead><tr><th>Component</th><th>Test target</th></tr></thead><tbody>
+<tr><td>Next.js</td><td>16.5.3 App Router, development and production with webpack</td></tr>
+<tr><td>React / React DOM</td><td>19.2.9 with Strict Mode</td></tr>
+<tr><td>Sonner</td><td>2.0.8, installed separately</td></tr>
+<tr><td>Runtime</td><td>Node.js 24. The demo also exercises a Next.js Edge Route Handler. Prefer Node for new routes.</td></tr>
+<tr><td>Package</td><td>ESM and TypeScript declarations. No UI dependency in the core.</td></tr>
+</tbody></table>
+<p>Other browsers, hosting providers and framework versions may behave differently. See the <a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/docs/benchmarks.md">benchmark methodology</a> for measured sizes and their scope.</p>
+</section>
+<section id="migration"><h2>Migrate from 1.x</h2>
+<ol>
+<li>Move <code>Toaster</code>, client-side <code>toast</code> and <code>useSonner</code> imports to the original <code>sonner</code> package.</li>
+<li>Remove the old server register, bundled CSS and any <code>self.__toasts</code> bootstrap code.</li>
+<li>Configure the server secret and mount one receiver as shown in the <a href="#quickstart">quick start</a>.</li>
+<li>Await calls from <code>sonner-ssr/server</code> before redirecting. Use <code>useFlash</code> for same-page results. Test a reload and a session change before shipping.</li>
+</ol>
+</section>
+<section id="troubleshooting"><h2>Troubleshooting</h2>
+<details><summary>Why did the toast disappear after redirecting?</summary><p>Await the write before redirecting. Check the destination layout, expiry, host, HTTPS, secret and scope. Verify the cookie was set. Check for a full queue and confirm that the destination toaster ID matches.</p></details>
+<details><summary>Why does the same notification appear twice?</summary><p>Mount a single receiver and keep the toaster mounted across routes. Use fresh IDs for distinct form submissions. Group identical content only when intended. Two tabs can still race.</p></details>
+<details><summary>Why do I get a cookie write error?</summary><p>Move writes out of the rendering phase. A Server Component can read cookies, while a Server Action or Route Handler can set them before streaming starts.</p></details>
+<details><summary>Why is the server import missing?</summary><p>Check that the installed package is the 2.0 beta. Enable the build step for the reviewed Git dependency or create a tarball with <code>npm pack</code> from the beta checkout.</p></details>
+</section>
+<section id="playground"><h2>Run the demo</h2>
+<p>Try create, update, delete, form errors, login, logout and multiple notifications in a real Next.js application. The demo uses temporary browser cookies for sample data. It does not create accounts.</p>
+<pre data-label="Terminal · Node 24 and pnpm 12.23.0"><code>git clone https://github.com/tonysantana1492/sonner-ssr.git
+cd sonner-ssr
+git checkout fe1d82b21f8b6bfd55f0f5c4a153a892cfa3c5bc
+pnpm install --frozen-lockfile --ignore-scripts
+export SONNER_SSR_SECRET=$(openssl rand -hex 32)
+npm run demo</code></pre>
+<p>Visit <code>http://localhost:3000</code>. For production mode, stop the dev server, keep the secret set and run <code>npm run build:demo &amp;&amp; npm run start:demo</code>.</p>
+<p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/feat/server-flash-v2/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/CONTRIBUTING.md">Contribute ↗</a></p>
+</section>
+<footer>Sonner SSR by Tony Santana · MIT · Independent project using <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski.<a href="#overview">Back to top ↑</a></footer>
+</main></div>
+<dialog aria-label="Search documentation"><form method="dialog"><svg><use href="#search"/></svg><input type="search" placeholder="Search documentation…" aria-label="Search documentation" autocomplete="off"><button class="icon" aria-label="Close search"><svg><use href="#close"/></svg></button></form><div id="results"></div></dialog>
+<div id="feedback" role="status"></div>
+</body></html>
