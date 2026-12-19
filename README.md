@@ -185,4 +185,4 @@ Replace the old `Toaster`, client `toast` and `useSonner` imports with imports f
 
 Test target: Node 24, TypeScript 5.9.3, Next.js 16.5.3 App Router, React 19.2.9, Sonner 2.0.8. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
 
-MIT. Independent project by Tony Santana. Sonner is maintained by Emil Kowalski. Original license attribution retained.
+[A project by Tony Santana](https://www.tonysantana.dev/) · MIT. Sonner is maintained by Emil Kowalski. Original license attribution retained.
