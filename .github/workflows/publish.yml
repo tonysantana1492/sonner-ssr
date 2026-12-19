@@ -22,7 +22,10 @@ jobs:
         with:
           node-version: 24
       - uses: pnpm/action-setup@v4
-      - run: npm view sonner-ssr name version repository.url dist-tags --json
+      - name: Confirm the registered package before publication
+        run: |
+          npm view sonner-ssr name version repository.url dist-tags --json
+          npm view sonner-ssr repository.url | grep -F "tonysantana1492/sonner-ssr"
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: npm test && npm run typecheck && npm run lint && npm run size
       - name: Pack exactly the tested sources
