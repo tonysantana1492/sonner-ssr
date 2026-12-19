@@ -68,6 +68,14 @@ try {
     await select("message").fill("Style test");
     await select("description").fill("Notification description");
     const radio = (name, value) => page.locator('label:has(input[name="' + name + '"][value="' + value + '"])');
+    const review = async (item, name) => {
+      const rect = await item.boundingBox();
+      const size = page.viewportSize();
+      const x = Math.max(0, rect.x - 24), y = Math.max(0, rect.y - 24);
+      const clip = { x, y, width: Math.min(size.width - x, rect.width + 48), height: Math.min(size.height - y, rect.height + 48) };
+      await page.screenshot({ path: "toast-" + name + ".png", clip });
+      if (process.env.VISUAL_REVIEW) console.log("VISUAL_" + name + "=" + (await page.screenshot({ type: "jpeg", quality: 82, clip })).toString("base64"));
+    };
     for (const variant of ["native", "glass", "solid", "progress"]) {
       await radio("variant", variant).click();
       await send("one");
@@ -85,6 +93,9 @@ try {
         assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-success");
         assert.equal(await item.locator("[data-icon] svg").evaluate(el => getComputedStyle(el).fill), "none");
       }
+      assert.equal(await item.evaluate(el => getComputedStyle(el).borderTopWidth), "0px");
+      assert.notEqual(await item.evaluate(el => getComputedStyle(el).boxShadow), "none");
+      if (variant !== "native") assert.match(await item.evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
       if (variant === "glass") assert.match(await item.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
       if (variant === "progress") {
         const fill = item.locator(".toast-fill");
@@ -97,11 +108,7 @@ try {
         const after = await fill.evaluate(el => getComputedStyle(el).clipPath);
         assert.notEqual(before, after, "interior fill advances");
       } else await page.waitForTimeout(450);
-      await item.screenshot({ path: "toast-" + variant + ".png" });
-      if (process.env.VISUAL_REVIEW) {
-        const jpeg = await item.screenshot({ type: "jpeg", quality: 85 });
-        console.log("VISUAL_" + variant + "=" + jpeg.toString("base64"));
-      }
+      await review(item, variant);
       if (variant === "progress") {
         const fill = item.locator(".toast-fill");
         await item.hover();
@@ -114,19 +121,26 @@ try {
       await page.locator('[data-sonner-toast][data-removed="false"]').waitFor({ state: "detached", timeout: 3000 });
     }
     await radio("variant", "glass").click();
-    await page.locator("#theme").click();
-    for (const kind of ["success", "info", "warning", "error"]) {
-      await radio("kind", kind).click();
-      await select("message").fill(kind[0].toUpperCase() + kind.slice(1) + " notification");
-      await send("one");
-      const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: kind[0].toUpperCase() + kind.slice(1) + " notification" });
-      await item.waitFor();
-      assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-" + kind);
-      await page.waitForTimeout(450);
-      await item.screenshot({ path: "toast-light-" + kind + ".png" });
-      if (process.env.VISUAL_REVIEW) console.log("VISUAL_light-" + kind + "=" + (await item.screenshot({ type:"jpeg", quality:85 })).toString("base64"));
-      await page.locator("#clear").click();
-      await item.waitFor({state:"detached"});
+    for (const theme of ["dark", "light"]) {
+      if (await page.locator("html").getAttribute("data-theme") !== theme) await page.locator("#theme").click();
+      const colors = new Set();
+      for (const kind of ["success", "info", "warning", "error"]) {
+        await radio("kind", kind).click();
+        await select("message").fill(kind[0].toUpperCase() + kind.slice(1) + " notification");
+        await send("one");
+        const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: kind[0].toUpperCase() + kind.slice(1) + " notification" });
+        await item.waitFor();
+        assert.equal(await item.locator("[data-icon] use").getAttribute("href"), "#status-" + kind);
+        const color = await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).color);
+        colors.add(color);
+        assert.equal(color, await page.locator("#style-preview .preview-icon").evaluate(el => getComputedStyle(el).color));
+        assert.equal(await item.evaluate(el => getComputedStyle(el).borderTopWidth), "0px");
+        await page.waitForTimeout(450);
+        await review(item, theme + "-" + kind);
+        await page.locator("#clear").click();
+        await item.waitFor({state:"detached"});
+      }
+      assert.equal(colors.size, 4, "distinct semantic colors");
     }
     await radio("kind", "success").click();
     await page.screenshot({ path: "playground-desktop.png" });

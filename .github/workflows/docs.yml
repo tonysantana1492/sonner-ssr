@@ -19,6 +19,8 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.66.1
           npx playwright install --with-deps chromium
       - name: Check the site and extract live examples
+        env:
+          VISUAL_REVIEW: ${{ contains(github.event.head_commit.message, '[visual]') && '1' || '' }}
         run: |
           python3 -m http.server 3180 --bind 127.0.0.1 >/dev/null 2>&1 &
           node .github/check.mjs
