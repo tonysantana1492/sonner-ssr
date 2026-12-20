@@ -1,22 +1,81 @@
 import { build } from 'esbuild';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-const entries = ['core', 'transport', 'server', 'client', 'next', 'sonner'].map((n) => ['dist/' + n + '.js', n]);
+import { existsSync, readFileSync } from 'node:fs';
+const entries = ['core', 'transport', 'server', 'client', 'renderer', 'sonner', 'studio-client', 'web', 'next'].map(
+  (n) => ['dist/' + n + '.js', n],
+);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
 for (const [file, name] of entries) {
   const result = await build({
-    entryPoints: [file],
+    entryPoints: name === 'studio-client' ? [file, 'dist/presets.css'] : [file],
     bundle: true,
     write: false,
     format: 'esm',
     minify: true,
-    packages: 'external',
+    external: ['react', 'react-dom', 'next'],
     outdir: 'out',
   });
   const bytes = result.outputFiles.reduce((sum, f) => sum + f.contents.length, 0);
   const gzip = result.outputFiles.reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
-  if (name !== 'legacy') assert(gzip <= 4096, 'Entry exceeds 4 KiB gzip (peers excluded)');
+  const budget = { renderer: 5900, web: 10400, next: 8650, sonner: 7150, 'studio-client': 14500 }[name] ?? 4096;
+  if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
+}
+
+// The small React entry omits the JSON host, live transport and preset styles.
+const rich = await build({
+  stdin: {
+    contents: `export { JsonHost, showNotification } from 'sonner-ssr/json/client';
+    export { LiveNotifications, connectSocket } from 'sonner-ssr/live/client';
+    import 'sonner-ssr/presets.css';`,
+    resolveDir: process.cwd(),
+  },
+  format: 'esm',
+  platform: 'browser',
+  external: ['react', 'react-dom'],
+  bundle: true,
+  minify: true,
+  write: false,
+  outdir: 'out',
+});
+console.log(
+  'React JSON + live + presets',
+  rich.outputFiles.reduce((n, f) => n + f.contents.length, 0),
+  'minified,',
+  rich.outputFiles.reduce((n, f) => n + gzipSync(f.contents).length, 0),
+  'gzip',
+);
+
+// Direct static hosting skips the consumer's second bundling pass.
+const webModule = readFileSync('dist/web.js');
+const br = brotliCompressSync(webModule).length;
+console.log(
+  'dist/web.js',
+  webModule.length,
+  'bytes,',
+  gzipSync(webModule, { level: 9 }).length,
+  'gzip -9,',
+  br,
+  'Brotli',
+);
+assert(br <= 9350, 'web exceeds Brotli budget');
+
+// Keep the comparison on identical public imports, bundler options and external peers.
+if (process.env.SONNER_REFERENCE_ENTRY) {
+  for (const entry of [process.env.SONNER_REFERENCE_ENTRY, 'sonner-ssr/sonner', 'sonner-ssr/web']) {
+    const statement = entry === 'sonner-ssr/web' ? 'import ' : 'export {toast, Toaster} from ';
+    const result = await build({
+      stdin: { contents: statement + JSON.stringify(entry), resolveDir: process.cwd() },
+      format: 'esm',
+      platform: 'browser',
+      external: ['react', 'react-dom'],
+      bundle: true,
+      minify: true,
+      write: false,
+    });
+    const js = result.outputFiles[0].contents;
+    console.log(entry, js.length, 'minified,', gzipSync(js).length, 'gzip');
+  }
 }

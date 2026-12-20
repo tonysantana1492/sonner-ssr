@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonner SSR · Report delivery</title>
+<style>
+body{font:16px/1.5 system-ui;max-width:38rem;margin:10vh auto;padding:1rem;color:#20312c;background:#f7f9f7}
+button{font:inherit;border:1px solid #226348;padding:.65em 1em;background:white;color:#226348;border-radius:12px;margin:0 .4rem .5rem 0;cursor:pointer}
+button:last-of-type{color:white;background:#226348}
+</style>
+<main>
+<small>SONNER SSR / JSON + SSE</small>
+<h1>Quarterly report</h1>
+<p>Fetch the result or watch a simulated export. Expand the notification to copy its reference.</p>
+<button id="fetch">Fetch JSON</button><button id="stream">Run live export</button>
+<p role="status"></p>
+</main>
+<sonner-notifications></sonner-notifications>
+<script type="module">
+import '/web.js';
+const host = document.querySelector('sonner-notifications');
+const status = document.querySelector('[role=status]');
+let pending;
+function reset() {
+  pending?.abort();
+  host.src = '';
+  host.dismiss();
+  status.textContent = '';
+}
+host.addEventListener('sonner-error', () => {
+  status.textContent = 'Stream interrupted. Run the export again.';
+  host.src = '';
+});
+document.querySelector('#fetch').onclick = async () => {
+  reset();
+  const request = pending = new AbortController();
+  try {
+    const response = await fetch('/notification', {signal: request.signal});
+    if (!response.ok) throw Error();
+    const doc = await response.json();
+    if (!request.signal.aborted) host.show(doc);
+  } catch {
+    if (!request.signal.aborted) status.textContent = 'Could not load the report. Try again.';
+  }
+};
+document.querySelector('#stream').onclick = () => {
+  reset();
+  host.src = '/events';
+};
+</script>
+</html>

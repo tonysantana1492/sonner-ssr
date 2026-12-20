@@ -30,3 +30,18 @@ An in-memory cookie jar simulates 200 independent requests per row. Each request
 | 6 | 20 | 9.228 | 19.936 | 16000 |
 
 Heap deltas are noisy snapshots, not peak memory or evidence of leak freedom. The browser test separately logs batch click-to-visible time and counts POSTs. It expects one action POST and no extra acknowledgement POST. No network latency or throughput claim is derived from the table. A fair comparison with another flash package needs the same signing, scope, redirect, renderer and cleanup contract. No such external benchmark has been verified yet.
+
+## Browser entry points in the 2.2.0 release
+
+Use a local Sonner 2.0.8 ESM entry as the reference. After building, run `SONNER_REFERENCE_ENTRY=/path/to/sonner/dist/index.mjs npm run size`. The comparison bundles the same two public React exports with React and React DOM external. The standalone entry registers a browser custom element and includes its own shadow styles, JSON validator and local flow player.
+
+| Entry | Minified bytes | Gzip bytes |
+| --- | ---: | ---: |
+| Sonner 2.0.8 · toast and Toaster | 34,339 | 9,754 |
+| sonner-ssr/sonner · toast and Toaster | 14,618 | 5,902 |
+| sonner-ssr/web · standalone registration | 27,753 | 10,400 |
+| React · JSON host, live updates and presets | 49,797 | 17,779 |
+
+These are separate browser builds. The complete npm tarball, the editor, development dependencies and optional model weights are outside this measurement. The React JSON measurement includes JsonHost, showNotification, LiveNotifications, connectSocket and presets.css. It sums the individually compressed JS and CSS files with React and React DOM external. The two React configurations and the custom element cover different APIs.
+
+The previous custom element measured 25,479 bytes minified and 9,656 bytes gzip under the same settings. Direct static delivery skips the second bundling pass. The [static export](web.md#static-compression) produces a 27,761-byte module, a 10,405-byte gzip file and a 9,344-byte Brotli file. These three files encode the same module. The server selects one per request.

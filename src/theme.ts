@@ -1,0 +1,125 @@
+import { parseNotification, type NotificationJSON } from './json.js';
+import { parseFlow } from './flow.js';
+
+type Appearance = NonNullable<NotificationJSON['appearance']>;
+export type ThemeTokens = Pick<Appearance, 'accent' | 'background' | 'foreground' | 'radius' | 'font'>;
+export type ThemeSource = Element | string | Record<string, string | number>;
+const aliases = {
+  accent: ['--sonner-accent', '--primary', '--color-primary', '--brand', '--accent'],
+  background: ['--sonner-background', '--card', '--background', '--color-background', '--surface', '--bg'],
+  foreground: ['--sonner-foreground', '--card-foreground', '--foreground', '--color-foreground', '--text', '--ink'],
+  radius: ['--sonner-radius', '--radius', '--radius-lg', '--border-radius'],
+  font: ['--sonner-font', '--font-sans', '--font-family', '--font-body'],
+};
+
+// Parse declarations as data. Never attach pasted stylesheets or evaluate arbitrary CSS.
+function declarations(source: ThemeSource) {
+  if (typeof Element !== 'undefined' && source instanceof Element) {
+    const styles = getComputedStyle(source);
+    return (name: string) => (name.startsWith('--') ? styles.getPropertyValue(name).trim() : '');
+  }
+  if (typeof source === 'string') {
+    if (source.length > 65536) throw Error('Use at most 64 KiB of design tokens');
+    source = source.trimStart().startsWith('{')
+      ? JSON.parse(source)
+      : Object.fromEntries(
+          Array.from(source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g), (m) => [
+            m[1],
+            m[2],
+          ]),
+        );
+  }
+  if (!source || typeof source !== 'object' || Array.isArray(source))
+    throw Error('Expected CSS variables or a JSON object');
+  const values = new Map(Object.entries(source));
+  return (name: string) => {
+    const v = values.get(name);
+    return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+  };
+}
+function color(input: string) {
+  if (/^#[a-f\d]{6}$/i.test(input)) return input.toLowerCase();
+  if (/^#[a-f\d]{3}$/i.test(input))
+    return (
+      '#' +
+      input
+        .slice(1)
+        .split('')
+        .map((c) => c + c)
+        .join('')
+        .toLowerCase()
+    );
+  if (typeof document === 'undefined') return;
+  const value = /^[\d.]+\s+[\d.]+%\s+[\d.]+%$/.test(input) ? 'hsl(' + input + ')' : input;
+  if (!/^(?:rgb|hsl|oklch|oklab|lab|lch)\([\d.,%+\s-]+\)$/i.test(value) || !CSS.supports('color', value)) return;
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = 'transparent';
+  ctx.fillStyle = value;
+  ctx.fillRect(0, 0, 1, 1);
+  const bytes = ctx.getImageData(0, 0, 1, 1).data;
+  if (bytes[3] === 255) return '#' + Array.from(bytes.slice(0, 3), (n) => n.toString(16).padStart(2, '0')).join('');
+}
+
+export function readTheme(
+  source: ThemeSource = typeof document === 'undefined' ? {} : document.documentElement,
+): ThemeTokens {
+  const get = declarations(source);
+  function token<T>(key: keyof ThemeTokens, parse: (value: string) => T | undefined): T | undefined {
+    for (const name of [key, ...aliases[key]]) {
+      let value = get(name);
+      for (let i = 0; i < 8; i++) {
+        const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value);
+        if (!ref) break;
+        value = get(ref[1] as string);
+      }
+      if (value && !value.includes('var(')) {
+        const parsed = parse(value);
+        if (parsed !== undefined) return parsed;
+      }
+    }
+  }
+  const result: ThemeTokens = {};
+  for (const key of ['accent', 'background', 'foreground'] as const) {
+    const parsed = token(key, color);
+    if (parsed) result[key] = parsed;
+  }
+  const radius = token('radius', (value) => {
+    const match = /^(\d*\.?\d+)(px|rem)?$/.exec(value);
+    if (!match) return;
+    const unit =
+      match[2] === 'rem'
+        ? typeof document === 'undefined'
+          ? 16
+          : parseFloat(getComputedStyle(document.documentElement).fontSize)
+        : 1;
+    const px = Math.round(Number(match[1]) * unit);
+    if (px >= 0 && px <= 64) return px;
+  });
+  if (radius !== undefined) result.radius = radius;
+  const font = token<ThemeTokens['font']>('font', (value) => {
+    if (/[(){};]/.test(value)) return;
+    const family = value.toLowerCase();
+    if (/mono|courier/.test(family)) return 'mono';
+    if (/rounded/.test(family)) return 'rounded';
+    return /\b(georgia|times|serif)\b/.test(family.replaceAll('sans-serif', '')) ? 'serif' : 'system';
+  });
+  if (font) result.font = font;
+  return result;
+}
+
+// Resolve once for a complete flow. Re-read the current tokens on the next show.
+export function themeNotification(input: unknown, source?: ThemeSource) {
+  const doc = parseNotification(input);
+  const tokens = readTheme(source);
+  if (!Object.keys(tokens).length) return doc;
+  return parseNotification({ ...doc, appearance: { ...doc.appearance, ...tokens } });
+}
+export function themeFlow(input: unknown, source?: ThemeSource) {
+  const flow = parseFlow(input);
+  const tokens = readTheme(source);
+  if (!Object.keys(tokens).length) return flow;
+  for (const { notification } of Object.values(flow.states))
+    notification.appearance = { ...notification.appearance, ...tokens };
+  return parseFlow(flow);
+}

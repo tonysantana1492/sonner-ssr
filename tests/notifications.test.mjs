@@ -4,7 +4,7 @@ import { createFlash, isFlash } from 'sonner-ssr';
 import { createTransport } from 'sonner-ssr/transport';
 import { createInbox } from 'sonner-ssr/client';
 import { sonnerAdapter } from 'sonner-ssr/sonner';
-import { toast } from 'sonner';
+import { toast } from 'sonner-ssr/sonner';
 const secret = 'random-test-only-key-32-bytes-long';
 const make = (scope = 'demo') => createTransport({ secret, scope });
 function jar() {
@@ -114,7 +114,7 @@ test('Sonner uses localized messages, routing, and per-event duration overrides'
   const show = sonnerAdapter({ durations: { error: 9000 }, translate: (key, m) => m.lang + '-' + key });
   show(createFlash('error', 'missing', { id: 'missing', toasterId: 'account', metadata: { lang: 'es' } }));
   show(createFlash('error', 'invalid', { id: 'invalid', metadata: { lang: 'en' }, duration: 3210 }));
-  const [a, b] = toast.getHistory().slice(-2);
+  const [a, b] = toast.getToasts().reverse().slice(-2);
   assert.deepEqual([a.title, a.toasterId, a.duration, b.duration], ['es-missing', 'account', 9000, 3210]);
 });
 test('an unrelated full queue cannot interrupt the redirect after a save', async () => {

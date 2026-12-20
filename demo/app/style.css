@@ -84,6 +84,10 @@ form {
 form + form {
   margin-top: 12px;
 }
+input {
+  flex: 1;
+  border: 1px solid #bdc8bf;
+}
 form button,
 form input {
   font: inherit;
@@ -104,10 +108,6 @@ form button:hover {
 button.secondary {
   background: #f1f4f2;
   color: #23372e;
-}
-input {
-  flex: 1;
-  border: 1px solid #bdc8bf;
 }
 pre {
   white-space: pre-wrap;

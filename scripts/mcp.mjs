@@ -1,0 +1,80 @@
+import { createInterface } from 'node:readline';
+import { parseFlow, agentPrompt } from './flow.js';
+import { suggest } from './designer.js';
+import { parseNotification } from './json.js';
+const object = (properties) => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+const flow = object({ flow: { type: 'object' } });
+const tools = [
+  {
+    name: 'design_flow',
+    description: 'Draft a Sonner SSR flow from local templates. Edit the returned JSON before validating.',
+    inputSchema: object({ description: { type: 'string' } }),
+  },
+  {
+    name: 'validate_notification',
+    description: 'Check a notification document including nested actions, URLs and SVG.',
+    inputSchema: object({ notification: { type: 'object' } }),
+  },
+  { name: 'validate_flow', description: 'Check a complete flow and all transitions.', inputSchema: flow },
+  {
+    name: 'preview_flow',
+    description: 'Create a local Flow Studio link. Start the local demo before opening it.',
+    inputSchema: flow,
+  },
+  {
+    name: 'implement_flow',
+    description: 'Get implementation instructions with the exact validated flow.',
+    inputSchema: flow,
+  },
+];
+function call(name, args) {
+  if (name === 'design_flow') return suggest(args.description);
+  if (name === 'validate_notification') return parseNotification(args.notification);
+  const valid = parseFlow(args.flow);
+  if (name === 'validate_flow') return valid;
+  if (name === 'preview_flow')
+    return 'http://127.0.0.1:3181/#playground?flow=' + encodeURIComponent(JSON.stringify(valid));
+  if (name === 'implement_flow') return agentPrompt(valid);
+  throw Error('Unknown tool');
+}
+function response({ method, params }) {
+  if (method === 'initialize')
+    return {
+      protocolVersion: '2025-06-18',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'sonner-ssr', version: '2.2.0' },
+    };
+  if (method === 'ping') return {};
+  if (method === 'tools/list') return { tools };
+  if (method === 'tools/call') {
+    try {
+      const value = call(params.name, params.arguments);
+      return { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] };
+    } catch (e) {
+      return { isError: true, content: [{ type: 'text', text: e.message }] };
+    }
+  }
+}
+for await (const line of createInterface({ input: process.stdin })) {
+  let req;
+  try {
+    req = JSON.parse(line);
+  } catch {
+    console.log(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }));
+    continue;
+  }
+  if (req?.id === undefined) continue;
+  const result = response(req);
+  console.log(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: req.id,
+      ...(result ? { result } : { error: { code: -32601, message: 'Unknown method' } }),
+    }),
+  );
+}

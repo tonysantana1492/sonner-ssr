@@ -1,6 +1,18 @@
 'use client';
-import { useEffect, useState, type CSSProperties } from 'react';
-import { toast, Toaster, type ToasterProps } from 'sonner';
+export {
+  toast,
+  Toaster,
+  useSonner,
+  type ToasterProps,
+  type ToastOptions,
+  type ExternalToast,
+  type Action,
+  type ToastClassnames,
+  type ToastT,
+  type ToastToDismiss,
+} from './renderer.js';
+import { useEffect, useState } from 'react';
+import { toast, Toaster, type ToasterProps } from './renderer.js';
 import { FlashReceiver, type ReceiverProps } from './client.js';
 import type { Adapter, Durations, Flash } from './core.js';
 
@@ -35,7 +47,7 @@ export interface ViewportProps extends ToasterProps {
   mobileBreakpoint?: number;
   mobile?: Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'>;
 }
-/** Optional convenience wrapper. Sonner still owns all rendering and accessibility. */
+/** Optional convenience wrapper. The built-in renderer handles display and accessibility. */
 export function FlashViewport({ closeButtonPosition, mobileBreakpoint = 600, mobile, style, ...props }: ViewportProps) {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
@@ -49,13 +61,12 @@ export function FlashViewport({ closeButtonPosition, mobileBreakpoint = 600, mob
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, [mobileBreakpoint, mobile]);
-  const right = closeButtonPosition === 'right';
-  const placement = closeButtonPosition
-    ? {
-        '--toast-close-button-start': right ? 'unset' : '0',
-        '--toast-close-button-end': right ? '0' : 'unset',
-        '--toast-close-button-transform': 'translate(' + (right ? '35%' : '-35%') + ', -35%)',
-      }
-    : {};
-  return <Toaster {...props} {...(compact && mobile)} style={{ ...placement, ...style } as CSSProperties} />;
+  return (
+    <Toaster
+      {...props}
+      {...(compact && mobile)}
+      closeButtonPosition={closeButtonPosition ?? 'right'}
+      {...(style && { style })}
+    />
+  );
 }

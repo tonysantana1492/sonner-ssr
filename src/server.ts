@@ -1,8 +1,20 @@
+import { redirect, unstable_rethrow } from 'next/navigation.js';
 import { cookies } from 'next/headers.js';
 import type { Kind, Options } from './core.js';
 import { createTransport, type Config } from './transport.js';
 export { createTransport, type Config, type Delivery, type Reader, type Writer } from './transport.js';
 
+type SendOptions = Options & { redirect?: string };
+function destination(path: string) {
+  if (
+    typeof path !== 'string' ||
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    path.includes('\\') ||
+    [...path].some((c) => c.charCodeAt(0) < 32)
+  )
+    throw new Error('Expected a local redirect path');
+}
 export function createServer(options: Partial<Config> = {}) {
   const transport = () =>
     createTransport({
@@ -11,9 +23,40 @@ export function createServer(options: Partial<Config> = {}) {
       secure: options.secure ?? process.env.NODE_ENV === 'production',
       ttl: options.ttl ?? 30,
     });
-  const send = (type: Kind) => async (title: string, settings?: Options) =>
-    transport().write(await cookies(), type, title, settings);
-  const toast = { success: send('success'), error: send('error'), info: send('info'), warning: send('warning') };
+  const send =
+    (type: Kind) =>
+    async (title: string, { redirect: path, ...settings }: SendOptions = {}) => {
+      if (path !== undefined) destination(path);
+      const result = await transport().write(await cookies(), type, title, settings);
+      if (path !== undefined) redirect(path);
+      return result;
+    };
+  const success = send('success'),
+    error = send('error');
+  const toast = {
+    success,
+    error,
+    info: send('info'),
+    warning: send('warning'),
+    async redirect(path: string, { success: title, ...settings }: Options & { success: string }) {
+      await success(title, { ...settings, redirect: path });
+    },
+    async promise<T>(
+      operation: PromiseLike<T>,
+      { success: title, error: failure, ...settings }: SendOptions & { success: string; error: string },
+    ) {
+      let value: T;
+      try {
+        value = await operation;
+      } catch (reason) {
+        unstable_rethrow(reason);
+        await error(failure);
+        throw reason;
+      }
+      await success(title, settings);
+      return value;
+    },
+  };
   return { toast, read: async () => transport().read(await cookies()) };
 }
 export const { toast, read: readFlashes } = createServer();

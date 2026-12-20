@@ -1,0 +1,250 @@
+import { parseFrame, parseFlow, actions, transition, progress, validName, type Frame } from './flow.js';
+import { parseNotification, composeNotification, type NotificationJSON, type MessageInput } from './json.js';
+
+export function createJob(input: unknown, id = 'job_' + crypto.randomUUID()) {
+  const flow = parseFlow(input);
+  if (!validName(id)) throw TypeError('Invalid job id');
+  const listeners = new Set<(f: Frame) => void>();
+  function frame(state: string, notification: NotificationJSON | null, seq: number, done = false): Frame {
+    return { id, state, notification, seq, done, sentAt: Date.now() };
+  }
+  const start = flow.states[flow.initial];
+  if (!start) throw TypeError('Missing initial state');
+  let latest = frame(flow.initial, start.notification, 1);
+  let pending = false;
+  function publish(state: string, doc: NotificationJSON | null, done = false) {
+    if (pending) throw Error('Action in progress');
+    if (latest.done) throw Error('Job closed');
+    if (doc)
+      for (const button of actions(doc)) {
+        if (button.type === 'custom') {
+          if (done || !button.value || button.close !== false) throw TypeError('Invalid action for live state');
+          transition(flow, state, button.value);
+        }
+      }
+    latest = frame(state, doc, latest.seq + 1, done);
+    for (const fn of listeners) {
+      try {
+        fn(structuredClone(latest));
+      } catch {
+        listeners.delete(fn);
+      }
+    }
+    if (done) listeners.clear();
+    return structuredClone(latest);
+  }
+  function send(event: string) {
+    const target = transition(flow, latest.state, event);
+    if (target === '$dismiss') return publish(latest.state, null, true);
+    const next = flow.states[target];
+    if (!next) throw TypeError('Missing next state');
+    return publish(target, next.notification, !Object.keys(next.on).length);
+  }
+  function subscribe(fn: (frame: Frame) => void) {
+    if (!latest.done) listeners.add(fn);
+    try {
+      fn(structuredClone(latest));
+    } catch (e) {
+      listeners.delete(fn);
+      throw e;
+    }
+    return () => {
+      listeners.delete(fn);
+    };
+  }
+  function stream(signal?: AbortSignal) {
+    let stop = () => {};
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const encode = new TextEncoder();
+        let timer: ReturnType<typeof setInterval> | undefined;
+        let closed = false;
+        const close = () => {
+          if (!closed) {
+            stop();
+            controller.close();
+          }
+        };
+        const emit = (value: Frame) => {
+          if (closed) return;
+          if ((controller.desiredSize ?? 0) < -8) {
+            close();
+            return;
+          }
+          controller.enqueue(encode.encode('id: ' + value.seq + '\ndata: ' + JSON.stringify(value) + '\n\n'));
+          if (value.done) close();
+        };
+        stop = () => {
+          closed = true;
+          clearInterval(timer);
+          listeners.delete(emit);
+          signal?.removeEventListener('abort', close);
+        };
+        if (signal?.aborted) {
+          close();
+          return;
+        }
+        signal?.addEventListener('abort', close, { once: true });
+        timer = setInterval(() => {
+          if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode(': keepalive\n\n'));
+        }, 15000);
+        subscribe(emit);
+      },
+      cancel() {
+        stop();
+      },
+    });
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'private, no-store, no-transform',
+        'X-Accel-Buffering': 'no',
+      },
+    });
+  }
+  function check(event: string, seq: number) {
+    if (
+      pending ||
+      latest.done ||
+      seq !== latest.seq ||
+      !latest.notification ||
+      !actions(latest.notification).some((a) => a.type === 'custom' && a.value === event)
+    )
+      throw Error('Unavailable or stale action');
+    transition(flow, latest.state, event);
+  }
+  return {
+    stream,
+    subscribe,
+    send,
+    snapshot: () => structuredClone(latest),
+    action(event: string, seq: number) {
+      check(event, seq);
+      return send(event);
+    },
+    async dispatch(event: string, seq: number, handle: (event: string, frame: Frame) => Promise<void>) {
+      check(event, seq);
+      pending = true;
+      try {
+        await handle(event, structuredClone(latest));
+      } finally {
+        pending = false;
+      }
+      return send(event);
+    },
+    progress(value: number) {
+      if (!latest.notification) throw Error('Job closed');
+      return publish(latest.state, progress(latest.notification, value));
+    },
+    update(doc: unknown) {
+      return publish(latest.state, parseNotification(doc));
+    },
+    finish(doc: unknown) {
+      return publish(latest.state, parseNotification(doc), true);
+    },
+    dismiss() {
+      return publish(latest.state, null, true);
+    },
+  };
+}
+export function live(title: string) {
+  const job = createJob({
+    version: 1,
+    initial: 'working',
+    states: {
+      working: { notification: composeNotification({ type: 'info', title, behavior: { sticky: true } }), on: {} },
+    },
+  });
+  const finish =
+    (type: 'success' | 'error') =>
+    (message: string, opts: Omit<MessageInput, 'type' | 'title'> = {}) =>
+      job.finish(composeNotification({ ...opts, type, title: message }));
+  return { ...job, success: finish('success'), error: finish('error') };
+}
+export const toast = { live };
+
+export type LiveJob = ReturnType<typeof createJob>;
+// The application resolves ownership, not a browser-supplied account identifier.
+export function liveRoutes({
+  resolve,
+  handle,
+  origin,
+}: {
+  resolve: (request: Request) => Promise<LiveJob | null>;
+  handle: (request: Request, event: string, frame: Frame) => Promise<void>;
+  origin?: string;
+}) {
+  return {
+    async GET(req: Request) {
+      const job = await resolve(req);
+      return job?.stream(req.signal) ?? new Response(null, { status: 404 });
+    },
+    async POST(req: Request) {
+      if (req.headers.get('origin') !== (origin ?? new URL(req.url).origin)) return new Response(null, { status: 403 });
+      if (req.headers.get('content-type')?.split(';')[0] !== 'application/json')
+        return new Response(null, { status: 415 });
+      const job = await resolve(req);
+      if (!job) return new Response(null, { status: 404 });
+      const command = await req.json().catch(() => null);
+      if (
+        !command ||
+        command.id !== job.snapshot().id ||
+        !validName(command.event) ||
+        !Number.isSafeInteger(command.seq)
+      )
+        return new Response(null, { status: 400 });
+      try {
+        await job.dispatch(command.event, command.seq, (event, frame) => handle(req, event, frame));
+        return new Response(null, { status: 204 });
+      } catch {
+        return new Response(null, { status: 409 });
+      }
+    },
+  };
+}
+
+// One authoritative writer per job. Consumers use a dedicated node-redis subscriber.
+export function redisPublisher(
+  job: ReturnType<typeof createJob>,
+  client: { publish: (channel: string, value: string) => Promise<unknown> },
+  onError: (error: unknown) => void,
+) {
+  let tail = Promise.resolve();
+  const stop = job.subscribe((frame) => {
+    tail = tail
+      .then(async () => {
+        await client.publish('sonner-ssr:live:' + frame.id, JSON.stringify(frame));
+      })
+      .catch(onError);
+  });
+  return async () => {
+    stop();
+    await tail;
+  };
+}
+export async function redisSubscriber(
+  id: string,
+  client: {
+    subscribe: (channel: string, listener: (value: string) => void) => Promise<unknown>;
+    unsubscribe: (channel: string, listener: (value: string) => void) => Promise<unknown>;
+  },
+  receive: (frame: Frame) => void,
+  onError: (error: unknown) => void,
+) {
+  if (!validName(id)) throw TypeError('Invalid job id');
+  const channel = 'sonner-ssr:live:' + id;
+  let latest = 0;
+  function listen(value: string) {
+    try {
+      const frame = parseFrame(value);
+      if (frame.id !== id) throw Error('Unexpected job');
+      if (frame.seq <= latest) return;
+      latest = frame.seq;
+      receive(frame);
+    } catch (e) {
+      onError(e);
+    }
+  }
+  await client.subscribe(channel, listen);
+  return () => client.unsubscribe(channel, listen);
+}

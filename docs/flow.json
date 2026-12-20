@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "initial": "working",
+  "states": {
+    "working": {
+      "notification": {
+        "version": 1,
+        "type": "info",
+        "appearance": {
+          "preset": "glass",
+          "accent": "#3457d5",
+          "radius": 18,
+          "position": "bottom-right",
+          "mobile": "top-center"
+        },
+        "behavior": {
+          "sticky": true,
+          "duration": 6000
+        },
+        "content": [
+          {
+            "kind": "row",
+            "gap": 12,
+            "children": [
+              {
+                "kind": "icon",
+                "name": "info",
+                "size": 26
+              },
+              {
+                "kind": "column",
+                "children": [
+                  {
+                    "kind": "title",
+                    "text": "Preparing report"
+                  },
+                  {
+                    "kind": "description",
+                    "text": "Quarterly results · PDF"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "progress",
+            "value": 0
+          },
+          {
+            "kind": "actions",
+            "items": [
+              {
+                "type": "custom",
+                "label": "Cancel",
+                "value": "cancel",
+                "close": false,
+                "icon": "dismiss",
+                "variant": "soft"
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "complete": "ready",
+        "fail": "failed",
+        "cancel": "$dismiss"
+      }
+    },
+    "ready": {
+      "notification": {
+        "version": 1,
+        "type": "success",
+        "appearance": {
+          "preset": "glass",
+          "accent": "#3457d5",
+          "radius": 18,
+          "position": "bottom-right",
+          "mobile": "top-center"
+        },
+        "behavior": {
+          "sticky": false,
+          "duration": 6000
+        },
+        "content": [
+          {
+            "kind": "row",
+            "gap": 12,
+            "children": [
+              {
+                "kind": "icon",
+                "name": "success",
+                "size": 26
+              },
+              {
+                "kind": "column",
+                "children": [
+                  {
+                    "kind": "title",
+                    "text": "Your report is ready"
+                  },
+                  {
+                    "kind": "description",
+                    "text": "Quarterly results · 2.4 MB"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "actions",
+            "items": [
+              {
+                "type": "download",
+                "label": "Download",
+                "url": "/report.pdf",
+                "variant": "solid"
+              },
+              {
+                "type": "share",
+                "label": "Share",
+                "url": "/report.pdf"
+              }
+            ]
+          }
+        ]
+      },
+      "on": {}
+    },
+    "failed": {
+      "notification": {
+        "version": 1,
+        "type": "error",
+        "appearance": {
+          "preset": "glass",
+          "accent": "#3457d5",
+          "radius": 18,
+          "position": "bottom-right",
+          "mobile": "top-center"
+        },
+        "behavior": {
+          "sticky": true,
+          "duration": 6000
+        },
+        "content": [
+          {
+            "kind": "row",
+            "gap": 12,
+            "children": [
+              {
+                "kind": "icon",
+                "name": "error",
+                "size": 26
+              },
+              {
+                "kind": "column",
+                "children": [
+                  {
+                    "kind": "title",
+                    "text": "Export paused"
+                  },
+                  {
+                    "kind": "description",
+                    "text": "Check your connection and try again."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "actions",
+            "items": [
+              {
+                "type": "custom",
+                "label": "Retry",
+                "value": "retry",
+                "close": false,
+                "icon": "retry",
+                "variant": "soft"
+              },
+              {
+                "type": "custom",
+                "label": "Cancel",
+                "value": "cancel",
+                "close": false,
+                "icon": "dismiss",
+                "variant": "soft"
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "retry": "working",
+        "cancel": "$dismiss"
+      }
+    }
+  }
+}

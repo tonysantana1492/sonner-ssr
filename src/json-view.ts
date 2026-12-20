@@ -1,0 +1,38 @@
+import { designStyle } from './primitives.mjs';
+import type { IconSource, NotificationJSON } from './json.js';
+export function mediaURL(source: IconSource) {
+  let url: string;
+  if ('svg' in source) {
+    const svg = source.svg.includes('xmlns=')
+      ? source.svg
+      : source.svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  } else url = source.url;
+  return url;
+}
+export function view(doc: NotificationJSON) {
+  const a = doc.appearance ?? {};
+  return {
+    className:
+      'demo-toast demo-toast--' +
+      (a.preset ?? 'glass') +
+      (a.still ? ' studio-still' : a.motion ? ' studio-' + a.motion : ''),
+    style: {
+      ...designStyle(a),
+      ...(a.padding !== undefined && { padding: a.padding, minHeight: 0 }),
+      ...(a.font && {
+        '--json-font': {
+          system: 'system-ui, sans-serif',
+          serif: 'Georgia, serif',
+          mono: 'ui-monospace, monospace',
+          rounded: 'ui-rounded, system-ui, sans-serif',
+        }[a.font],
+      }),
+      ...(a.distance !== undefined && { '--entry': a.distance + 'px' }),
+      ...(a.motionMs !== undefined && { animationDuration: a.motionMs + 'ms' }),
+      ...(a.easing && { animationTimingFunction: a.easing === 'spring' ? 'cubic-bezier(.2,1.4,.4,1)' : a.easing }),
+      ...(a.background && { '--demo-bg': a.background }),
+      ...(a.foreground && { '--toast-text': a.foreground, '--toast-secondary': a.foreground }),
+    },
+  };
+}

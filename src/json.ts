@@ -1,0 +1,211 @@
+import schema from './schema.js';
+import type { Kind, Flash, Metadata } from './core.js';
+import type { QuickAction, Design } from './design-types.js';
+export type IconSource = { url: string } | { svg: string };
+export type JsonAction = Omit<QuickAction, 'icon'> & { url?: string; icon?: 'none' | IconSource | QuickAction['icon'] };
+export type Block =
+  | { kind: 'title' | 'description' | 'text' | 'badge'; text: string; color?: string; size?: number; weight?: number }
+  | ({ kind: 'icon'; size?: number; alt?: string } & (IconSource | { name: Kind }))
+  | { kind: 'avatar' | 'image'; url: string; size?: number; alt?: string }
+  | { kind: 'row' | 'column' | 'expandable'; children: Block[]; gap?: number; label?: string }
+  | { kind: 'progress'; value: number; label?: string }
+  | { kind: 'divider' | 'spacer'; size?: number }
+  | { kind: 'actions'; items: JsonAction[]; layout?: 'inline' | 'icons' | 'bottom'; labels?: boolean };
+export interface NotificationJSON {
+  version: 1;
+  id?: string;
+  $schema?: string;
+  type: Kind;
+  appearance?: Omit<Design, 'quick' | 'grouping' | 'preset'> & {
+    preset?: Exclude<Design['preset'], 'default' | undefined>;
+    padding?: number;
+    motionMs?: number;
+    distance?: number;
+    easing?: 'linear' | 'ease' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'spring';
+    font?: 'system' | 'serif' | 'mono' | 'rounded';
+    motion?: 'slide' | 'fade' | 'pop';
+    background?: string;
+    foreground?: string;
+  };
+  behavior?: {
+    duration?: number;
+    closeButton?: boolean;
+    pauseOnExpand?: boolean;
+    startExpanded?: boolean;
+    sticky?: boolean;
+    gestures?: boolean;
+    vibrate?: boolean;
+    progress?: boolean;
+    grouping?: boolean;
+  };
+  content: Block[];
+  expanded?: Block[];
+}
+// Generated from the public JSON schema in scripts/schema.mjs.
+type Rule =
+  | ['version']
+  | ['bool']
+  | ['block']
+  | ['text', number, string?]
+  | ['int', number, number]
+  | ['enum', string[]]
+  | ['choice', Rule[]]
+  | ['array', Rule, number]
+  | ['object', { [key: string]: Rule }, string[]];
+const [root, blockRule] = schema as [Rule, Rule];
+// The standalone build reports the field path. Editors also include the explanation.
+declare const __SONNER_WEB__: boolean;
+function fail(path: string, reason = 'invalid value'): never {
+  throw new TypeError(path + ' — ' + reason);
+}
+function check(r: Rule, v: unknown, path: string, depth: number) {
+  if (depth > 18) fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'nesting too deep' : undefined);
+  if (r[0] === 'block') r = blockRule;
+  if (r[0] === 'choice') {
+    const candidates = r[1].filter((c) => {
+      if (c[0] === 'enum') return typeof v === 'string';
+      if (c[0] !== 'object' || !v || typeof v !== 'object') return false;
+      const kind = c[1].kind;
+      return (
+        c[2].every((k) => Object.hasOwn(v, k)) &&
+        (!kind || (kind[0] === 'enum' && kind[1].includes(String((v as Block).kind))))
+      );
+    });
+    if (candidates.length !== 1)
+      fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'unknown block or missing required fields' : undefined);
+    r = candidates[0] as Rule;
+  }
+  if (r[0] === 'version') {
+    if (v !== 1) fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'expected version 1' : undefined);
+  } else if (r[0] === 'object') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) fail(path);
+    for (const name of r[2])
+      if (!Object.hasOwn(v, name))
+        fail(path + '.' + name, typeof __SONNER_WEB__ === 'undefined' ? 'required' : undefined);
+    for (const [k, value] of Object.entries(v)) {
+      if (!Object.hasOwn(r[1], k))
+        fail(path + '.' + k, typeof __SONNER_WEB__ === 'undefined' ? 'unknown field' : undefined);
+      check(r[1][k] as Rule, value, path + '.' + k, depth + 1);
+    }
+    const x = v as Record<string, unknown>;
+    if (['link', 'share', 'download'].includes(String(x.type)) && !x.url)
+      fail(path + '.url', typeof __SONNER_WEB__ === 'undefined' ? 'required' : undefined);
+    if (x.url && x.type && !['link', 'share', 'download'].includes(String(x.type)))
+      fail(path + '.url', typeof __SONNER_WEB__ === 'undefined' ? 'unexpected for this action' : undefined);
+    if (x.type === 'copy' && !x.value)
+      fail(path + '.value', typeof __SONNER_WEB__ === 'undefined' ? 'required' : undefined);
+  } else if (r[0] === 'array') {
+    if (!Array.isArray(v) || !v.length || v.length > r[2])
+      fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'invalid list length' : undefined);
+    for (const [i, entry] of v.entries()) check(r[1], entry, path + '[' + i + ']', depth + 1);
+  } else if (r[0] === 'enum') {
+    if (typeof v !== 'string' || !r[1].includes(v)) fail(path);
+  } else if (r[0] === 'text') {
+    if (typeof v !== 'string' || !v.trim() || v.length > r[1] || (r[2] && !new RegExp(r[2]).test(v))) fail(path);
+    if (path.endsWith('.url')) {
+      let url: URL;
+      try {
+        url = new URL(v, 'https://local.invalid');
+      } catch {
+        fail(path);
+      }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || /[\\\s]/.test(v))
+        fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'unsafe URL' : undefined);
+    }
+    if (path.endsWith('.svg')) {
+      if (
+        !/(?:<\/svg>|\/>)\s*$/.test(v) ||
+        /<(?!\/?(?:svg|path|circle|rect|g|ellipse|line|polyline|polygon|title|desc|defs|linearGradient|radialGradient|stop|clipPath|mask)\b)|\bon[a-z]+\s*=|href\s*=|\bstyle\s*=|javascript:|url\((?!#)|&/i.test(
+          v,
+        )
+      )
+        fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'use a static SVG with shapes only' : undefined);
+    }
+  } else if (r[0] === 'int') {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < r[1] || v > r[2]) fail(path);
+  } else if (r[0] !== 'bool' || typeof v !== 'boolean') fail(path);
+}
+export function parseNotification(input: unknown): NotificationJSON {
+  const raw = typeof input === 'string' ? input : JSON.stringify(input);
+  if (!raw || new TextEncoder().encode(raw).length > 65536)
+    fail('notification', typeof __SONNER_WEB__ === 'undefined' ? 'maximum 64 KiB' : undefined);
+  const doc = JSON.parse(raw);
+  check(root, doc, 'notification', 0);
+  return doc;
+}
+// A valid design near the wire limit must remain importable after formatting.
+export function formatNotification(input: unknown) {
+  const doc = parseNotification(input);
+  const pretty = JSON.stringify(doc, null, 2);
+  return new TextEncoder().encode(pretty).length <= 65536 ? pretty : JSON.stringify(doc);
+}
+export interface MessageInput {
+  type: Kind;
+  title: string;
+  description?: string;
+  icon?: string | IconSource;
+  actions?: JsonAction[];
+  appearance?: NotificationJSON['appearance'];
+  behavior?: NotificationJSON['behavior'];
+}
+export function composeNotification(input: unknown): NotificationJSON {
+  if (!input || typeof input !== 'object' || !('title' in input)) return parseNotification(input);
+  const { title, description, icon, actions, ...props } = input as MessageInput;
+  const content: Block[] = [{ kind: 'title', text: title }];
+  if (description) content.push({ kind: 'description', text: description });
+  if (icon)
+    content.unshift({
+      kind: 'icon',
+      ...(typeof icon === 'string' ? (icon.trim().startsWith('<') ? { svg: icon } : { url: icon }) : icon),
+    });
+  return parseNotification({
+    ...props,
+    version: 1,
+    content,
+    ...(actions?.length && { expanded: [{ kind: 'actions', items: actions }] }),
+  });
+}
+export type Variables = Record<string, string | number | boolean>;
+export type Templates = Record<string, unknown>;
+export function resolveTemplate(templates: Templates, name: string, variables: Variables = {}) {
+  if (!Object.hasOwn(templates, name)) fail('template', 'unknown name');
+  const json = JSON.stringify(templates[name], (key, value) => {
+    if (typeof value !== 'string' || !['text', 'url', 'label', 'value', 'alt'].includes(key)) return value;
+    return value.replace(/\{\{([\w.-]+)\}\}/g, (_, k) => {
+      if (!Object.hasOwn(variables, k) || !['string', 'number', 'boolean'].includes(typeof variables[k]))
+        fail('variables.' + k);
+      return key === 'url' ? encodeURIComponent(String(variables[k])) : String(variables[k]);
+    });
+  });
+  return parseNotification(json);
+}
+export function notificationTitle(doc: NotificationJSON) {
+  function find(blocks: Block[]): string | undefined {
+    for (const b of blocks) {
+      if (b.kind === 'title') return b.text;
+      if ('children' in b) {
+        const text = find(b.children);
+        if (text) return text;
+      }
+    }
+  }
+  return (find(doc.content) || doc.id || doc.type).slice(0, 240);
+}
+export function encodeNotification(input: unknown): Metadata {
+  const data = JSON.stringify(input);
+  if (data.length > 1760)
+    throw new RangeError('Design too large for a cookie. Register it as a template and use toast.template().');
+  const metadata: Record<string, string> = { jsonFormat: 'v1' };
+  let i = 0;
+  for (let pos = 0; pos < data.length; pos += 160) metadata['json' + i++] = data.slice(pos, pos + 160);
+  return metadata;
+}
+export function decodeNotification(event: Flash, templates: Templates = {}) {
+  const m = event.metadata;
+  if (m?.jsonFormat !== 'v1') return;
+  let data = '';
+  for (let i = 0; i < 11 && typeof m['json' + i] === 'string'; i++) data += m['json' + i];
+  const input = JSON.parse(data);
+  if (!input || typeof input !== 'object') fail('notification');
+  return input.template ? resolveTemplate(templates, input.template, input.variables) : parseNotification(input);
+}

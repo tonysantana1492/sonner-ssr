@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "project.published",
+  "type": "success",
+  "appearance": {
+    "preset": "glass",
+    "accent": "#087B51",
+    "radius": 18,
+    "position": "bottom-right",
+    "mobile": "top-center"
+  },
+  "content": [
+    { "kind": "icon", "url": "https://example.com/icons/project.svg" },
+    { "kind": "title", "text": "Proyecto publicado" },
+    { "kind": "description", "text": "Tu página ya está disponible." }
+  ],
+  "expanded": [
+    { "kind": "text", "text": "https://example.com/projects/42" },
+    {
+      "kind": "actions",
+      "items": [
+        {
+          "type": "link",
+          "label": "Abrir",
+          "url": "/projects/42",
+          "icon": {
+            "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M6 18L18 6M6 6h12v12' fill='none' stroke='currentColor' stroke-width='2'/></svg>"
+          }
+        },
+        { "type": "copy", "label": "Copiar", "value": "https://example.com/projects/42", "close": false },
+        { "type": "share", "label": "Compartir", "url": "https://example.com/projects/42" }
+      ]
+    }
+  ],
+  "behavior": { "duration": 6000, "pauseOnExpand": true, "gestures": true }
+}

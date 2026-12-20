@@ -37,8 +37,25 @@ jobs:
           echo "SONNER_SSR_SECRET=$secret" >> "$GITHUB_ENV"
       - run: npm run pack:demo
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Compare notification screenshots
+        if: matrix.mode == 'production'
+        run: npm run test:visual
+      - uses: actions/upload-artifact@v7
+        if: failure() && matrix.mode == 'production'
+        with:
+          name: notification-image-diffs
+          path: test-results/visual
+          if-no-files-found: ignore
       - if: matrix.mode == 'production'
-        run: pnpm exec next build demo --webpack
+        run: |
+          node scripts/test-heap.mjs
+          node scripts/test-smart.mjs
+          node scripts/test-reconnect.mjs
+          (cd tests/web && npm ci --ignore-scripts)
+          npm run test:web
+          pnpm exec playwright install --with-deps webkit
+          (cd tests/integrations && npm ci --ignore-scripts && npm test && WEBKIT=1 npm test)
+          pnpm exec next build demo --webpack
       - name: Test installed tarball
         run: |
           if [ "${{ matrix.mode }}" = production ]; then
@@ -50,6 +67,8 @@ jobs:
           trap 'kill "$pid" || true; cat server.log' EXIT
           curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://localhost:3100/ >/dev/null
           npm run test:e2e
+          node scripts/test-renderer.mjs
+          if [ "${{ matrix.mode }}" = production ]; then sh scripts/test-json.sh; fi
 
   install:
     runs-on: ubuntu-latest
@@ -64,5 +83,24 @@ jobs:
         run: |
           mkdir consumer && cd consumer
           npm init -y
-          npm install --no-audit --no-fund "git+https://github.com/tonysantana1492/sonner-ssr.git#$REVISION" sonner@2.0.8 react@19.2.9 react-dom@19.2.9 next@16.5.3
+          npm install --no-audit --no-fund "git+https://github.com/tonysantana1492/sonner-ssr.git#$REVISION" react@19.2.9 react-dom@19.2.9 next@16.5.3
           node --input-type=module -e "import { Notifications } from 'sonner-ssr/next'; import { toast } from 'sonner-ssr/server'; if (!Notifications || !toast.success) process.exit(1)"
+
+  backends:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [python, php, go, laravel]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile --ignore-scripts && npm run build
+      - run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.backend == 'laravel'
+        run: composer install -d examples/backends/laravel --no-scripts --no-interaction --prefer-dist
+      - run: npm run example:backend -- ${{ matrix.backend }} --test

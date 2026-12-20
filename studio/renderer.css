@@ -1,0 +1,208 @@
+.ssr-native {
+  inset: auto;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  --edge: var(--offset);
+  --v: var(--vertical);
+  position: fixed;
+  z-index: 9999;
+  display: grid;
+  align-items: start;
+  list-style: none;
+
+  margin: 0;
+  padding: 0;
+  width: min(356px, 100% - 2 * var(--edge));
+  font: 14px/1.45 system-ui;
+  pointer-events: none;
+}
+.ssr-native[data-y-position='bottom'] {
+  bottom: max(var(--v), env(safe-area-inset-bottom));
+  align-items: end;
+  --dir: -1;
+}
+.ssr-native[data-y-position='top'] {
+  top: max(var(--v), env(safe-area-inset-top));
+}
+.ssr-native[data-x-position='left'] {
+  left: var(--edge);
+}
+.ssr-native[data-x-position='right'] {
+  right: var(--edge);
+}
+.ssr-native[data-x-position='center'] {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.ssr-native[data-sonner-theme='dark'] {
+  color-scheme: dark;
+}
+.ssr-native > li {
+  touch-action: pan-y;
+  grid-area: 1/1;
+  min-width: 0;
+  transform: translateY(calc(var(--dir, 1) * var(--y, 0px)));
+  z-index: calc(100 - var(--depth));
+  transition:
+    transform 0.4s,
+    opacity 0.4s,
+    height 0.4s;
+
+  margin: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 12px;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+.ssr-native [data-styled='true']:not(.demo-toast) {
+  padding: 14px;
+  border-radius: 16px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow:
+    0 6px 30px #10182821,
+    0 0 0 1px #8882;
+}
+.ssr-native [data-content] {
+  min-width: 0;
+  flex: 1;
+}
+.ssr-native [data-title] {
+  font-weight: 600;
+}
+.ssr-native [data-description] {
+  opacity: 0.78;
+  font-size: 13px;
+}
+.ssr-native [data-icon] {
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  font-size: 18px;
+}
+.ssr-native [data-icon] svg {
+  width: 22px;
+  height: 22px;
+}
+.ssr-native [data-styled='true'][data-rich='true'] {
+  color: CanvasText;
+  background: color-mix(in srgb, var(--status, #2773bf) 10%, Canvas);
+}
+.ssr-native [data-type='success'] {
+  --status: #149166;
+}
+.ssr-native [data-type='error'] {
+  --status: #ce3851;
+}
+.ssr-native [data-type='warning'] {
+  --status: #b77509;
+}
+.ssr-native [data-styled='true'][data-rich='true'] [data-icon] {
+  color: var(--status, #2773bf);
+}
+.ssr-native [data-close-button] {
+  order: var(--close-order);
+  border: 0;
+  background: none;
+  font: 20px system-ui;
+  cursor: pointer;
+  color: inherit;
+}
+@media (max-width: 600px) {
+  .ssr-native {
+    --edge: var(--mobile);
+    --v: var(--mobile-y);
+  }
+}
+/* Start one card height beyond the anchor. The resting transform belongs
+   to the stack, so an interrupted entrance can continue to a new depth. */
+@starting-style {
+  .ssr-native > li:not(.studio-fade, .studio-pop, .studio-slide) {
+    transform: translateY(var(--entry));
+    opacity: 0;
+  }
+  .ssr-native[data-y-position='top'] > li[data-back='true'] {
+    transform: translateY(calc(var(--end, 0px) + 100%));
+  }
+}
+.ssr-native button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.ssr-native [data-loading] {
+  display: inline-block;
+  animation: ssr-spin 0.85s linear infinite;
+}
+@keyframes ssr-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (forced-colors: active) {
+  .ssr-native [data-icon] {
+    color: CanvasText;
+  }
+}
+.ssr-native[data-close='hover'] li:not(:hover) [data-close-button]:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: none) {
+  .ssr-native[data-close='hover'] [data-close-button]:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ssr-native > li,
+  .ssr-native [data-loading] {
+    animation: none;
+    transition: none !important;
+  }
+}
+.ssr-native li[data-removed='true'] {
+  opacity: 0;
+  pointer-events: none;
+  translate: 0 var(--entry);
+  transition:
+    opacity 0.4s,
+    translate 0.4s;
+}
+/* Bridge the gap so moving between cards never folds the stack. */
+.ssr-native[data-stack='true'] > li:before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--gap)) 0;
+  z-index: -1;
+}
+.ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] {
+  overflow: hidden;
+  height: var(--front);
+  transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
+  pointer-events: none;
+}
+.ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within)
+  > li[data-back='true']
+  > * {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ssr-native > li > * {
+    transition: opacity 0.4s;
+  }
+}
+[aria-hidden='true'] .ssr-native,
+[inert] .ssr-native {
+  visibility: hidden;
+}
+.ssr-native [data-invert='true'] {
+  color-scheme: dark;
+}
+.ssr-native[data-sonner-theme='dark'] li[data-invert='true'] {
+  color-scheme: light;
+}

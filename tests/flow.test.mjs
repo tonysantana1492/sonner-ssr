@@ -1,0 +1,223 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { parseFlow, agentPrompt, parseFrame } from 'sonner-ssr/flow';
+import { createJob, liveRoutes, toast } from 'sonner-ssr/live/server';
+import { template, design } from 'sonner-ssr/designer';
+import { createNotifier, email, push } from 'sonner-ssr/channels';
+import { createLiveReceiver } from 'sonner-ssr/live/client';
+import { toast as native } from 'sonner-ssr/sonner';
+test('flows round trip, including buttons, variants and nested content', async () => {
+  for (const key of ['export', 'approval', 'rating']) {
+    const flow = template(key);
+    assert.deepEqual(JSON.parse(agentPrompt(flow).split('\nflow.json\n')[1]), flow);
+    assert.deepEqual(parseFlow(JSON.stringify(flow)), flow);
+  }
+  const bad = template();
+  bad.states.working.on.complete = 'missing';
+  assert.throws(() => parseFlow(bad), /transition/);
+  bad.states.working.on.complete = 'ready';
+  bad.states.working.notification.content.push({ kind: 'icon', svg: '<svg onload="alert(1)"/>' });
+  assert.throws(() => parseFlow(bad), /SVG/);
+  assert.throws(() => parseFrame({ seq: -1 }));
+  const generated = await design(
+    { description: 'dark blue approval', image: 'data:image/png;base64,AA==' },
+    async (request) => request.example,
+  );
+  assert.equal(generated.initial, 'request');
+  await assert.rejects(design({ description: 'test' }, async () => bad));
+});
+test('stream snapshots resume on reconnect and close on termination', async () => {
+  const job = createJob(template());
+  const read = async (reader) => parseFrame(new TextDecoder().decode((await reader.read()).value).split('data: ')[1]);
+  const abort = new AbortController();
+  const first = job.stream(abort.signal).body.getReader();
+  assert.equal((await read(first)).seq, 1);
+  job.progress(65);
+  assert.equal((await read(first)).notification.content[1].value, 65);
+  abort.abort();
+  assert.ok((await first.read()).done);
+  job.send('fail');
+  const second = job.stream().body.getReader();
+  const snap = await read(second);
+  assert.equal(snap.state, 'failed');
+  assert.throws(() => job.action('retry', 1));
+  job.action('retry', snap.seq);
+  assert.equal((await read(second)).state, 'working');
+  assert.throws(() => job.action('complete', 4));
+  assert.throws(() => job.progress(101));
+  job.send('complete');
+  assert.ok((await read(second)).done);
+  assert.ok((await second.read()).done);
+  assert.throws(() => job.progress(10));
+});
+test('live jobs preserve identity, skip stale frames and allow dismissal', () => {
+  const job = toast.live('Report');
+  const receive = createLiveReceiver();
+  const first = job.snapshot();
+  assert.ok(receive(first));
+  assert.ok(receive(job.progress(32)));
+  assert.equal(receive(first), false);
+  assert.equal(native.getToasts().filter((x) => x.id === first.id).length, 1);
+  assert.ok(receive(job.success('Ready')));
+  native.dismiss(first.id);
+  const retry = createJob(template());
+  receive(retry.snapshot());
+  receive(retry.action('cancel', 1));
+  assert.ok(!native.getToasts().some((x) => x.id === retry.snapshot().id));
+});
+test('action routes enforce owner, origin, state, sequence and exclusive handler', async () => {
+  const job = createJob(template('approval'));
+  const id = job.snapshot().id;
+  const origin = 'https://app.test';
+  const attempts = [];
+  const routes = liveRoutes({
+    resolve: async (req) => (req.headers.has('X-Test') ? job : null),
+    handle: async (_req, event) => {
+      attempts.push(event);
+      if (event === 'decline') throw Error('denied');
+    },
+  });
+  const post = (event, seq = 1, from = origin) =>
+    routes.POST(
+      new Request(origin, {
+        method: 'POST',
+        headers: { origin: from, 'Content-Type': 'application/json', 'X-Test': 'test' },
+        body: JSON.stringify({ id, event, seq }),
+      }),
+    );
+  assert.equal((await routes.GET(new Request(origin))).status, 404);
+  assert.equal((await post('accept', 1, 'https://other.test')).status, 403);
+  assert.equal((await post('decline')).status, 409);
+  assert.equal((await post('accept', 2)).status, 409);
+  const results = await Promise.all([post('accept'), post('accept')]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [204, 409]);
+  assert.deepEqual(attempts, ['decline', 'accept']);
+  assert.equal(job.snapshot().state, 'approved');
+});
+test('channels dedupe destinations and isolate failures', async () => {
+  const seen = [];
+  const deliver = createNotifier({
+    email: email((x) => seen.push(x.subject)),
+    push: push((x) => seen.push(x.url)),
+    slack: () => {
+      throw Error('offline');
+    },
+  });
+  const results = await deliver(template().states.ready.notification, ['push', 'push', 'slack', 'email', 'inbox']);
+  assert.deepEqual(seen, ['/report.pdf', 'Your report is ready']);
+  assert.deepEqual(
+    results.map((x) => x.ok),
+    [true, false, true, false],
+  );
+});
+test('MCP lists tools, validates and exports an agent handoff over stdio', () => {
+  const flow = template();
+  const input = [
+    ['initialize', {}],
+    ['tools/list', {}],
+    ['tools/call', { name: 'validate_flow', arguments: { flow: {} } }],
+    ['tools/call', { name: 'implement_flow', arguments: { flow } }],
+  ]
+    .map(([method, params], id) => JSON.stringify({ jsonrpc: '2.0', method, params, id }))
+    .join('\n');
+  const run = spawnSync(process.execPath, ['dist/cli.mjs', 'mcp'], { input, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const results = run.stdout
+    .trim()
+    .split('\n')
+    .map((s) => JSON.parse(s).result);
+  assert.equal(results[1].tools.length, 5);
+  assert.equal(results[2].isError, true);
+  assert.equal(results[3].content[0].text, agentPrompt(flow));
+});
+
+test('WebSocket adapter rejects malformed frames, ignores stale messages and detaches', async () => {
+  const { connectSocket } = await import('sonner-ssr/live/client');
+  const source = new EventTarget();
+  const frames = [],
+    errors = [];
+  const stop = connectSocket(source, {
+    onFrame: (frame) => frames.push(frame.seq),
+    onError: (err) => errors.push(err),
+  });
+  const job = createJob(template());
+  const emit = (value) => source.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(value) }));
+  emit(null);
+  const old = job.snapshot();
+  emit(old);
+  emit(job.progress(10));
+  emit(old);
+  emit(job.dismiss());
+  stop();
+  emit(null);
+  assert.deepEqual(frames, [1, 2, 3]);
+  assert.equal(errors.length, 1);
+});
+
+test('DevTools checks nested titles and low contrast', async () => {
+  const { inspectNotification } = await import('sonner-ssr/devtools');
+  const doc = template().states.ready.notification;
+  assert.deepEqual(inspectNotification(doc), []);
+  doc.appearance.foreground = '#ffffff';
+  doc.appearance.background = '#eeeeee';
+  assert.deepEqual(inspectNotification(doc), ['Low text contrast']);
+});
+test('large valid flow and notification files remain importable via AI and JSON', async () => {
+  const { formatFlow } = await import('sonner-ssr/flow');
+  const { formatNotification, parseNotification } = await import('sonner-ssr/json');
+  const state = {
+    notification: {
+      version: 1,
+      type: 'info',
+      content: Array.from({ length: 16 }, () => ({ kind: 'text', text: 'q'.repeat(460) })),
+    },
+    on: {},
+  };
+  const flow = parseFlow({
+    version: 1,
+    initial: 'stage0',
+    states: Object.fromEntries(Array.from({ length: 32 }, (_, i) => ['stage' + i, state])),
+  });
+  const copy = agentPrompt(flow).split('\nflow.json\n')[1];
+  assert.equal(copy, formatFlow(flow));
+  assert.deepEqual(parseFlow(copy), flow);
+  const doc = {
+    version: 1,
+    type: 'info',
+    content: Array.from({ length: 45 }, () => ({ kind: 'text', text: '界'.repeat(470) })),
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(doc, null, 2)) > 65536);
+  assert.deepEqual(parseNotification(formatNotification(doc)), doc);
+});
+
+test('channel webhooks deliver the expected payloads and isolate HTTP failures', async (t) => {
+  const { webhook } = await import('sonner-ssr/channels');
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const calls = new Map();
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    calls.set(req.url, JSON.parse(body));
+    res.writeHead(req.url === '/discord' ? 503 : 200).end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const notify = createNotifier({
+    slack: webhook('slack', base + '/slack'),
+    discord: webhook('discord', base + '/discord'),
+  });
+  const result = await notify(template().states.ready.notification, ['slack', 'discord']);
+  assert.equal(result[0].ok, true);
+  assert.equal(result[1].ok, false);
+  assert.match(result[1].error.message, /503/);
+  assert.match(calls.get('/slack').text, /Download \/report.pdf/);
+  assert.equal(calls.get('/discord').content, calls.get('/slack').text);
+  assert.deepEqual(calls.get('/discord').allowed_mentions.parse, []);
+});

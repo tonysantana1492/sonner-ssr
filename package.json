@@ -1,7 +1,7 @@
 {
   "name": "sonner-ssr",
-  "version": "2.0.0",
-  "description": "Signed flash notifications for Next.js Server Actions and redirects, with Sonner or your own UI.",
+  "version": "2.2.0",
+  "description": "Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.",
   "exports": {
     ".": {
       "types": "./dist/core.d.ts",
@@ -30,6 +30,80 @@
     "./transport": {
       "types": "./dist/transport.d.ts",
       "import": "./dist/transport.js"
+    },
+    "./studio": {
+      "types": "./dist/studio.d.ts",
+      "import": "./dist/studio.js"
+    },
+    "./presets.css": {
+      "types": "./dist/presets-css.d.ts",
+      "default": "./dist/presets.css"
+    },
+    "./actions": {
+      "types": "./dist/actions.d.ts",
+      "import": "./dist/actions.js"
+    },
+    "./center": {
+      "types": "./dist/center.d.ts",
+      "import": "./dist/center.js"
+    },
+    "./web": {
+      "types": "./dist/web.d.ts",
+      "import": "./dist/web.js"
+    },
+    "./json": {
+      "types": "./dist/json.d.ts",
+      "import": "./dist/json.js"
+    },
+    "./json/client": {
+      "types": "./dist/json-client.d.ts",
+      "import": "./dist/json-client.js"
+    },
+    "./json/server": {
+      "types": "./dist/json-server.d.ts",
+      "import": "./dist/json-server.js"
+    },
+    "./json/next": {
+      "types": "./dist/json-next.d.ts",
+      "import": "./dist/json-next.js"
+    },
+    "./notification.schema.json": {
+      "default": "./dist/notification.schema.json"
+    },
+    "./flow": {
+      "types": "./dist/flow.d.ts",
+      "import": "./dist/flow.js"
+    },
+    "./live/server": {
+      "types": "./dist/live-server.d.ts",
+      "import": "./dist/live-server.js"
+    },
+    "./live/client": {
+      "types": "./dist/live-client.d.ts",
+      "import": "./dist/live-client.js"
+    },
+    "./smart": {
+      "types": "./dist/smart.d.ts",
+      "import": "./dist/smart.js"
+    },
+    "./channels": {
+      "types": "./dist/channels.d.ts",
+      "import": "./dist/channels.js"
+    },
+    "./devtools": {
+      "types": "./dist/devtools.d.ts",
+      "import": "./dist/devtools.js"
+    },
+    "./flow.schema.json": {
+      "default": "./dist/flow.schema.json"
+    },
+    "./theme": {
+      "types": "./dist/theme.d.ts",
+      "import": "./dist/theme.js"
+    },
+    "./designer": {
+      "types": "./dist/designer.d.ts",
+      "import": "./dist/designer.js"
     }
   },
   "main": "./dist/core.js",
@@ -38,11 +112,11 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/assets.mjs",
     "typecheck": "tsc --noEmit -p tests/tsconfig.json",
     "test": "npm run build && node --test --test-isolation=none tests/*.test.mjs",
     "coverage": "node --test --test-isolation=none --experimental-test-coverage tests/*.test.mjs",
-    "lint": "biome lint src demo/app tests scripts",
+    "lint": "biome lint src demo/app tests/*.mjs tests/*.ts tests/integrations tests/json-app/app scripts",
     "format": "prettier --write src tests scripts demo/app",
     "bench": "node --expose-gc scripts/bench.mjs",
     "size": "node scripts/size.mjs",
@@ -51,23 +125,52 @@
     "build:demo": "npm run pack:demo && next build demo --webpack",
     "test:e2e": "node scripts/e2e.mjs",
     "pack:demo": "npm run build && sh scripts/pack.sh",
-    "start:demo": "next start demo"
+    "start:demo": "next start demo",
+    "test:json": "npm run pack:demo && sh scripts/test-json.sh",
+    "example:backend": "node scripts/backends.mjs",
+    "example:zip": "python3 scripts/backend-zip.py",
+    "test:visual": "node scripts/visual.mjs",
+    "test:web": "node tests/web/verify.mjs",
+    "test:vision": "node scripts/test-vision.mjs",
+    "studio:vision": "node scripts/studio-vision.mjs",
+    "studio:live": "node scripts/flow-studio.mjs"
   },
   "keywords": [
-    "react",
     "notifications",
     "toast",
     "snackbar",
-    "message",
-    "ssr",
+    "react",
     "nextjs",
+    "typescript",
     "server-actions",
+    "ssr",
     "flash-messages",
+    "web-components",
+    "vue",
+    "svelte",
+    "angular",
+    "server-sent-events",
+    "websocket",
+    "json-schema",
+    "playground",
+    "accessibility",
+    "ai-agents",
+    "mcp",
     "sonner",
-    "server components"
+    "toast-notifications",
+    "server-components",
+    "app-router",
+    "sse",
+    "quick-actions",
+    "notification-center",
+    "realtime",
+    "design-tokens"
   ],
   "homepage": "https://tonysantana1492.github.io/sonner-ssr/",
-  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tonysantana1492/sonner-ssr.git"
@@ -78,27 +181,28 @@
   "author": "Tony Santana Lopez <tonysantana1492@gmail.com>",
   "license": "MIT",
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@biomejs/biome": "2.6.11",
     "esbuild": "0.28.2",
     "next": "16.5.3",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "sonner": "2.0.8",
     "typescript": "7.0.2"
   },
   "peerDependencies": {
     "next": "^16.0.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "sonner": "^2.0.7"
+    "react-dom": "^19.0.0"
   },
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/web.js",
+    "**/*.css"
+  ],
   "peerDependenciesMeta": {
     "next": {
       "optional": true
@@ -108,13 +212,13 @@
     },
     "react-dom": {
       "optional": true
-    },
-    "sonner": {
-      "optional": true
     }
   },
   "engines": {
     "node": ">=20.19"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.23.0",
+  "bin": {
+    "sonner-ssr": "dist/cli.mjs"
+  }
 }

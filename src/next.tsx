@@ -41,3 +41,34 @@ export function Notifications({
     </>
   );
 }
+
+export function FlashReceiver(props: FlashToasterProps) {
+  return (
+    <Suspense fallback={null}>
+      <FlashToaster {...props} />
+    </Suspense>
+  );
+}
+export type Defaults = Partial<Record<keyof Durations, { duration: number }>>;
+export function Toaster({
+  defaults,
+  dedupeMs,
+  durations,
+  scope,
+  ttl,
+  secure,
+  secret,
+  ...viewport
+}: FlashToasterProps & ViewportProps & { defaults?: Defaults }) {
+  const times = Object.fromEntries(Object.entries(defaults ?? {}).map(([kind, value]) => [kind, value.duration]));
+  const server = { dedupeMs, scope, ttl, secure, secret };
+  return (
+    <>
+      <FlashViewport {...viewport} />
+      <FlashReceiver
+        {...Object.fromEntries(Object.entries(server).filter(([, value]) => value !== undefined))}
+        durations={{ ...times, ...durations }}
+      />
+    </>
+  );
+}

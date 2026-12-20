@@ -1,0 +1,548 @@
+import {
+  parseNotification,
+  notificationTitle,
+  type NotificationJSON,
+  type Block,
+  type IconSource,
+  type JsonAction,
+} from './json.js';
+import { parseFlow, parseFrame, transition, progress, type Flow } from './flow.js';
+import { mediaURL, view } from './json-view.js';
+import { execute, paths, shapes } from './primitives.mjs';
+import css from './web-css.js';
+
+export interface WebAction {
+  id: string;
+  action: JsonAction;
+  command?: { id: string; seq: number; event: string };
+  result?: Promise<unknown>;
+}
+export interface SonnerNotifications extends HTMLElement {
+  notification: NotificationJSON | string | null;
+  src: string;
+  show(input: unknown): string;
+  dismiss(id?: string): void;
+  receive(input: unknown): boolean;
+  play(input: unknown, id?: string): string;
+  send(id: string, event: string): void;
+  progress(id: string, value: number): void;
+}
+declare global {
+  interface HTMLElementTagNameMap {
+    'sonner-notifications': SonnerNotifications;
+  }
+}
+const tag = 'sonner-notifications';
+let serial = 0;
+const nextId = () => 'web_' + ++serial;
+function node<K extends keyof HTMLElementTagNameMap>(name: K, cls = '', text = '') {
+  const n = document.createElement(name);
+  if (cls) n.className = cls;
+  if (text) n.textContent = text;
+  return n;
+}
+function button(label: string, cls: string, text = label) {
+  const b = node('button', cls, text);
+  b.type = 'button';
+  b.ariaLabel = label;
+  return b;
+}
+function media(source: IconSource, size = 20, alt = '', kind = 'icon') {
+  const img = node('img', 'json-' + kind);
+  img.alt = alt;
+  img.width = img.height = size;
+  img.referrerPolicy = 'no-referrer';
+  img.src = mediaURL(source);
+  return img;
+}
+function glyph(d: string, size?: number) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  path.setAttribute('d', d);
+  if (size) svg.style.width = size + 'px';
+  svg.append(path);
+  return svg;
+}
+type Run = (a: JsonAction) => void;
+function blocks(parent: HTMLElement, list: Block[], run: Run) {
+  for (const b of list) {
+    const el = node('div', 'json-block json-block-' + b.kind);
+    switch (b.kind) {
+      case 'title':
+      case 'description':
+      case 'text':
+      case 'badge': {
+        const text = node('span', '', b.text);
+        if (b.color) text.style.color = b.color;
+        if (b.weight) text.style.fontWeight = String(b.weight);
+        if (b.size) {
+          text.style.fontSize = b.size + 'px';
+          if (b.kind !== 'badge') text.style.display = 'block';
+        }
+        el.append(text);
+        break;
+      }
+      case 'image':
+      case 'avatar':
+      case 'icon': {
+        const size = b.size ?? (b.kind === 'icon' ? 22 : b.kind === 'avatar' ? 40 : 124);
+        if (!('name' in b)) el.append(media(b, size, b.alt, b.kind));
+        else {
+          el.append(glyph(shapes[b.name][0], size));
+        }
+        break;
+      }
+      case 'progress': {
+        const meter = node('progress');
+        meter.max = 100;
+        meter.value = b.value;
+        meter.ariaLabel = b.label ?? 'Progress';
+        el.append(meter);
+        break;
+      }
+      case 'divider':
+        el.append(node('hr'));
+        break;
+      case 'spacer':
+        el.style.height = el.style.width = (b.size ?? 8) + 'px';
+        break;
+      case 'row':
+      case 'column': {
+        const wrap = node('div', 'json-' + b.kind);
+        wrap.style.gap = (b.gap ?? 6) + 'px';
+        blocks(wrap, b.children, run);
+        el.append(wrap);
+        break;
+      }
+      case 'expandable': {
+        const details = node('details');
+        details.append(node('summary', '', b.label ?? 'Details'));
+        blocks(details, b.children, run);
+        el.append(details);
+        break;
+      }
+      case 'actions': {
+        const group = node('div', 'qa-buttons qa-' + (b.layout ?? 'bottom'));
+        for (const a of b.items) {
+          const key = button(a.label, 'qa-' + (a.variant ?? 'plain'), '');
+          key.title = a.label;
+          if (a.color) key.style.setProperty('--qa-color', a.color);
+          if (a.icon !== 'none') {
+            const icon = typeof a.icon === 'object' ? media(a.icon) : glyph(paths[a.icon ?? a.type]);
+            icon.ariaHidden = 'true';
+            key.append(icon);
+          }
+          if (b.labels !== false || a.icon === 'none') key.append(a.label);
+          key.onclick = () => run(a);
+          group.append(key);
+        }
+        el.append(group);
+        break;
+      }
+    }
+    parent.append(el);
+  }
+}
+type Route = { flow: Flow; state: string };
+type Live = { seq: number; url: string | undefined };
+type Card = {
+  doc: NotificationJSON;
+  el: HTMLElement;
+  pause: (key: string, value: boolean) => void;
+  destroy: () => void;
+  route?: Route;
+  live?: Live;
+};
+function makeCard(
+  id: string,
+  doc: NotificationJSON,
+  close: () => void,
+  act: (action: JsonAction) => Promise<string | undefined>,
+) {
+  const settings = doc.behavior ?? {},
+    a = doc.appearance ?? {};
+  const el = node('div', 'entry'),
+    v = view(doc);
+  const panel = node('div', v.className);
+  el.append(panel);
+  panel.dataset.sonnerToast = '';
+  panel.dataset.type = doc.type;
+  panel.part.add('notification');
+  panel.role = doc.type === 'error' ? 'alert' : 'status';
+  el.dataset.id = id;
+  for (const [key, value] of Object.entries(v.style)) {
+    if (key.startsWith('--')) panel.style.setProperty(key, String(value));
+    else Reflect.set(panel.style, key, key === 'padding' ? value + 'px' : value);
+  }
+  const body = node(
+    'div',
+    'qa-card qa-' + (doc.expanded ? 'expandable' : 'bottom') + (settings.gestures === false ? '' : ' qa-touch'),
+  );
+  const summary = node('div', 'qa-summary'),
+    content = node('div', 'json-body qa-text'),
+    notice = node('div');
+  // Reasons can overlap. A sticky card still has to track in-flight actions.
+  const paused = new Set<string>(['hidden']);
+  let remaining = settings.duration ?? 4000,
+    start = 0,
+    timer: number | undefined,
+    hold: number | undefined,
+    disposed = false;
+  let bar: HTMLElement | undefined;
+  if ((settings.progress ?? a.preset === 'progress') && !settings.sticky) {
+    bar = node('div', 'qa-progress');
+    bar.style.animationDuration = remaining + 'ms';
+    panel.append(bar);
+  }
+  function pause(reason: string, yes: boolean) {
+    if (disposed) return;
+    if (yes) paused.add(reason);
+    else paused.delete(reason);
+    if (settings.sticky) return;
+    if (paused.size && timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+      remaining -= performance.now() - start;
+    }
+    if (bar) bar.style.animationPlayState = paused.size ? 'paused' : 'running';
+    if (!paused.size && timer === undefined) {
+      start = performance.now();
+      timer = window.setTimeout(() => {
+        if (a.still || matchMedia('(prefers-reduced-motion: reduce)').matches) return close();
+        el.animate({ opacity: [1, 0] }, 180).onfinish = () => {
+          if (!disposed) close();
+        };
+      }, remaining);
+    }
+  }
+  const run = async (action: JsonAction) => {
+    if (disposed || paused.has('busy') || (action.confirm && !window.confirm(action.label + '?'))) return;
+    pause('busy', true);
+    const buttons = body.querySelectorAll('button');
+    for (const b of buttons) b.disabled = true;
+    notice.textContent = '';
+    try {
+      const msg = await act(action);
+      if (!disposed) {
+        if (action.close !== false || action.type === 'dismiss') close();
+        else notice.textContent = msg || action.label + ' ✓';
+      }
+    } catch (err) {
+      if (!disposed) notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
+    } finally {
+      for (const b of buttons) b.disabled = false;
+      pause('busy', false);
+    }
+  };
+  blocks(content, doc.content, run);
+  summary.append(content);
+  body.prepend(summary);
+  let used = false;
+  let expand: ((yes: boolean) => void) | undefined;
+  if (doc.expanded) {
+    const fold = node('div', 'fold'),
+      extra = node('div', 'json-expanded'),
+      toggle = button('', 'qa-toggle');
+    toggle.append(glyph('M5 9l7 7 7-7'));
+    expand = (yes) => {
+      fold.inert = !yes;
+      toggle.ariaExpanded = String(yes);
+      toggle.ariaLabel = (yes ? 'Collapse' : 'Expand') + ' notification';
+      if (settings.pauseOnExpand !== false) pause('expanded', yes);
+    };
+    blocks(extra, doc.expanded, run);
+    fold.append(extra);
+    body.append(fold);
+    summary.append(toggle);
+    expand(!!settings.startExpanded);
+    toggle.onclick = () => expand?.(!!fold.inert);
+    summary.onclick = (e) => {
+      if (!used && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
+    };
+  }
+  body.append(notice);
+  panel.append(body);
+  if (settings.closeButton !== false) {
+    const dismiss = button('Dismiss notification', '', '×');
+    dismiss.dataset.closeButton = '';
+    dismiss.onclick = close;
+    panel.append(dismiss);
+  }
+  el.onkeydown = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  el.onmouseenter = () => pause('hover', true);
+  el.onmouseleave = () => pause('hover', false);
+  el.addEventListener('focusin', () => pause('focus', true));
+  el.addEventListener('focusout', (e) => {
+    if (!el.contains(e.relatedTarget as Node | null)) pause('focus', false);
+  });
+  if (settings.gestures !== false) {
+    let down: PointerEvent | undefined;
+    body.onpointerdown = (e) => {
+      used = false;
+      if ((e.target as Element).closest('button,details') || !e.isPrimary || e.button !== 0) return;
+      down = e;
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+      pause('touch', true);
+      if (expand)
+        hold = window.setTimeout(() => {
+          used = true;
+          expand?.(true);
+        }, 480);
+    };
+    body.onpointerup = body.onpointercancel = (e) => {
+      if (!down || down.pointerId !== e.pointerId) return;
+      clearTimeout(hold);
+      pause('touch', false);
+      const x = Math.abs(e.clientX - down.clientX),
+        y = e.clientY - down.clientY;
+      down = undefined;
+      if (e.type === 'pointercancel') return;
+      if (x > 76 && x > Math.abs(y)) {
+        used = true;
+        close();
+      } else if (expand && Math.abs(y) > 24) {
+        used = true;
+        expand(y > 0);
+      }
+    };
+  }
+  return {
+    el,
+    doc,
+    pause,
+    destroy() {
+      disposed = true;
+      clearTimeout(timer);
+      clearTimeout(hold);
+      el.remove();
+    },
+  };
+}
+function register() {
+  if (typeof customElements === 'undefined' || customElements.get(tag)) return;
+  class Host extends HTMLElement implements SonnerNotifications {
+    static observedAttributes = ['src', 'notification'] as const;
+    #root = this.attachShadow({ mode: 'open' });
+    #items = new Map<string, Card>();
+    #seen = new Map<string, number>();
+
+    #mobile = matchMedia('(max-width: 600px)');
+    #dark = matchMedia('(prefers-color-scheme: dark)');
+    #stream: EventSource | undefined;
+    #bound: string | undefined;
+    #value: NotificationJSON | null = null;
+    constructor() {
+      super();
+      this.#root.append(node('style', '', css));
+    }
+    connectedCallback() {
+      // Recover properties assigned by a framework before the element was upgraded.
+      for (const key of Host.observedAttributes)
+        if (Object.hasOwn(this, key)) {
+          const value = this[key];
+          Reflect.deleteProperty(this, key);
+          Reflect.set(this, key, value);
+        }
+      this.#mobile.onchange = this.#dark.onchange = this.#layout;
+      if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
+      else this.#layout();
+      if (!this.#stream) this.#connect();
+    }
+    disconnectedCallback() {
+      this.#mobile.onchange = this.#dark.onchange = null;
+      this.#disconnect();
+      this.dismiss();
+    }
+    attributeChangedCallback(name: string, old: string | null, value: string | null) {
+      if (old === value) return;
+      try {
+        if (name === 'notification') this.notification = value;
+        else if (this.isConnected) this.#connect();
+      } catch (error) {
+        this.#emit('error', error);
+      }
+    }
+    get notification() {
+      return structuredClone(this.#value);
+    }
+    set notification(input: NotificationJSON | string | null) {
+      const value = input === null ? null : parseNotification(input);
+      if (this.#bound) this.dismiss(this.#bound);
+      this.#value = value;
+      if (value && this.isConnected) this.#bound = this.#show(value);
+    }
+    #show(doc: NotificationJSON) {
+      return this.#put(doc.id ?? nextId(), doc);
+    }
+    get src() {
+      return this.getAttribute('src') ?? '';
+    }
+    set src(value: string) {
+      if (value) this.setAttribute('src', value);
+      else this.removeAttribute('src');
+    }
+    #emit(type: string, detail: unknown, cancelable = false) {
+      return this.dispatchEvent(
+        new CustomEvent('sonner-' + type, { detail, cancelable, bubbles: true, composed: true }),
+      );
+    }
+    #layout = () => {
+      const counts: Record<string, number> = {};
+      for (const card of [...this.#items.values()].reverse()) {
+        const a = card.doc.appearance ?? {};
+        const place = (this.#mobile.matches && a.mobile) || a.position || 'bottom-right';
+        let group = this.#root.querySelector<HTMLElement>('[data-place="' + place + '"]');
+        if (!group) {
+          group = node('div', 'stack');
+          group.dataset.place = place;
+          group.part.add('stack');
+          this.#root.append(group);
+        }
+        card.el.dataset.theme = !a.theme || a.theme === 'system' ? (this.#dark.matches ? 'dark' : 'light') : a.theme;
+        const index = counts[place] ?? 0;
+        const sibling = group.children.item(index);
+        if (sibling !== card.el) group.insertBefore(card.el, sibling);
+        card.el.hidden = index >= (a.limit ?? 3);
+        card.pause('hidden', card.el.hidden || !this.isConnected);
+        counts[place] = index + 1;
+      }
+    };
+    #put(id: string, doc: NotificationJSON, route?: Route, live?: Live) {
+      const card: Card = makeCard(
+        id,
+        doc,
+        () => this.dismiss(id),
+        async (action) => {
+          const event = action.type === 'custom' && action.value;
+          const command = live && event ? { id, seq: live.seq, event } : undefined;
+          const detail: WebAction = structuredClone({ id, action, ...(command && { command }) });
+          if (!this.#emit('action', detail, true)) {
+            await detail.result;
+            return;
+          }
+          if (this.#items.get(id) !== card) return;
+          if (route && event) {
+            this.send(id, event);
+            return;
+          }
+          if (command && live?.url) {
+            const res = await fetch(live.url, {
+              method: 'POST',
+              redirect: 'error',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(command),
+            });
+            if (!res.ok) throw Error('Action unavailable');
+            return;
+          }
+          const issuedAt = Date.now();
+          return execute(action.url ? { ...action, value: action.url } : action, {
+            id,
+            type: doc.type,
+            title: notificationTitle(doc),
+            issuedAt,
+            expiresAt: issuedAt + (doc.behavior?.duration ?? 4000),
+          });
+        },
+      );
+      if (route) card.route = route;
+      if (live) card.live = live;
+      this.#items.get(id)?.destroy();
+      this.#items.delete(id);
+      this.#items.set(id, card);
+      if (this.#items.size > 100) this.dismiss(this.#items.keys().next().value as string);
+      this.#layout();
+      if (doc.behavior?.vibrate) navigator.vibrate?.(25);
+      return id;
+    }
+    show(input: unknown) {
+      return this.#show(parseNotification(input));
+    }
+    dismiss(id?: string) {
+      for (const [key, c] of this.#items)
+        if (id === undefined || key === id) {
+          c.destroy();
+          this.#items.delete(key);
+          if (key === this.#bound) this.#bound = undefined;
+        }
+      this.#layout();
+    }
+    play(input: unknown, id: string = nextId()) {
+      const flow = parseFlow(input);
+      return this.#enter(id, flow, flow.initial);
+    }
+    #enter(id: string, flow: Flow, state: string) {
+      // parseFlow validates the initial state and every transition target.
+      const next = flow.states[state];
+      if (!next) throw TypeError('Invalid flow');
+      return this.#put(id, next.notification, { flow, state });
+    }
+    #route(id: string) {
+      const card = this.#items.get(id);
+      if (!card?.route) throw Error('Invalid flow');
+      return card as Card & { route: Route };
+    }
+    send(id: string, event: string) {
+      const { flow, state } = this.#route(id).route;
+      const target = transition(flow, state, event);
+      if (target === '$dismiss') this.dismiss(id);
+      else this.#enter(id, flow, target);
+    }
+    progress(id: string, value: number) {
+      const { doc, route } = this.#route(id);
+      this.#put(id, progress(doc, value), route);
+    }
+    receive(input: unknown) {
+      return this.#receive(input);
+    }
+    #receive(input: unknown, url?: string) {
+      const data = typeof input === 'string' ? JSON.parse(input) : input;
+      if (data?.version === 1) {
+        this.show(data);
+        return true;
+      }
+      const frame = parseFrame(data);
+
+      const { id, seq, notification } = frame;
+      if (seq <= (this.#seen.get(id) ?? 0)) return false;
+      if (notification) this.#put(id, notification, undefined, { seq, url });
+      else this.dismiss(id);
+      if (url && frame.done) this.#stream?.close();
+      this.#seen.set(id, seq);
+      if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
+      return true;
+    }
+    #disconnect() {
+      this.#stream?.close();
+      this.#stream = undefined;
+      this.#seen.clear();
+    }
+    #connect() {
+      this.#disconnect();
+      for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
+      if (!this.src) return;
+      const url = new URL(this.src, location.href);
+      if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
+        throw Error('Expected same-origin live URL');
+      const stream = new EventSource(url);
+      this.#stream = stream;
+      stream.onmessage = (e) => {
+        if (stream !== this.#stream || !this.isConnected) return;
+        try {
+          this.#receive(e.data, url.href);
+        } catch (error) {
+          this.#emit('error', error);
+        }
+      };
+      stream.onerror = () => {
+        if (stream === this.#stream) this.#emit('error', Error('Live stream disconnected'));
+      };
+    }
+  }
+  customElements.define(tag, Host);
+}
+register();

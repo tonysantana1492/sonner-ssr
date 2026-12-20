@@ -1,0 +1,14 @@
+{
+  "name": "sonner-ssr/laravel-example",
+  "type": "project",
+  "require": {
+    "php": "^8.2",
+    "ext-pdo": "*",
+    "laravel/framework": "^12.0"
+  },
+  "config": {
+    "allow-plugins": false,
+    "sort-packages": true,
+    "platform": { "php": "8.2.0" }
+  }
+}

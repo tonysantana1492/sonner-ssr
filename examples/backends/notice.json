@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "report",
+  "type": "success",
+  "appearance": { "preset": "minimal", "accent": "#237455", "mobile": "top-center" },
+  "behavior": { "sticky": true },
+  "content": [
+    { "kind": "title", "text": "Report ready" },
+    { "kind": "description", "text": "Quarterly report · R-204" },
+    { "kind": "progress", "value": 100 }
+  ],
+  "expanded": [
+    { "kind": "actions", "items": [
+      { "type": "copy", "label": "Copy reference", "value": "R-204", "close": false },
+      { "type": "dismiss", "label": "Done" }
+    ] }
+  ]
+}

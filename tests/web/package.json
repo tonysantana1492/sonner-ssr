@@ -1,0 +1,14 @@
+{
+  "name": "sonner-ssr-web-tests",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@angular/compiler": "21.2.28",
+    "@angular/core": "21.2.28",
+    "@angular/platform-browser": "21.2.28",
+    "rxjs": "7.8.2",
+    "svelte": "5.62.0",
+    "vue": "3.5.48",
+    "ws": "8.23.4"
+  }
+}
