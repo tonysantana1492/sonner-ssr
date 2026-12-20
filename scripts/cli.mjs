@@ -186,7 +186,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         " } from 'sonner-ssr/next';\n" +
         source.replace('</body>', '<' + component + ' />\n</body>');
     }
-    if (needsInstall) console.log(manager, manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.2.0');
+    if (needsInstall) console.log(manager, manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.2.5');
     if (key === undefined) console.log('Generate private SONNER_SSR_SECRET in .env.local and exclude it from Git');
     if (!dry) {
       for (const file of [layout, '.gitignore', '.env.local'])
@@ -194,7 +194,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       if (key === undefined && spawnSync('git', ['ls-files', '--error-unmatch', '.env.local']).status === 0)
         stop('Untrack .env.local before generating a secret.');
       if (needsInstall) {
-        const result = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.2.0'], {
+        const result = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.2.5'], {
           stdio: 'inherit',
           shell: process.platform === 'win32',
         });

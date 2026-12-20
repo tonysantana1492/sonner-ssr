@@ -27,7 +27,14 @@ const result = await build({
   bundle: true,
   format: 'esm',
   write: false,
-  banner: { js: 'const studioBundle=' + JSON.stringify(bundle) + ';' },
+  banner: {
+    js:
+      'const studioPackage=' +
+      JSON.stringify(readFileSync('package.json', 'utf8')) +
+      ';const studioBundle=' +
+      JSON.stringify(bundle) +
+      ';',
+  },
 });
 mkdirSync('build', { recursive: true });
 writeFileSync('build/flow-studio.mjs', result.outputFiles[0].contents);

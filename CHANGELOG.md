@@ -1,3 +1,12 @@
+# 2.2.5
+
+- Design interactive notifications with text fields, choices, ratings and checkboxes. Export JSON or copy the design to your coding agent.
+- Approve or reject a task, follow progress over SSE and reopen it from the searchable Inbox. Restore checkpoints with the optional store interface and SQLite example.
+- Use the local Qwen Studio to ask free-form questions, request measurements or review a new note before saving it. GitHub Pages hosts the interactive editor and simulation. Real model inference runs locally.
+- Compare browser entry sizes with `npm run bench:compare`. The agent and Inbox modules are optional.
+
+[Playground](https://tonysantana1492.github.io/sonner-ssr/#playground?agent=1) · [Integration and local setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.5/docs/agents.md) · [npm](https://www.npmjs.com/package/sonner-ssr/v/2.2.5)
+
 # 2.2.0
 
 - Added ten editable demo templates, including two timed AI jobs. The agent handoff includes the design, styles and a React reference renderer.

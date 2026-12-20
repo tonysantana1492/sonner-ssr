@@ -127,7 +127,7 @@ test('MCP lists tools, validates and exports an agent handoff over stdio', () =>
     .trim()
     .split('\n')
     .map((s) => JSON.parse(s).result);
-  assert.equal(results[1].tools.length, 5);
+  assert.equal(results[1].tools.length, 7);
   assert.equal(results[2].isError, true);
   assert.equal(results[3].content[0].text, agentPrompt(flow));
 });

@@ -1,3 +1,4 @@
+import { agentTemplate, agentHandoff, parseAgent } from './agent.js';
 import { createInterface } from 'node:readline';
 import { parseFlow, agentPrompt } from './flow.js';
 import { suggest } from './designer.js';
@@ -10,6 +11,16 @@ const object = (properties) => ({
 });
 const flow = object({ flow: { type: 'object' } });
 const tools = [
+  {
+    name: 'design_agent',
+    description: 'Create a review, feedback, reply or team form for a human with a persistent Inbox.',
+    inputSchema: object({ kind: { type: 'string', enum: ['approval', 'feedback', 'reply', 'form'] } }),
+  },
+  {
+    name: 'implement_agent',
+    description: 'Validate an interactive design and produce a complete handoff. Cannot authorize actions.',
+    inputSchema: object({ design: { type: 'object' } }),
+  },
   {
     name: 'design_flow',
     description: 'Draft a Sonner SSR flow from local templates. Edit the returned JSON before validating.',
@@ -33,6 +44,8 @@ const tools = [
   },
 ];
 function call(name, args) {
+  if (name === 'design_agent') return agentTemplate(args.kind);
+  if (name === 'implement_agent') return agentHandoff(parseAgent(args.design));
   if (name === 'design_flow') return suggest(args.description);
   if (name === 'validate_notification') return parseNotification(args.notification);
   const valid = parseFlow(args.flow);
@@ -47,7 +60,7 @@ function response({ method, params }) {
     return {
       protocolVersion: '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'sonner-ssr', version: '2.2.0' },
+      serverInfo: { name: 'sonner-ssr', version: '2.2.5' },
     };
   if (method === 'ping') return {};
   if (method === 'tools/list') return { tools };

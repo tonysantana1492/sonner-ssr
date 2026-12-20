@@ -1,6 +1,6 @@
 {
   "name": "sonner-ssr",
-  "version": "2.2.0",
+  "version": "2.2.5",
   "description": "Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.",
   "exports": {
     ".": {
@@ -104,6 +104,26 @@
     "./designer": {
       "types": "./dist/designer.d.ts",
       "import": "./dist/designer.js"
+    },
+    "./agent": {
+      "types": "./dist/agent.d.ts",
+      "import": "./dist/agent.js"
+    },
+    "./agent/server": {
+      "types": "./dist/agent-server.d.ts",
+      "import": "./dist/agent-server.js"
+    },
+    "./agent/client": {
+      "types": "./dist/agent-client.d.ts",
+      "import": "./dist/agent-client.js"
+    },
+    "./inbox": {
+      "types": "./dist/inbox.d.ts",
+      "import": "./dist/inbox.js"
+    },
+    "./inbox/react": {
+      "types": "./dist/inbox-react.d.ts",
+      "import": "./dist/inbox-react.js"
     }
   },
   "main": "./dist/core.js",
@@ -133,7 +153,10 @@
     "test:web": "node tests/web/verify.mjs",
     "test:vision": "node scripts/test-vision.mjs",
     "studio:vision": "node scripts/studio-vision.mjs",
-    "studio:live": "node scripts/flow-studio.mjs"
+    "studio:live": "node scripts/flow-studio.mjs",
+    "bench:compare": "node scripts/compare.mjs",
+    "test:agent": "node scripts/test-agent.mjs",
+    "test:agent:local": "node scripts/test-local-agent.mjs && node scripts/test-agent-tasks.mjs"
   },
   "keywords": [
     "notifications",

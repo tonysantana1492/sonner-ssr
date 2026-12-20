@@ -1,7 +1,11 @@
 import { parseFrame, parseFlow, actions, transition, progress, validName, type Frame } from './flow.js';
 import { parseNotification, composeNotification, type NotificationJSON, type MessageInput } from './json.js';
 
-export function createJob(input: unknown, id = 'job_' + crypto.randomUUID()) {
+export function createJob(
+  input: unknown,
+  id = 'job_' + crypto.randomUUID(),
+  persistence?: { restore?: Frame; save: (frame: Frame, previous: number) => void },
+) {
   const flow = parseFlow(input);
   if (!validName(id)) throw TypeError('Invalid job id');
   const listeners = new Set<(f: Frame) => void>();
@@ -11,6 +15,10 @@ export function createJob(input: unknown, id = 'job_' + crypto.randomUUID()) {
   const start = flow.states[flow.initial];
   if (!start) throw TypeError('Missing initial state');
   let latest = frame(flow.initial, start.notification, 1);
+  if (persistence?.restore) {
+    latest = parseFrame(persistence.restore);
+    if (latest.id !== id || !Object.hasOwn(flow.states, latest.state)) throw TypeError('Invalid checkpoint');
+  } else persistence?.save(structuredClone(latest), 0);
   let pending = false;
   function publish(state: string, doc: NotificationJSON | null, done = false) {
     if (pending) throw Error('Action in progress');
@@ -22,7 +30,9 @@ export function createJob(input: unknown, id = 'job_' + crypto.randomUUID()) {
           transition(flow, state, button.value);
         }
       }
-    latest = frame(state, doc, latest.seq + 1, done);
+    const next = frame(state, doc, latest.seq + 1, done);
+    persistence?.save(structuredClone(next), latest.seq);
+    latest = next;
     for (const fn of listeners) {
       try {
         fn(structuredClone(latest));
@@ -33,12 +43,16 @@ export function createJob(input: unknown, id = 'job_' + crypto.randomUUID()) {
     if (done) listeners.clear();
     return structuredClone(latest);
   }
-  function send(event: string) {
+  function send(event: string, result?: NotificationJSON) {
     const target = transition(flow, latest.state, event);
     if (target === '$dismiss') return publish(latest.state, null, true);
     const next = flow.states[target];
     if (!next) throw TypeError('Missing next state');
-    return publish(target, next.notification, !Object.keys(next.on).length);
+    return publish(
+      target,
+      result === undefined ? next.notification : parseNotification(result),
+      !Object.keys(next.on).length,
+    );
   }
   function subscribe(fn: (frame: Frame) => void) {
     if (!latest.done) listeners.add(fn);
