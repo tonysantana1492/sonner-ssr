@@ -24,6 +24,15 @@ jobs:
         run: |
           python3 -m http.server 3180 --bind 127.0.0.1 >/dev/null 2>&1 &
           node .github/check.mjs
+          node .github/design.mjs
+          node .github/quick.mjs
+          node .github/start-expanded.mjs
+          node .github/try-demo.mjs
+          node .github/demo-templates.mjs
+          node .github/json.mjs
+          node .github/flow.mjs
+          node .github/nodes.mjs
+          node .github/library.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: documentation-previews
@@ -35,7 +44,7 @@ jobs:
         run: |
           npm init -y
           npm install --no-audit --no-fund next@16.5.3 react@19.2.9 react-dom@19.2.9 typescript@5.9.3 @types/node@20 @types/react@19 @types/react-dom@19
-          npm install --no-audit --no-fund "$(cat install-url)" sonner@2.0.8
+          npm install --no-audit --no-fund "$(cat install-url)"
           export SONNER_SSR_SECRET=$(openssl rand -hex 32)
           npx next build --webpack
           npx next start -p 3100 &
@@ -50,7 +59,7 @@ jobs:
           persist-credentials: false
       - name: Verify the live GitHub Pages files over HTTPS
         run: |
-          for asset in index.html style.css app.js mark.svg runtime.js licenses.txt hero.webp presets.css presets.mjs llms.txt playground.mjs; do
+          for asset in backends.zip index.html style.css app.js mark.svg runtime.js web.js primitives.mjs licenses.txt hero.webp presets.css presets.mjs llms.txt playground.mjs showcase.jsx demo-card.jsx template-editor.jsx quick.mjs editor.mjs design.mjs example.json notification.schema.json flow.schema.json flow.jsx graph.jsx additions.jsx share.mjs local-vision.mjs match.mjs vision-card.mjs; do
             for attempt in {1..30}; do
               if curl --max-time 10 -fsSL "https://tonysantana1492.github.io/sonner-ssr/$asset?rev=$GITHUB_SHA" -o "$RUNNER_TEMP/public" && cmp -s "$asset" "$RUNNER_TEMP/public"; then
                 echo "Verified $asset"

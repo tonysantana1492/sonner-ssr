@@ -25,14 +25,11 @@ try {
     if (process.env.VISUAL_REVIEW) console.log("VISUAL_hero="+(await page.screenshot({type:"jpeg",quality:50,scale:"css"})).toString("base64"));
     await page.context().grantPermissions(["clipboard-write","clipboard-read"]);
     await page.locator('.site-links a[href="#agent"]').click();
-    await page.locator("#agent-prompt").waitFor();
-    assert.match(await page.locator("#agent-prompt").inputValue(),/from scratch/);
-    await page.locator("#copy-agent").click();
+    assert.ok(await page.locator("#agent-prompt").isHidden());
+    await page.locator('[data-agent-mode="new"]').click();
     await page.getByText("Copied. Paste into your coding agent.",{exact:true}).waitFor();
-    assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/SONNER_SSR_SECRET/);
+    assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/from scratch[\s\S]*SONNER_SSR_SECRET/);
     await page.locator('[data-agent-mode="migrate"]').click();
-    assert.match(await page.locator("#agent-prompt").inputValue(),/Migrate this existing app/);
-    await page.locator("#copy-agent").click();
     await page.getByText("Copied. Paste into your coding agent.",{exact:true}).waitFor();
     assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/self\.__toasts/);
     await page.screenshot({path:"studio-agent.png"});
@@ -77,8 +74,7 @@ try {
     assert.equal(await page.locator("#installation").isVisible(),false);
     await page.locator("#run").click();
     await page
-      .locator("[data-sonner-toast]")
-      .getByText("User created", { exact: true })
+      .locator('[data-toaster-id="try-demo"][data-stack="false"] [data-sonner-toast]')
       .first()
       .waitFor();
     await page.locator("#clear").click();
@@ -110,8 +106,8 @@ try {
       await page.screenshot({ path: "toast-" + name + ".png", clip });
       if (process.env.VISUAL_REVIEW) console.log("VISUAL_" + name + "=" + (await page.screenshot({ type: "jpeg", quality: 82, clip })).toString("base64"));
     };
-    for (const variant of ["native", "glass", "solid", "progress", "minimal", "pressjet", "spotlight"]) {
-      await radio("variant", variant).click();
+    for (const variant of ["native", "glass", "solid", "progress", "minimal", "pressjet", "spotlight", "compact","outline","monochrome"]) {
+      await select("variant").selectOption(variant);
       await send("one");
       await visibleToast("Style test");
       const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: "Style test" });
@@ -133,12 +129,12 @@ try {
         const fill = item.locator(".toast-fill");
         assert.equal(await fill.evaluate(el => getComputedStyle(el).animationName), "demo-progress");
         assert.equal(await fill.evaluate(el => getComputedStyle(el).pointerEvents), "none");
-        assert.equal(await fill.evaluate(el => getComputedStyle(el).borderRadius), "25px");
+        assert.equal(await fill.evaluate(el => getComputedStyle(el).borderRadius), await item.evaluate(el => getComputedStyle(el).borderRadius));
         assert.ok(await fill.evaluate(el => el.getBoundingClientRect().height > 60), "fill spans the interior");
-        const before = await fill.evaluate(el => getComputedStyle(el).clipPath);
+        const before = await fill.evaluate(el => getComputedStyle(el).maskPosition);
         await page.waitForTimeout(1100);
-        const after = await fill.evaluate(el => getComputedStyle(el).clipPath);
-        assert.notEqual(before, after, "interior fill advances");
+        const after = await fill.evaluate(el => getComputedStyle(el).maskPosition);
+        assert.notEqual(before, after, "countdown glow recedes");
       } else await page.waitForTimeout(450);
       await review(item, variant);
       if (variant === "progress") {
@@ -152,7 +148,7 @@ try {
       await page.locator("#clear").click();
       await page.locator('[data-sonner-toast][data-removed="false"]').waitFor({ state: "detached", timeout: 3000 });
     }
-    await radio("variant", "interactive").click();
+    await select("variant").selectOption("interactive");
     await send("one");
     const interactive = page.locator('[data-sonner-toast][data-removed="false"]').filter({hasText:"Style test"});
     await interactive.waitFor();
@@ -166,7 +162,7 @@ try {
     await interactive.getByRole("button",{name:"Open details"}).click();
     await page.locator("#result").getByText("Quick action · Open details selected").waitFor();
     await interactive.waitFor({state:"detached"});
-    await radio("variant", "glass").click();
+    await select("variant").selectOption("glass");
     for (const theme of ["dark", "light"]) {
       if (await page.locator("html").getAttribute("data-theme") !== theme) await page.locator("#theme").click();
       const colors = new Set();
@@ -177,9 +173,9 @@ try {
         const item = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: kind[0].toUpperCase() + kind.slice(1) + " notification" });
         await item.waitFor();
         assert.equal(await item.locator("[data-status-icon]").getAttribute("data-status-icon"), kind);
-        const color = await item.locator("[data-icon]").evaluate(el => getComputedStyle(el).color);
+        const color = await item.locator("[data-icon]").evaluate(el => [getComputedStyle(el).color, getComputedStyle(el).backgroundImage].join(" "));
         colors.add(color);
-        assert.equal(color, await page.locator("#style-preview .preview-icon").evaluate(el => getComputedStyle(el).color));
+        assert.equal(color, await page.locator("#style-preview .preview-icon").evaluate(el => [getComputedStyle(el).color, getComputedStyle(el).backgroundImage].join(" ")));
         assert.equal(await item.evaluate(el => getComputedStyle(el).borderTopWidth), "0px");
         await page.waitForTimeout(450);
         await review(item, theme + "-" + kind);
@@ -195,8 +191,9 @@ try {
     await page.screenshot({ path: "playground-mobile.png" });
     await select("message").fill("Test grouped");
     await radio("kind", "warning").click();
+    await page.locator(".delivery-settings summary").click();
     await radio("placement", "top-center").click();
-    await send("batch");
+    await send("duplicates");
     await visibleToast("Test grouped");
     await page.locator("#result").getByText("1 shown · 2 grouped").waitFor();
     const mobileToast = page.locator('[data-sonner-toast][data-removed="false"]').filter({hasText:"Test grouped"});
@@ -234,13 +231,13 @@ try {
         .count(),
       0,
     );
-    await radio("variant", "progress").click();
+    await select("variant").selectOption("progress");
     await select("message").fill("Cross reload");
     page.on("console", (m) => {
       if (m.type() === "error") console.log(m.text());
     });
     await Promise.all([page.waitForEvent("load"), send("reload")]);
-    await page.locator("#live").getByText("Live · 2.0.0").waitFor();
+    await page.locator("#live").getByText("Live · 2.2.0").waitFor();
     await page
       .locator("#result")
       .filter({ hasText: "Reloaded" })
@@ -254,7 +251,7 @@ try {
         throw e;
       });
     await visibleToast("Cross reload");
-    assert.equal(await page.locator('input[name="variant"][value="progress"]').isChecked(), true);
+    assert.equal(await select("variant").inputValue(), "progress");
     await page.reload({ waitUntil: "networkidle" });
     assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
     console.log(
@@ -263,6 +260,7 @@ try {
     await page
       .context()
       .grantPermissions(["clipboard-write", "clipboard-read"]);
+    await page.locator(".code-demo summary").click();
     await page.locator(".snippet .strip button").click();
     await page.getByText("Copied to clipboard").waitFor();
     assert.match(
@@ -270,13 +268,9 @@ try {
       /toast.success/,
     );
     mkdirSync("consumer");
-    const command = await page.locator("#installation pre code").textContent();
-    const url = command.split(" ")[2];
-    if (url !== "sonner-ssr@2.0.0")
-      assert.match(
-        url,
-        /^git\+https:\/\/github\.com\/tonysantana1492\/sonner-ssr\.git#[a-f0-9]{40}$/,
-      );
+    const command = await page.locator("#installation pre code").first().textContent();
+    assert.equal(command.trim(), "npm install sonner-ssr");
+    const url = "sonner-ssr";
     writeFileSync("consumer/install-url", url);
     for (const path of [
       "app/layout.tsx",

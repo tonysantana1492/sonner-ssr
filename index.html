@@ -3,8 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sonner SSR — Flash notifications for Next.js Server Actions</title>
-<meta name="description" content="Show a Sonner toast after a Next.js redirect. Learn how to use signed flash cookies, React action state, scoped messages and custom adapters in Sonner SSR 2.0.0.">
+<title>Sonner SSR — Notifications from your server</title>
+<meta name="description" content="Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.">
+<link rel="canonical" href="https://tonysantana1492.github.io/sonner-ssr/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Sonner SSR · Notification playground">
+<meta property="og:description" content="Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.">
+<meta property="og:url" content="https://tonysantana1492.github.io/sonner-ssr/">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -25,12 +30,12 @@
  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/></symbol>
  <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 6v5m0 3h.01"/></symbol>
  <!-- Original status glyphs, drawn for the layered color tiles. -->
- <symbol id="status-success" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5.1 12.4l4.5 4.6 9.5-10"/></symbol>
- <symbol id="status-info" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 4.3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm-1.6 6.1a1.6 1.6 0 0 1 3.2 0v6.3h1a1.3 1.3 0 1 1 0 2.6H9.4a1.3 1.3 0 1 1 0-2.6h1z"/></symbol>
- <symbol id="status-warning" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M9.4 5.9a2.6 2.6 0 1 1 5.2 0l-.65 7.7a1.96 1.96 0 0 1-3.9 0zM12 16.7a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5z"/></symbol>
- <symbol id="status-error" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="m6.6 6.6 10.8 10.8m0-10.8L6.6 17.4"/></symbol>
+ <symbol id="status-success" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 11v1a9 9 0 1 1-5-8M8 11l4 4L22 4"/></symbol>
+ <symbol id="status-info" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v.2M10 11h2v6h2"/></symbol>
+ <symbol id="status-warning" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 4q2-3 4 0l8 14q1 3-2 3H4q-3 0-2-3zM12 9v4m0 4v.1"/></symbol>
+ <symbol id="status-error" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6m0-6-6 6"/></symbol>
  <symbol id="spark" viewBox="0 0 24 24"><path d="M12 2.5 14.6 9.4 21.5 12l-6.9 2.6L12 21.5l-2.6-6.9L2.5 12l6.9-2.6L12 2.5Z"/><path d="M19.5 2v5M17 4.5h5"/></symbol>
- <symbol id="send" viewBox="0 0 24 24"><path d="m4 4 17 8-17 8 3-8-3-8Zm3 8h14"/></symbol>
+ <symbol id="send" viewBox="0 0 24 24"><path d="M21 3 3 10l8 3 3 8zM11 13 21 3"/></symbol>
  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
  <symbol id="reload" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></symbol>
  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
@@ -39,7 +44,7 @@
 <header><div class="top">
 <button class="icon" id="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="#overview"><img width="32" height="32" src="mark.svg" alt="">Sonner SSR</a>
-<a class="badge" href="#compatibility">v2.0.0</a>
+<a class="badge" href="#compatibility">v2.2.0</a>
 <div class="site-links" aria-label="Product navigation"><a href="#playground">Playground</a><a href="#agent">Build with AI</a><a class="docs-link" href="#installation">Documentation <svg><use href="#arrow"/></svg></a></div>
 <button id="finder" aria-label="Search documentation"><svg><use href="#search"/></svg><span>Search documentation</span><kbd>Ctrl K</kbd></button>
 <a class="git" href="https://github.com/tonysantana1492/sonner-ssr" aria-label="GitHub repository"><svg><use href="#repo"/></svg><span>GitHub</span></a>
@@ -55,6 +60,7 @@
 <a href="#forms">Form feedback</a>
 <a href="#handlers">Route Handlers</a>
 <a href="#scope">Sessions &amp; tenants</a>
+<a href="#recipes">Integration recipes</a>
 <a href="#customization">Customize Sonner</a>
 <a href="#adapters">Custom adapters</a>
 <h2>Reference</h2>
@@ -67,62 +73,60 @@
 </nav>
 <main>
 <section id="overview">
+<div class="intro-grid">
 <div class="hero-intro">
-<div class="hero-kicker"><span class="hero-dot"></span> Next.js · React · Sonner</div>
-<h1>Feedback that <em>feels right.</em></h1>
-<p class="lead">Beautiful notifications that survive server redirects. Build the experience your application deserves, without losing a message.</p>
-<div class="buttons"><a class="primary" href="#playground">Explore styles <svg><use href="#arrow"/></svg></a><a class="secondary" href="#agent">Build with AI <svg><use href="#spark"/></svg></a><a class="secondary" href="#installation">Documentation</a></div>
+<h1>Notifications<br><em>from your server.</em></h1>
+<p class="lead">Send JSON from any backend. Show a notification with live updates and quick actions in your app.</p>
+<div class="buttons"><a class="primary" href="#playground">Open playground <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a><button id="install-now" class="secondary" aria-label="Copy npm install sonner-ssr"><code>npm i sonner-ssr</code><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H21V21H9ZM15 5V3H3V15H6"/></svg></button></div>
 </div>
 <div class="hero-art" aria-label="Interactive notification examples">
-  <div class="hero-art-top"><span>Notification studio</span><span>LIVE PREVIEW</span></div>
-  <div class="hero-stack">
-  <button type="button" class="hero-sample demo-toast demo-toast--glass" data-demo-preset="glass" data-type="success"><span class="preview-icon"><svg><use href="#status-success"/></svg></span><span><strong>You're all set.</strong><small>Changes saved successfully.</small></span><span class="hero-sample-arrow">↗</span></button>
-  <button type="button" class="hero-sample demo-toast demo-toast--minimal" data-demo-preset="minimal" data-type="info"><span class="preview-icon"><svg><use href="#status-info"/></svg></span><span><strong>New update available</strong><small>Everything is ready for you.</small></span><span class="hero-sample-arrow">↗</span></button>
-  <button type="button" class="hero-sample demo-toast demo-toast--pressjet" data-demo-preset="pressjet" data-type="warning"><span class="preview-icon"><svg><use href="#status-warning"/></svg></span><span><strong>Document needs review</strong><small>Check the details before continuing.</small></span><span class="hero-sample-arrow">↗</span></button>
-  </div>
-  <div class="hero-art-bottom"><span>Click a notification to try it</span><a href="#playground">Customize yours →</a></div>
+<div class="notices">
+<div class="frost">
+<button class="sample-line" id="expand-kit" aria-expanded="true" aria-controls="kit">
+<span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M8 4l9 5v4"/></svg></span>
+<span><strong>Your starter kit is ready</strong><small>Python, PHP, Go &amp; Laravel</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+<div class="fold" id="kit"><div id="kit-links"><a href="backends.zip" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download</a><button id="kit-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H21V21H9ZM15 5V3H3V15H6"/></svg>Copy link</button><button id="kit-open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14m0-10H4v16h16v-6"/></svg>Open</button></div></div>
 </div>
-<div class="illustration" aria-label="Server Action code and browser preview">
-<div class="snippet"><div class="strip"><span><b>TS</b> app/actions.ts</span></div>
+<button class="sample-line frost" data-demo-preset="glass" data-type="success"><span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg></span><span><strong>You're all set.</strong><small>Your changes are live.</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14m0-10H4v16h16v-6"/></svg></button>
+<button class="sample-line frost" data-demo-preset="minimal" data-type="info"><span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z"/></svg></span><span><strong>New update available</strong><small>Version 2.2 is ready to install.</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14m0-10H4v16h16v-6"/></svg></button>
+</div>
+</div>
+</div>
+<div class="journey" aria-label="Next.js redirect flow">
+<div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v7H3zm0 11h18v7H3zM7 6.5h1m-1 11h1"/></svg><span>Server action<code>toast.success()</code></span></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+<div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19v-5a7 7 0 0 1 7-7h9m-5-5 5 5-5 5"/></svg><span>Redirect<code>/users</code></span></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+<div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 21h4"/></svg><span>Browser<small>Notification</small></span></div>
+<button id="run" title="Show a random notification · up to five at once" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8z"/></svg>Try demo</button>
+</div>
+<details class="code-demo"><summary>View Next.js example</summary>
+<div class="snippet"><div class="strip"><span>app/actions.ts</span></div>
 <pre><code>'use server';
+import { toast } from 'sonner-ssr/server';
+import { redirect } from 'next/navigation';
 
-await toast.success('User created');
-redirect('/users');</code></pre>
-<button id="run" disabled><svg viewBox="0 0 20 20"><path d="M5 3.5v13L16 10Z" fill="currentColor" stroke="none"/></svg>Show toast</button></div>
-<div class="stage" data-phase="done"><div class="route"><i></i><span>/users</span></div>
-<div class="card"><div class="tick"><svg><use href="#status-success"/></svg></div><div><strong>User created</strong><small>View your new user in the list.</small></div></div>
-<div id="phase" role="status">Preview · /users</div></div>
-</div>
-<p class="caption">Show toast runs the client adapter in your browser. <a href="#local">Try a real Next.js redirect ↗</a></p>
-<h2>How it works</h2>
-<p>Calling <code>redirect()</code> ends the action. The original form may disappear before it can display a success message. Sonner SSR carries that message across requests.</p>
-<ol class="flow">
-<li><strong>Write on the server</strong><p>The action stores a signed, short-lived cookie before redirecting.</p></li>
-<li><strong>Read on the destination</strong><p>A Server Component verifies the signature, scope and expiration.</p></li>
-<li><strong>Display in the browser</strong><p>The receiver expires the cookie and passes the message to Sonner or your adapter.</p></li>
-</ol>
-<p>For a client-only click, call Sonner directly. For a form that stays mounted, use <a href="#forms">action state</a> without cookies. For alerts that must be recoverable, use a persistent inbox.</p>
+export async function createUser() {
+  // Save the user first.
+  await toast.success('User created');
+  redirect('/users');
+}</code></pre></div>
+<p class="caption">Try demo simulates delivery in this browser. <a href="#local">Run the redirect locally →</a></p>
+</details>
 </section>
 <section id="playground" aria-labelledby="lab-heading">
-<div class="lab-title"><h2 id="lab-heading">Playground</h2><span class="live" id="live">Loading 2.0.0…</span></div>
-<p>Design a notification, then test how it is delivered, grouped, expires or survives a reload.</p>
+<div class="lab-title"><h2 id="lab-heading">Playground</h2></div>
+<div class="flow-switch"><button type="button" id="notice-mode" aria-pressed="true">Notification</button><button type="button" id="flow-mode" aria-pressed="false">Flows</button><button type="button" id="template-mode" aria-pressed="false">Gallery</button><button type="button" id="from-image" title="Paste a screenshot or choose an image"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg> Screenshot</button><input type="file" id="pick-image" hidden accept="image/png,image/jpeg,image/webp"></div>
+<p role="alert" id="link-error" hidden>This link could not be opened. Check the link or import the JSON file.</p>
+<div id="flow-studio" hidden></div>
+<div id="notice-studio">
 <div class="labbox">
 <form id="lab">
 <fieldset disabled>
 <legend>Notification settings</legend>
+<div class="lab-actions">
+<button class="send" value="one"><svg><use href="#send"/></svg>Send notification</button><button value="batch"><svg><use href="#layers"/></svg>Send ×3</button><button id="clear" type="button">Clear</button>
+</div>
 <div class="lab-layout">
 <div class="lab-controls">
-<div class="control-heading"><h3>Appearance</h3><span>Choose a style</span></div>
-<div class="variant-grid" role="group" aria-label="Notification style">
-<label class="variant-option"><input type="radio" name="variant" value="native"><span class="variant-card"><span class="mini-toast native"><i></i><b></b></span><strong>Native</strong><small>Original layout</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="glass" checked><span class="variant-card"><span class="mini-toast glass"><i></i><b></b></span><strong>Glass</strong><small>Frosted crystal</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="progress"><span class="variant-card"><span class="mini-toast progress"><i></i><b></b></span><strong>Progress</strong><small>Timer fill</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="solid"><span class="variant-card"><span class="mini-toast solid"><i></i><b></b></span><strong>App tile</strong><small>Dimensional icon</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="minimal"><span class="variant-card"><span class="mini-toast minimal"><i></i><b></b></span><strong>Minimal</strong><small>Color only in icon</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="pressjet"><span class="variant-card"><span class="mini-toast pressjet"><i></i><b></b></span><strong>PressJet</strong><small>Editorial paper</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="spotlight"><span class="variant-card"><span class="mini-toast spotlight"><i></i><b></b></span><strong>Spotlight</strong><small>Ambient light</small></span></label>
-<label class="variant-option"><input type="radio" name="variant" value="interactive"><span class="variant-card"><span class="mini-toast interactive"><i></i><b></b></span><strong>Interactive</strong><small>Quick actions</small></span></label>
-</div>
 <div class="control-heading"><h3>Content</h3></div>
 <div class="kind-grid" role="group" aria-label="Notification type">
 <label class="chip success"><input type="radio" name="kind" value="success" checked><span><svg><use href="#status-success"/></svg>Success</span></label>
@@ -132,66 +136,107 @@ redirect('/users');</code></pre>
 </div>
 <label class="field">Message<input type="text" name="message" value="Changes saved" required maxlength="100" autocomplete="off" placeholder="Notification title"></label>
 <label class="field">Description <span class="optional">Optional</span><input type="text" name="description" value="Your updates are ready." maxlength="180" autocomplete="off" placeholder="Add more context"></label>
-</div>
-<div class="lab-preview">
-<div class="preview-head"><span><i></i> Style preview</span><span id="preview-style">Glass</span></div>
-<div class="preview-canvas">
-<div class="preview-app" aria-hidden="true"><div class="preview-app-header"><i></i><b></b><b></b></div><div class="preview-app-body"><b></b><b></b><b></b><div><i></i><i></i><i></i></div></div></div>
-<div id="style-preview" class="style-preview demo-toast demo-toast--glass" data-type="success">
-<span class="toast-fill" aria-hidden="true"></span><span class="preview-icon" aria-hidden="true"><svg><use href="#status-success"/></svg></span>
-<div class="preview-copy"><strong id="preview-message">Changes saved</strong><small id="preview-description">Your updates are ready.</small></div>
-<button id="preview-expand" type="button" class="preset-expand" aria-label="Expand preview" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
-<div id="preview-actions" class="preset-quick-actions" hidden><button id="preview-open" type="button">Open details</button><button id="preview-dismiss" type="button">Dismiss</button></div>
-<svg class="preview-close" aria-hidden="true"><use href="#close"/></svg>
-</div>
-</div>
-<div class="preview-settings">
-<div class="control-heading"><h3>Position</h3><span>On screen</span></div>
+<label class="style-choice">Style<select name="variant"><option value="glass">Glass</option><option value="minimal">Minimal</option><option value="compact">Compact</option><option value="solid">App tile</option><option value="native">Native</option><option value="progress">Progress</option><option value="interactive">Interactive</option><option value="outline">Outline</option><option value="monochrome">Monochrome</option><option hidden value="spotlight">Spotlight</option><option value="pressjet">PressJet</option></select></label>
+<div id="quick-editor"></div>
+<details id="notice-theme"><summary>Match design system</summary><div id="notice-theme-editor"></div></details>
+<details id="icon-editor"><summary>Custom icon</summary>
+<label>Icon URL or static SVG<textarea id="custom-icon" rows="3" placeholder="https://… or &lt;svg …&gt;…" spellcheck="false"></textarea></label>
+<button type="button" id="apply-icon">Apply icon</button></details>
+
+<details class="delivery-settings"><summary>Position &amp; timing</summary><div class="control-heading"><h3>Position</h3><span>On screen</span></div>
 <div class="positions" role="group" aria-label="Notification position">
 <label><input type="radio" name="placement" value="top-left"><span><i class="pos tl"></i>Top left</span></label>
 <label><input type="radio" name="placement" value="top-center"><span><i class="pos tc"></i>Top center</span></label>
-<label><input type="radio" name="placement" value="top-right"><span><i class="pos tr"></i>Top right</span></label>
+<label><input type="radio" name="placement" value="top-right" checked><span><i class="pos tr"></i>Top right</span></label>
 <label><input type="radio" name="placement" value="bottom-left"><span><i class="pos bl"></i>Bottom left</span></label>
 <label><input type="radio" name="placement" value="bottom-center"><span><i class="pos bc"></i>Bottom center</span></label>
-<label><input type="radio" name="placement" value="bottom-right" checked><span><i class="pos br"></i>Bottom right</span></label>
+<label><input type="radio" name="placement" value="bottom-right"><span><i class="pos br"></i>Bottom right</span></label>
 </div>
 <p id="duration-note" class="caption" hidden>Interactive notifications stay until dismissed.</p>
 <label class="duration-field">Duration <span id="seconds">4s</span><input type="range" name="duration" min="1000" max="10000" step="500" value="4000"><span class="range-labels"><span>1s</span><span>10s</span></span></label>
-<label class="check"><input name="group" type="checkbox" checked><span class="switch" aria-hidden="true"></span><span><strong>Group duplicates</strong><small>Combine identical messages within 800 ms</small></span></label>
+<label class="check"><input name="group" type="checkbox"><span class="switch" aria-hidden="true"></span><span><strong>Group duplicates</strong><small>Combine identical messages within 800 ms</small></span></label>
+<div class="lab-actions tests"><button value="duplicates">Test grouping</button><button value="reload"><svg><use href="#reload"/></svg>Test reload</button><button value="expire"><svg><use href="#clock"/></svg>Test expiry</button>
+</div></details><details class="tuning"><summary>Customize style</summary>
+<label>Accent <input type="color" name="accent" value="#2266cc"></label>
+<label>Use accent <input type="checkbox" name="tint"></label>
+<label>Corner radius <select name="radius"><option value="">Preset</option><option>0</option><option>6</option><option>12</option><option>18</option><option>24</option></select></label>
+<label>Icon <select name="icon"><option value="status">Status</option><option value="none">None</option></select></label>
+<label>Border <input type="checkbox" name="border"></label>
+<label>Shadow <input type="checkbox" name="shadow" checked></label>
+<label>Animation <input type="checkbox" name="motion" checked></label>
+<label>Visible toasts <select name="limit"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+<label>Mobile <select name="mobile"><option value="">Same position</option><option value="top-center">Top center</option><option value="bottom-center">Bottom center</option></select></label>
+</details>
+
+</div>
+<div class="lab-preview">
+<div class="preview-head"><span class="live" id="live">Loading 2.2.0…</span><span id="preview-style">Glass</span></div>
+<div class="preview-canvas">
+<div id="quick-preview"></div>
+<div id="style-preview" class="style-preview demo-toast demo-toast--glass" data-type="success">
+<span class="toast-fill" aria-hidden="true"></span><span class="preview-icon" aria-hidden="true"><svg><use href="#status-success"/></svg></span>
+<div class="preview-copy"><strong id="preview-message">Changes saved</strong><small id="preview-description">Your updates are ready.</small></div>
 </div>
 </div>
+<div class="preview-settings">
+<div class="agent-actions design-actions">
+<button type="button" class="primary" id="copy-design"><svg><use href="#copy"/></svg>Copy for AI</button>
+<button type="button" class="secondary" id="copy-code">Copy code</button>
+<button type="button" class="secondary" title="Anyone with this link can read the full design" id="share-design">Share link</button>
 </div>
-<div class="lab-actions">
-<button class="send" value="one"><svg><use href="#send"/></svg>Send toast</button><button value="batch"><svg><use href="#layers"/></svg>Send ×3</button><button value="reload"><svg><use href="#reload"/></svg>Test reload</button><button value="expire"><svg><use href="#clock"/></svg>Test expiry</button>
-<button id="clear" type="button">Clear</button>
+<small id="design-status" role="status"></small>
+<div class="agent-actions json-tools">
+<button type="button" class="secondary" id="open-json">Import JSON</button>
+<button type="button" class="secondary" id="copy-json">Copy JSON</button>
+<button type="button" class="secondary" id="download-json">Download JSON</button>
+</div>
+<div id="json-panel" hidden>
+<div class="json-bar"><strong>Notification JSON</strong><a href="notification.schema.json" download>Schema v1 ↓</a></div>
+<textarea id="json-input" rows="12" spellcheck="false" aria-label="Notification JSON"></textarea>
+<div class="json-bar"><button type="button" id="json-file-open">Open file</button><input hidden type="file" id="json-file" accept=".json,application/json"><button type="button" id="json-example">Load example</button><button type="button" class="primary" id="apply-json">Apply JSON</button></div>
+<small role="alert" id="json-error"></small>
+</div>
+<div id="json-mode" hidden>JSON design · Edit nested blocks in JSON. <button type="button" id="exit-json">Reset to visual editor</button></div>
+<div id="json-actions"></div>
+<textarea hidden readonly id="manual-copy" aria-label="Copy manually"></textarea>
+</div>
+</div>
 </div>
 </fieldset></form>
 <div class="outcome"><span class="outcome-label">Delivery result</span><output id="result" aria-live="polite">Ready to send</output></div>
 <div class="live-code"><div class="strip"><span>Server Action equivalent</span><button id="copy-example" type="button" class="icon" aria-label="Copy playground code"><svg><use href="#copy"/></svg></button></div>
 <code id="output-code">await toast.success('Changes saved');</code></div>
 </div>
-<div class="recipe-callout"><div><h3>Take the styles into your app</h3><p>Copy the presentation recipes and CSS. Works with the published library and your existing Sonner viewport.</p></div><div class="recipe-links"><a href="presets.mjs" download>Adapter ↓</a><a href="presets.css" download>Styles ↓</a><a href="#customization">Setup →</a></div></div>
-<p class="caption">Built with <a href="https://www.npmjs.com/package/sonner-ssr/v/2.0.0">sonner-ssr@2.0.0</a> and sonner@2.0.8. Native uses the package's Sonner adapter; the styled variants customize the renderer while retaining its real transport and inbox. This static demo uses a disposable browser key and temporary tab storage. A real application keeps signing keys on the server.</p>
+<details class="backend-kit" id="backend-examples"><summary>Backend examples · Python, PHP, Go and Laravel</summary>
+<p>Run a local JSON endpoint and a live export over SSE. The download includes the Web Component, all four servers and instructions.</p>
+<a href="backends.zip" download>Download examples ↓</a></details>
+</div><details class="integration"><summary>Integration and delivery</summary><div class="recipe-callout"><div><h3>Take the styles into your app</h3><p>Copy the presentation recipes and CSS. Works with the published library and the built-in viewport.</p></div><div class="recipe-links"><a href="presets.mjs" download>Adapter ↓</a><a href="quick.mjs" download>Actions ↓</a><a href="presets.css" download>Styles ↓</a><a href="#recipes">Integration recipes</a>
+<a href="#customization">Setup →</a></div></div>
+<p class="caption">Built with <a href="https://www.npmjs.com/package/sonner-ssr/v/2.2.0">sonner-ssr@2.2.0</a>. Native uses the built-in renderer. The styled variants customize the renderer while retaining its real transport and inbox. This static demo uses a disposable browser key and temporary tab storage. A real application keeps signing keys on the server.</p>
 <p><a href="#local">Run the Next.js app locally →</a> · <a href="#delivery">Delivery guarantees</a></p>
+</details>
 </section>
 <section id="agent" aria-labelledby="agent-heading">
 <div class="agent-panel">
-<div class="agent-intro"><div class="agent-mark"><svg><use href="#spark"/></svg></div><div><h2 id="agent-heading">Let your coding agent do it.</h2><p>Choose your starting point, then paste the prompt into Claude Code, Codex, Cursor or any coding agent. It will inspect your project, wire Sonner SSR and test the result.</p></div></div>
-<div class="agent-toggle" role="group" aria-label="Integration goal"><button type="button" data-agent-mode="new" aria-pressed="true">Start from scratch</button><button type="button" data-agent-mode="migrate" aria-pressed="false">Migrate existing app</button></div>
-<div class="agent-body"><div class="agent-steps"><span><b>1</b> Copy the prompt</span><span><b>2</b> Paste into your agent</span><span><b>3</b> Review the implementation</span></div>
-<textarea id="agent-prompt" aria-label="Coding agent instructions" readonly rows="5" spellcheck="false"></textarea>
-<div class="agent-actions"><button type="button" class="primary" id="copy-agent"><svg><use href="#copy"/></svg><span>Copy instructions</span></button><span id="agent-feedback" role="status"></span><a href="llms.txt" target="_blank" rel="noopener">Agent reference ↗</a></div></div>
+<div class="agent-intro"><div class="agent-mark"><svg><use href="#spark"/></svg></div><div><h2 id="agent-heading">Set up Sonner SSR</h2><p>Copy instructions and paste them into your coding agent.</p></div></div>
+<div class="agent-actions">
+<button type="button" class="primary" data-agent-mode="new"><svg><use href="#copy"/></svg>Copy setup prompt</button>
+<button type="button" class="secondary" data-agent-mode="migrate"><svg><use href="#copy"/></svg>Copy migration prompt</button>
+<span id="agent-feedback" role="status"></span>
+</div>
+<textarea hidden id="agent-prompt" aria-label="Coding agent instructions" readonly rows="5"></textarea>
 </div>
 </section>
 <section id="home-next" class="home-next"><h2>Ready to integrate?</h2><p>Read the setup guide, explore the API and see how Sonner SSR works with your application.</p><a class="primary" href="#installation">Read the documentation <svg><use href="#arrow"/></svg></a></section>
 <section id="installation"><h2>Installation</h2>
-<p class="note"><strong>Version 2.0.0 · Stable on npm.</strong> Install the <a href="https://www.npmjs.com/package/sonner-ssr/v/2.0.0">published package</a>. Version 1.x has a different API.</p>
-<p>In a Next.js 16 App Router project with React 19, install the published package. The examples use Node 24 and Sonner 2.0.8.</p>
-<pre data-label="Your Next.js app"><code>npm install sonner-ssr@2.0.0 sonner@2.0.8
-openssl rand -hex 32</code></pre>
+<p>In a Next.js 16 App Router project with React 19, install Sonner SSR. The built-in renderer needs no extra package.</p>
+<pre data-label="Your Next.js app"><code>npm install sonner-ssr</code></pre>
+<p>For signed redirects, generate a private secret once.</p>
+<pre data-label="Server secret"><code>openssl rand -hex 32</code></pre>
 <p>Save the generated value as <code>SONNER_SSR_SECRET</code> in your app’s server environment. Restart the app. Use the same private value across replicas. Never use the <code>NEXT_PUBLIC_</code> prefix.</p>
 </section>
 <section id="quickstart"><h2>Quick start</h2>
+<p>For automatic setup, run <code>npx sonner-ssr init</code>. For an existing app, preview changes with <code>npx sonner-ssr migrate --dry-run</code>. Verify with <code>npx sonner-ssr doctor</code>.</p>
 <p>Add one component to the nearest shared dynamic layout. It mounts Sonner and reads the pending messages inside a Suspense boundary.</p>
 <pre data-label="app/layout.tsx"><code>import { Notifications } from 'sonner-ssr/next';
 
@@ -205,7 +250,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     &lt;/html&gt;
   );
 }</code></pre>
-<p><strong>Already using Sonner?</strong> Keep your existing <code>&lt;Toaster /&gt;</code> and put <code>&lt;FlashToaster /&gt;</code> from <code>sonner-ssr/next</code> right after it, inside Suspense. Choose one approach to avoid two renderers.</p>
+<p><strong>Already using Sonner?</strong> Switch your client Toaster and toast imports to <code>sonner-ssr/sonner</code> and put <code>&lt;FlashToaster /&gt;</code> from <code>sonner-ssr/next</code> right after it, inside Suspense. Choose one approach to avoid two renderers.</p>
 <p>In a fresh project, add this page. Click the button. You should land on the destination page with a success toast. Reload to check that the message has been consumed.</p>
 <pre data-label="app/page.tsx"><code>import { redirect } from 'next/navigation';
 import { toast } from 'sonner-ssr/server';
@@ -301,7 +346,41 @@ const scope = JSON.stringify([tenant.id, session.id]);
 return &lt;Notifications scope={scope} /&gt;;</code></pre>
 <p>The signature binds the scope without exposing the scope value in the cookie. The payload remains readable. Never include tokens, private records or sensitive information.</p>
 </section>
+<section id="recipes"><h2>Integration recipes</h2><p>Adapt these snippets to your existing app or copy a task for your agent.</p>
+<details class="recipe"><summary>Next.js</summary><p>Send a success message after a successful mutation and redirect to the dashboard.</p><pre data-label="Next.js"><code>await toast.success(&quot;Saved&quot;, { redirect: &quot;/dashboard&quot; })</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>shadcn/ui</summary><p>Update the themed shadcn wrapper and all client calls to import from sonner-ssr/sonner. Mount FlashReceiver from sonner-ssr/next beside it in a server layout.</p><pre data-label="shadcn/ui"><code>&lt;Toaster richColors /&gt;
+&lt;FlashReceiver dedupeMs={800} /&gt;</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>Better Auth</summary><p>After a successful server-side sign out, show a public confirmation on the sign-in page. Preserve session cookie handling.</p><pre data-label="Better Auth"><code>await auth.api.signOut({ headers: await headers() })
+await toast.success(&quot;Signed out&quot;, { redirect: &quot;/login&quot; })</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>Auth.js</summary><p>Preserve Auth.js sign-out behavior and allow the action to control the redirect.</p><pre data-label="Auth.js"><code>await signOut({ redirect: false })
+await toast.success(&quot;Signed out&quot;, { redirect: &quot;/&quot; })</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>React Hook Form</summary><p>Return a flash from a same-page action. Pass it to useFlash with a stable Sonner adapter in the form component.</p><pre data-label="React Hook Form"><code>// Client form
+useFlash(flash, sonnerAdapter())
+const submit = handleSubmit(async values =&gt; setFlash(await save(values)))</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>Zod</summary><p>Return a same-page validation flash on invalid input and preserve per-field errors.</p><pre data-label="Zod"><code>const result = schema.safeParse(input)
+if (!result.success) return createFlash(&quot;error&quot;, &quot;Check your entries&quot;)</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>next-intl</summary><p>Translate the public success message in the server action using the active locale.</p><pre data-label="next-intl"><code>const t = await getTranslations(&quot;Profile&quot;)
+await toast.success(t(&quot;saved&quot;), { redirect: &quot;/profile&quot; })</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>Prisma</summary><p>Use the existing authorized mutation with validated fields. Send success only after it completes. Handle expected errors separately and preserve Next.js redirects.</p><pre data-label="Prisma"><code>await toast.promise(prisma.post.create({ data }), {
+  success: &quot;Created&quot;, error: &quot;Could not save&quot;, redirect: &quot;/posts&quot;
+})</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+<details class="recipe"><summary>Supabase</summary><p>Check the returned error before redirecting. Keep row-level security and never expose database errors.</p><pre data-label="Supabase"><code>const { error } = await supabase.from(&quot;posts&quot;).insert(data)
+if (error) return createFlash(&quot;error&quot;, &quot;Could not save&quot;)
+await toast.success(&quot;Saved&quot;, { redirect: &quot;/posts&quot; })</code></pre><div class="agent-actions"><button type="button" class="secondary">Copy for AI</button></div></details>
+</section>
 <section id="customization"><h2>Customize Sonner</h2>
+<h3>Design notifications in JSON</h3>
+<p>Use Import JSON to paste a design or open a file. Edit the message, add SVG icons and expand the preview to test quick actions. Copy for AI includes the JSON and the server integration.</p>
+<p><a href="example.json" download>Example JSON ↓</a> · <a href="notification.schema.json" download>Schema v1 ↓</a></p>
+<pre data-label="Server layout"><code>import 'sonner-ssr/presets.css'
+import { Toaster } from 'sonner-ssr/json/next'
+
+&lt;Toaster /&gt;</code></pre>
+<pre data-label="Server Action"><code>import { toast } from 'sonner-ssr/json/server'
+import notification from './notification.json'
+
+await toast.send(notification, { redirect: '/projects' })</code></pre>
+<p>For large SVG or reusable designs register the same templates in createJsonServer and the JSON Toaster. Call toast.template with the template name and variables. Custom actions need a registered client handler. Keep all message data public.</p>
 <p>Set durations by type, group repeated content and change presentation for narrower screens.</p>
 <pre data-label="Inside your layout"><code>&lt;Notifications
   dedupeMs={800}
@@ -315,8 +394,14 @@ return &lt;Notifications scope={scope} /&gt;;</code></pre>
   }}
 /&gt;</code></pre>
 <p>Per-message durations win. Grouping is off by default. It compares type, title, description, metadata in insertion order and toaster ID. Matching content from different actions can be intentional.</p>
-<h3>Using the style collection</h3>
-<p>These optional recipes are source files, not additional exports of the 2.0.0 npm package. Download <a href="presets.mjs" download>presets.mjs</a> and <a href="presets.css" download>presets.css</a> into your project. Import the stylesheet and use the adapter in your client receiver below. Choose an interactive action handler appropriate to your app.</p>
+<h3>Studio presets</h3>
+<p> in the <a href="#playground">playground</a> and copy both the layout and Server Action. The Studio viewport replaces Notifications.</p>
+<pre data-label="Layout"><code>import 'sonner-ssr/presets.css'
+import { Toaster } from 'sonner-ssr/studio'
+
+&lt;Toaster preset="glass" grouping mobile="top-center" /&gt;</code></pre>
+<h3>Manual adapter for 2.2.0</h3>
+<p>These optional recipes are source files, not additional exports of the 2.2.0 npm package. Download <a href="quick.mjs" download>quick.mjs</a>, <a href="presets.mjs" download>presets.mjs</a> and <a href="presets.css" download>presets.css</a> into your project. Import the stylesheet and use the adapter in your client receiver below. Choose an interactive action handler appropriate to your app.</p>
 <pre data-label="Example · client receiver"><code>import { FlashReceiver } from 'sonner-ssr/client';
 import { createPresetAdapter } from './presets.mjs';
 import './presets.css';
@@ -327,7 +412,7 @@ export function StyledReceiver({ deliveries }) {
   return &lt;FlashReceiver deliveries={deliveries} adapter={adapter} /&gt;;
 }</code></pre>
 <p>Mount a single &lt;FlashViewport closeButton /&gt; before the receiver. Interactive is deliberately persistent; quick actions are supplied by your client callback, not server metadata.</p>
-<p>Responsive props switch at the configured width. Sonner still controls its internal CSS breakpoint. Close placement relies on Sonner’s styled mode. For a custom renderer, mount <code>FlashViewport</code> or your existing toaster separately.</p>
+<p>Responsive props switch at the configured width. Mobile offsets apply up to 600px. For a custom renderer, mount <code>FlashViewport</code> or your existing toaster separately.</p>
 </section>
 <section id="adapters"><h2>Custom adapters</h2>
 <p>For translation, analytics or your own UI, call <code>await readFlashes()</code> from <code>sonner-ssr/server</code> in a Server Component. Pass those deliveries to your own client receiver in place of <code>FlashToaster</code>. Keep a single Sonner toaster mounted before the receiver.</p>
@@ -382,11 +467,11 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 <p><a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/SECURITY.md">Read the security policy ↗</a></p>
 </section>
 <section id="compatibility"><h2>Compatibility</h2>
-<p>This guide covers version 2.0.0. The <a href="https://github.com/tonysantana1492/sonner-ssr/pull/1/checks">PR checks</a> track the latest build, including Chromium tests against the packed package.</p>
+<p>This guide covers version 2.2.0. The <a href="https://github.com/tonysantana1492/sonner-ssr/actions">CI checks</a> track the latest build, including Chromium tests against the packed package.</p>
 <table><thead><tr><th>Component</th><th>Test target</th></tr></thead><tbody>
 <tr><td>Next.js</td><td>16.5.3 App Router, development and production with webpack</td></tr>
 <tr><td>React / React DOM</td><td>19.2.9 with Strict Mode</td></tr>
-<tr><td>Sonner</td><td>2.0.8, installed separately</td></tr>
+<tr><td>Sonner</td><td>Not required</td></tr>
 <tr><td>Runtime</td><td>Node.js 24. The demo also exercises a Next.js Edge Route Handler. Prefer Node for new routes.</td></tr>
 <tr><td>Package</td><td>ESM and TypeScript declarations. No UI dependency in the core.</td></tr>
 </tbody></table>
@@ -404,20 +489,20 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 <details><summary>Why did the toast disappear after redirecting?</summary><p>Await the write before redirecting. Check the destination layout, expiry, host, HTTPS, secret and scope. Verify the cookie was set. Check for a full queue and confirm that the destination toaster ID matches.</p></details>
 <details><summary>Why does the same notification appear twice?</summary><p>Mount a single receiver and keep the toaster mounted across routes. Use fresh IDs for distinct form submissions. Group identical content only when intended. Two tabs can still race.</p></details>
 <details><summary>Why do I get a cookie write error?</summary><p>Move writes out of the rendering phase. A Server Component can read cookies, while a Server Action or Route Handler can set them before streaming starts.</p></details>
-<details><summary>Why is the server import missing?</summary><p>Run <code>npm ls sonner-ssr</code> and check for version 2.0.0. Reinstall the published version if your lockfile still resolves version 1.x.</p></details>
+<details><summary>Why is the server import missing?</summary><p>Run <code>npm ls sonner-ssr</code> and check for version 2.2.0. Reinstall the published version if your lockfile still resolves version 1.x.</p></details>
 </section>
 <section id="local"><h2>Run the Next.js demo</h2>
 <p>Try create, update, delete, form errors, login, logout and multiple notifications in a real Next.js application. The demo uses temporary browser cookies for sample data. It does not create accounts.</p>
 <pre data-label="Terminal · Node 24 and pnpm 12.23.0"><code>git clone https://github.com/tonysantana1492/sonner-ssr.git
 cd sonner-ssr
-git checkout v2.0.0
+git checkout v2.2.0
 pnpm install --frozen-lockfile --ignore-scripts
 export SONNER_SSR_SECRET=$(openssl rand -hex 32)
 npm run demo</code></pre>
 <p>Visit <code>http://localhost:3000</code>. For production mode, stop the dev server, keep the secret set and run <code>npm run build:demo &amp;&amp; npm run start:demo</code>.</p>
-<p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/v2.0.0/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/v2.0.0/CONTRIBUTING.md">Contribute ↗</a></p>
+<p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/v2.2.0/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.0/CONTRIBUTING.md">Contribute ↗</a></p>
 </section>
-<footer>Sonner SSR · <a href="https://www.tonysantana.dev/">A project by Tony Santana</a> · MIT · Independent project using <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski. <a href="licenses.txt">Licenses</a><a href="#overview">Back to top ↑</a></footer>
+<footer>Sonner SSR · <a href="https://www.tonysantana.dev/">A project by Tony Santana</a> · MIT · Independent project inspired by <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski. <a href="licenses.txt">Licenses</a><a href="#overview">Back to top ↑</a></footer>
 </main></div>
 <dialog aria-label="Search documentation"><form method="dialog"><svg><use href="#search"/></svg><input type="search" placeholder="Search documentation…" aria-label="Search documentation" autocomplete="off"><button type="button" class="icon" aria-label="Close search"><svg><use href="#close"/></svg></button></form><div id="results"></div></dialog>
 <div id="viewport"></div>

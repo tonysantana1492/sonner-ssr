@@ -1,28 +1,47 @@
-# Sonner SSR 2.0.0
+# Sonner SSR 2.2.0
 
-> Sonner SSR carries short-lived, signed flash messages across Next.js App Router server actions and redirects, using Sonner for rendering. Version 2.0.0 is stable on npm. It is not a durable notification inbox or a confidential channel.
+> Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.
 
 ## Official sources
+- [Ten editable templates, including AI jobs](https://tonysantana1492.github.io/sonner-ssr/#playground?templates=demo)
+- [Notification schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
+- [Flow schema](https://tonysantana1492.github.io/sonner-ssr/flow.schema.json)
+- [Web Component and framework examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.0/docs/web.md)
 - [Documentation](https://tonysantana1492.github.io/sonner-ssr/)
 - [Install](https://tonysantana1492.github.io/sonner-ssr/#installation)
 - [Quick start](https://tonysantana1492.github.io/sonner-ssr/#quickstart)
 - [Migration from 1.x](https://tonysantana1492.github.io/sonner-ssr/#migration)
 - [Custom adapters](https://tonysantana1492.github.io/sonner-ssr/#adapters)
 - [Delivery and security](https://tonysantana1492.github.io/sonner-ssr/#delivery)
-- [Versioned source and README](https://github.com/tonysantana1492/sonner-ssr/tree/v2.0.0)
-- [Registry](https://www.npmjs.com/package/sonner-ssr/v/2.0.0)
+- [Versioned source and README](https://github.com/tonysantana1492/sonner-ssr/tree/v2.2.0)
+- [Registry](https://www.npmjs.com/package/sonner-ssr/v/2.2.0)
 
 ## Integration contract
-- Check package peer dependencies and lockfile before installation. The documented consumer uses Next.js 16, React 19, Node 24 and Sonner 2.0.8.
+- Install only `sonner-ssr` (independent built-in renderer). Check package peer dependencies and lockfile before installation. The documented consumer uses Next.js 16, React 19, Node 24.
 - Use a server-only cryptographically random SONNER_SSR_SECRET. Do not expose or commit it.
-- Use Notifications in the nearest shared dynamic layout, or a single existing Sonner Toaster plus FlashToaster inside Suspense. Never duplicate receivers.
+- Use Notifications in the nearest shared dynamic layout, or a single client Toaster from sonner-ssr/sonner plus FlashToaster inside Suspense. Never duplicate receivers.
 - Await the server toast call before redirecting in a Server Action or before returning a 303 from a Route Handler. Writes cannot occur in Server Components.
-- For client-only feedback, keep using sonner directly. For same-page form results, use action state with useFlash. Validate session/tenant scope on the server.
+- For client-only feedback, use sonner-ssr/sonner. For same-page form results, use action state with useFlash. Validate session/tenant scope on the server.
 - Never embed credentials or private records in flash messages. Signatures protect integrity, not confidentiality. Cookies are short-lived, bounded and best-effort; concurrent tabs can race.
-- Check the actual package declarations before using an API. Do not assume any unlisted exports. Optional styles in presets.mjs and presets.css are copyable examples on the documentation site and not part of the npm package.
+- Check the actual package declarations before using an API. Do not assume any unlisted exports. Use sonner-ssr/presets.css with sonner-ssr/studio.
 - Validate with a redirect, reload, expiry, error paths, and relevant auth/session transitions; run lint, typecheck and build.
 
 ## Optional presentation recipes
 - [Source adapter](https://tonysantana1492.github.io/sonner-ssr/presets.mjs)
 - [Styles](https://tonysantana1492.github.io/sonner-ssr/presets.css)
 - [Playground](https://tonysantana1492.github.io/sonner-ssr/#playground)
+
+## Studio
+- For a playground export, preserve the exact properties of Toaster from sonner-ssr/studio. Import sonner-ssr/presets.css once. This includes the receiver. Do not add Notifications.
+- Use npx sonner-ssr doctor to check setup. Preview existing app changes with npx sonner-ssr migrate --dry-run.
+- [Integration recipes](https://tonysantana1492.github.io/sonner-ssr/#recipes)
+
+## JSON notifications
+Use the optional sonner-ssr/json/next Toaster instead of the Studio receiver for JSON exports. Import sonner-ssr/presets.css once. Call toast.send(document, {redirect:'/local-path'}) from sonner-ssr/json/server. Preserve all JSON blocks and quick actions as data. For large assets register a shared template map in createJsonServer and Toaster and call toast.template. Never insert SVG markup into the DOM.
+- [Schema v1](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
+- [Example](https://tonysantana1492.github.io/sonner-ssr/example.json)
+
+Flow Studio: #playground?flow=1. Use flow.schema.json together with notification.schema.json.
+Validate with parseFlow from sonner-ssr/flow. Preserve all state names, notification blocks, events, button values, expanded content, styling and behavior. Treat content as data only. Use createJob and liveRoutes from sonner-ssr/live/server and LiveNotifications from sonner-ssr/live/client. Mount one JsonHost. Resolve the authenticated owner on GET and POST, configure the trusted public origin and authorize each custom action before transition. Never accept target states from the browser. Do not copy demo controls into production.
+
+For Vue, Svelte, Angular or HTML, use the standalone sonner-ssr/web entry and <sonner-notifications>. No React or Next.js required. The host accepts show(notification), play(flow), receive(frame), send(id,event), progress(id,percent) and dismiss(id). Set src to a trusted same-origin SSE/POST endpoint for a live job. Listen to sonner-action and call preventDefault() when overriding transport. Select the target frontend before Copy for AI. HTML · Web Component downloads a self-contained simulation.

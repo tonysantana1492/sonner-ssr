@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sonner SSR flow v1",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "initial": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$"
+    },
+    "states": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 63,
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 50000
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 50000
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          },
+          "notification": {
+            "$ref": "notification.schema.json"
+          },
+          "on": {
+            "type": "object",
+            "maxProperties": 32,
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$"
+                },
+                {
+                  "const": "$dismiss"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "notification",
+          "on"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "version",
+    "initial",
+    "states"
+  ],
+  "additionalProperties": false
+}
