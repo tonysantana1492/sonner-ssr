@@ -562,7 +562,11 @@ export function Toaster(props: ToasterProps) {
   useEffect(() => {
     if (!opened) return;
     const outside = (e: PointerEvent) => {
-      if (!e.composedPath().includes(opened)) setOpened(null);
+      if (e.composedPath().includes(opened)) return;
+      // After a swipe, mobile browsers can leave focus on the stack and suppress
+      // the next synthetic click. Release that focus on the outside tap itself.
+      opened.blur();
+      setOpened(null);
     };
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
@@ -584,7 +588,7 @@ export function Toaster(props: ToasterProps) {
           if (place === position) list.current = el;
           if (!el) return;
           if (el === opened && depth < 2) setOpened(null);
-          if (props.popover && el?.showPopover && !el.matches(':popover-open')) el.showPopover();
+          if (props.popover && el.showPopover && !el.matches(':popover-open')) el.showPopover();
           // Grid siblings share an anchor, so removing one never jumps the rest.
           const layout = (resize = false) => {
             let y = 0;
