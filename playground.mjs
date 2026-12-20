@@ -56,7 +56,7 @@ let epoch = 0;
 function DemoViewport(props) {
   useEffect(() => {
     busy(false);
-    find("#live").textContent = "Live · 2.2.0";
+    find("#live").textContent = "Live · 2.2.5";
     void restore();
   }, []);
   return createElement(FlashViewport, props);
@@ -881,10 +881,25 @@ async function restore() {
 }
 
 import { FlowStudio } from "./flow.jsx";
+import { AgentStudio } from "./agent-studio.jsx";
+const agents=createRoot(find("#agent-studio"));
+let agentInput;
+function agentMode(incoming){
+  mode(false);
+  find("#notice-studio").hidden=true;
+  find("#notice-mode").setAttribute("aria-pressed","false");
+  find("#agent-mode").setAttribute("aria-pressed","true");
+  find("#agent-studio").hidden=false;
+  if(incoming)agentInput=incoming;
+  agents.render(createElement(AgentStudio,{incoming:agentInput}));
+}
+find("#agent-mode").onclick=()=>agentMode();
 const flows = createRoot(find("#flow-studio"));
 let routeVersion = 0;
 function mode(show, referenceFile, incoming) {
   routeVersion++;
+  find("#agent-studio").hidden=true;
+  find("#agent-mode").setAttribute("aria-pressed","false");
   find("#notice-studio").hidden = show;
   find("#flow-studio").hidden = !show;
   find("#notice-mode").setAttribute("aria-pressed", String(!show));
@@ -917,7 +932,11 @@ async function flowRoute() {
   const params = new URLSearchParams(location.hash.split("?")[1]);
   const flow = params.get("flow");
   try {
-    if (params.has("notice")) {
+    if (params.has("agent")) {
+      const value=params.get("agent");
+      const data=value==="1"?null:await readShare(value);
+      if(revision===routeVersion)agentMode(data);
+    } else if (params.has("notice")) {
       const opts = await readShare(params.get("notice"));
       if (revision !== routeVersion) return;
       if (opts.document) loadDocument(opts.document);

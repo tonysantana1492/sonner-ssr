@@ -44,7 +44,7 @@
 <header><div class="top">
 <button class="icon" id="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <a class="brand" href="#overview"><img width="32" height="32" src="mark.svg" alt="">Sonner SSR</a>
-<a class="badge" href="#compatibility">v2.2.0</a>
+<a class="badge" href="#compatibility">v2.2.5</a>
 <div class="site-links" aria-label="Product navigation"><a href="#playground">Playground</a><a href="#agent">Build with AI</a><a class="docs-link" href="#installation">Documentation <svg><use href="#arrow"/></svg></a></div>
 <button id="finder" aria-label="Search documentation"><svg><use href="#search"/></svg><span>Search documentation</span><kbd>Ctrl K</kbd></button>
 <a class="git" href="https://github.com/tonysantana1492/sonner-ssr" aria-label="GitHub repository"><svg><use href="#repo"/></svg><span>GitHub</span></a>
@@ -66,6 +66,7 @@
 <h2>Reference</h2>
 <a href="#api">API reference</a>
 <a href="#delivery">Delivery &amp; security</a>
+<a href="#benchmark">Bundle comparison</a>
 <a href="#compatibility">Compatibility</a>
 <a href="#migration">Migrate from 1.x</a>
 <a href="#troubleshooting">Troubleshooting</a>
@@ -114,8 +115,9 @@ export async function createUser() {
 </section>
 <section id="playground" aria-labelledby="lab-heading">
 <div class="lab-title"><h2 id="lab-heading">Playground</h2></div>
-<div class="flow-switch"><button type="button" id="notice-mode" aria-pressed="true">Notification</button><button type="button" id="flow-mode" aria-pressed="false">Flows</button><button type="button" id="template-mode" aria-pressed="false">Gallery</button><button type="button" id="from-image" title="Paste a screenshot or choose an image"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg> Screenshot</button><input type="file" id="pick-image" hidden accept="image/png,image/jpeg,image/webp"></div>
+<div class="flow-switch"><button type="button" id="notice-mode" aria-pressed="true">Notification</button><button type="button" id="flow-mode" aria-pressed="false">Flows</button><button type="button" id="template-mode" aria-pressed="false">Gallery</button><button type="button" id="agent-mode" aria-pressed="false">Agents &amp; Inbox</button><button type="button" id="from-image" title="Paste a screenshot or choose an image"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg> Screenshot</button><input type="file" id="pick-image" hidden accept="image/png,image/jpeg,image/webp"></div>
 <p role="alert" id="link-error" hidden>This link could not be opened. Check the link or import the JSON file.</p>
+<div id="agent-studio" hidden></div>
 <div id="flow-studio" hidden></div>
 <div id="notice-studio">
 <div class="labbox">
@@ -170,7 +172,7 @@ export async function createUser() {
 
 </div>
 <div class="lab-preview">
-<div class="preview-head"><span class="live" id="live">Loading 2.2.0…</span><span id="preview-style">Glass</span></div>
+<div class="preview-head"><span class="live" id="live">Loading 2.2.5…</span><span id="preview-style">Glass</span></div>
 <div class="preview-canvas">
 <div id="quick-preview"></div>
 <div id="style-preview" class="style-preview demo-toast demo-toast--glass" data-type="success">
@@ -212,7 +214,7 @@ export async function createUser() {
 <a href="backends.zip" download>Download examples ↓</a></details>
 </div><details class="integration"><summary>Integration and delivery</summary><div class="recipe-callout"><div><h3>Take the styles into your app</h3><p>Copy the presentation recipes and CSS. Works with the published library and the built-in viewport.</p></div><div class="recipe-links"><a href="presets.mjs" download>Adapter ↓</a><a href="quick.mjs" download>Actions ↓</a><a href="presets.css" download>Styles ↓</a><a href="#recipes">Integration recipes</a>
 <a href="#customization">Setup →</a></div></div>
-<p class="caption">Built with <a href="https://www.npmjs.com/package/sonner-ssr/v/2.2.0">sonner-ssr@2.2.0</a>. Native uses the built-in renderer. The styled variants customize the renderer while retaining its real transport and inbox. This static demo uses a disposable browser key and temporary tab storage. A real application keeps signing keys on the server.</p>
+<p class="caption">Built with <a href="https://www.npmjs.com/package/sonner-ssr/v/2.2.5">sonner-ssr@2.2.5</a>. Native uses the built-in renderer. The styled variants customize the renderer while retaining its real transport and inbox. This static demo uses a disposable browser key and temporary tab storage. A real application keeps signing keys on the server.</p>
 <p><a href="#local">Run the Next.js app locally →</a> · <a href="#delivery">Delivery guarantees</a></p>
 </details>
 </section>
@@ -400,8 +402,8 @@ await toast.send(notification, { redirect: '/projects' })</code></pre>
 import { Toaster } from 'sonner-ssr/studio'
 
 &lt;Toaster preset="glass" grouping mobile="top-center" /&gt;</code></pre>
-<h3>Manual adapter for 2.2.0</h3>
-<p>These optional recipes are source files, not additional exports of the 2.2.0 npm package. Download <a href="quick.mjs" download>quick.mjs</a>, <a href="presets.mjs" download>presets.mjs</a> and <a href="presets.css" download>presets.css</a> into your project. Import the stylesheet and use the adapter in your client receiver below. Choose an interactive action handler appropriate to your app.</p>
+<h3>Manual adapter for 2.2.5</h3>
+<p>These optional recipes are source files, not additional exports of the 2.2.5 npm package. Download <a href="quick.mjs" download>quick.mjs</a>, <a href="presets.mjs" download>presets.mjs</a> and <a href="presets.css" download>presets.css</a> into your project. Import the stylesheet and use the adapter in your client receiver below. Choose an interactive action handler appropriate to your app.</p>
 <pre data-label="Example · client receiver"><code>import { FlashReceiver } from 'sonner-ssr/client';
 import { createPresetAdapter } from './presets.mjs';
 import './presets.css';
@@ -466,8 +468,15 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 </ul>
 <p><a href="https://github.com/tonysantana1492/sonner-ssr/blob/feat/server-flash-v2/SECURITY.md">Read the security policy ↗</a></p>
 </section>
+<section id="benchmark"><h2>Bundle comparison</h2>
+<p>What does a basic React toast cost? Each row measures the browser bundle for the toast API and its viewport.</p>
+<table><thead><tr><th>Package</th><th>Bytes · gzip</th></tr></thead><tbody>
+<tr><td>Sonner SSR 2.2.5</td><td>5,905</td></tr><tr><td>Sonner 2.0.8</td><td>9,754</td></tr><tr><td>React Toastify 11.0.5</td><td>9,547</td></tr>
+</tbody></table>
+<p>Agents and Inbox are separate imports. The combined standalone workspace measures 8,914 bytes gzip.</p>
+<p class="caption">Run <code>npm run bench:compare</code> from the 2.2.5 source after building. Local sample with Node 24.22.1 and esbuild 0.28.2, minified browser ESM, React external. Transfer size only. Features and runtime vary.</p></section>
 <section id="compatibility"><h2>Compatibility</h2>
-<p>This guide covers version 2.2.0. The <a href="https://github.com/tonysantana1492/sonner-ssr/actions">CI checks</a> track the latest build, including Chromium tests against the packed package.</p>
+<p>This guide covers Sonner SSR 2.2.5. The <a href="https://github.com/tonysantana1492/sonner-ssr/actions">CI checks</a> track the latest build, including Chromium tests against the packed package.</p>
 <table><thead><tr><th>Component</th><th>Test target</th></tr></thead><tbody>
 <tr><td>Next.js</td><td>16.5.3 App Router, development and production with webpack</td></tr>
 <tr><td>React / React DOM</td><td>19.2.9 with Strict Mode</td></tr>
@@ -489,18 +498,18 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 <details><summary>Why did the toast disappear after redirecting?</summary><p>Await the write before redirecting. Check the destination layout, expiry, host, HTTPS, secret and scope. Verify the cookie was set. Check for a full queue and confirm that the destination toaster ID matches.</p></details>
 <details><summary>Why does the same notification appear twice?</summary><p>Mount a single receiver and keep the toaster mounted across routes. Use fresh IDs for distinct form submissions. Group identical content only when intended. Two tabs can still race.</p></details>
 <details><summary>Why do I get a cookie write error?</summary><p>Move writes out of the rendering phase. A Server Component can read cookies, while a Server Action or Route Handler can set them before streaming starts.</p></details>
-<details><summary>Why is the server import missing?</summary><p>Run <code>npm ls sonner-ssr</code> and check for version 2.2.0. Reinstall the published version if your lockfile still resolves version 1.x.</p></details>
+<details><summary>Why is the server import missing?</summary><p>Run <code>npm ls sonner-ssr</code> and check for version 2.2.5. Reinstall the published version if your lockfile still resolves version 1.x.</p></details>
 </section>
 <section id="local"><h2>Run the Next.js demo</h2>
 <p>Try create, update, delete, form errors, login, logout and multiple notifications in a real Next.js application. The demo uses temporary browser cookies for sample data. It does not create accounts.</p>
 <pre data-label="Terminal · Node 24 and pnpm 12.23.0"><code>git clone https://github.com/tonysantana1492/sonner-ssr.git
 cd sonner-ssr
-git checkout v2.2.0
+git checkout v2.2.5
 pnpm install --frozen-lockfile --ignore-scripts
 export SONNER_SSR_SECRET=$(openssl rand -hex 32)
 npm run demo</code></pre>
 <p>Visit <code>http://localhost:3000</code>. For production mode, stop the dev server, keep the secret set and run <code>npm run build:demo &amp;&amp; npm run start:demo</code>.</p>
-<p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/v2.2.0/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.0/CONTRIBUTING.md">Contribute ↗</a></p>
+<p><a href="https://github.com/tonysantana1492/sonner-ssr/tree/v2.2.5/demo">Demo source ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/issues">Report an issue ↗</a> · <a href="https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.5/CONTRIBUTING.md">Contribute ↗</a></p>
 </section>
 <footer>Sonner SSR · <a href="https://www.tonysantana.dev/">A project by Tony Santana</a> · MIT · Independent project inspired by <a href="https://github.com/emilkowalski/sonner">Sonner</a> by Emil Kowalski. <a href="licenses.txt">Licenses</a><a href="#overview">Back to top ↑</a></footer>
 </main></div>

@@ -20,15 +20,15 @@ jobs:
       - name: Install exact registry versions
         run: |
           for i in {1..36}; do
-            if [ "$(npm view sonner-ssr@2.2.0 version --prefer-online 2>/dev/null)" = 2.2.0 ]; then break; fi
+            if [ "$(npm view sonner-ssr@2.2.5 version --prefer-online 2>/dev/null)" = 2.2.5 ]; then break; fi
             if [ "$i" = 36 ]; then echo "Registry processing has not completed"; exit 1; fi
             sleep 10
           done
-          test "$(npm view sonner-ssr@2.2.0 dist.integrity --prefer-online)" = "sha512-DEUmnCQ6efXw+n6RNgjmnJpjJpNARNneEq1WzhR15d0gXK9spm+nfyH/pKO+s/KfDlK8lVSHc/d5C01rJRasRA=="
-          test "$(npm view sonner-ssr dist-tags.latest --prefer-online)" = 2.2.0
-          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.2.0 react@19.2.9 react-dom@19.2.9 esbuild@0.28.2
+          test "$(npm view sonner-ssr@2.2.5 dist.integrity --prefer-online)" = "sha512-WofvzmL4mqO9lKYTO58Lxol74rI/kpqYt7EmAUqivL19byS5a64vnRD9d6u/hSCsogIWjofpEJFyKKBgzEGWEw=="
+          test "$(npm view sonner-ssr dist-tags.latest --prefer-online)" = 2.2.5
+          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.2.5 react@19.2.9 react-dom@19.2.9 esbuild@0.28.2
           node -e 'for (const n of ["sonner-ssr","react","react-dom","esbuild"]) console.log(n,require("./node_modules/"+n+"/package.json").version)'
-          npm view sonner-ssr@2.2.0 dist.integrity
+          npm view sonner-ssr@2.2.5 dist.integrity
           node build.mjs
           sha256sum runtime.js web.js licenses.txt
       - uses: actions/upload-artifact@v4

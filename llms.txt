@@ -1,20 +1,22 @@
-# Sonner SSR 2.2.0
+# Sonner SSR 2.2.5
 
 > Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.
 
 ## Official sources
+- [Agents and Inbox](https://tonysantana1492.github.io/sonner-ssr/#playground?agent=1)
+- [Local Qwen tasks, forms and server authorization](https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.5/docs/agents.md)
 - [Ten editable templates, including AI jobs](https://tonysantana1492.github.io/sonner-ssr/#playground?templates=demo)
 - [Notification schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
 - [Flow schema](https://tonysantana1492.github.io/sonner-ssr/flow.schema.json)
-- [Web Component and framework examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.0/docs/web.md)
+- [Web Component and framework examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.5/docs/web.md)
 - [Documentation](https://tonysantana1492.github.io/sonner-ssr/)
 - [Install](https://tonysantana1492.github.io/sonner-ssr/#installation)
 - [Quick start](https://tonysantana1492.github.io/sonner-ssr/#quickstart)
 - [Migration from 1.x](https://tonysantana1492.github.io/sonner-ssr/#migration)
 - [Custom adapters](https://tonysantana1492.github.io/sonner-ssr/#adapters)
 - [Delivery and security](https://tonysantana1492.github.io/sonner-ssr/#delivery)
-- [Versioned source and README](https://github.com/tonysantana1492/sonner-ssr/tree/v2.2.0)
-- [Registry](https://www.npmjs.com/package/sonner-ssr/v/2.2.0)
+- [Versioned source and README](https://github.com/tonysantana1492/sonner-ssr/tree/v2.2.5)
+- [Registry](https://www.npmjs.com/package/sonner-ssr/v/2.2.5)
 
 ## Integration contract
 - Install only `sonner-ssr` (independent built-in renderer). Check package peer dependencies and lockfile before installation. The documented consumer uses Next.js 16, React 19, Node 24.
