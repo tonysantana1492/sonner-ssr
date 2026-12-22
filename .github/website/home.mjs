@@ -209,7 +209,7 @@ const calm = async () => {
   }
 };
 const size = async () => {
-  for (const [name, width] of [["Main", 1440], ["Main", 1920], ["Main", 768], ["Main", 390], ["Main", 360], ["Main", 320], ["Docs", 320], ["Docs", 768], ["Playground", 320], ["Playground", 768]]) {
+  for (const [name, width] of [["Main", 1100], ["Main", 1280], ["Main", 1440], ["Main", 1920], ["Main", 768], ["Main", 390], ["Main", 360], ["Main", 320], ["Docs", 320], ["Docs", 768], ["Playground", 320], ["Playground", 768]]) {
     const p = await open(name, width);
     const over = await p.evaluate(() => [...document.querySelectorAll("header a, h1, h2, input")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).length + (document.documentElement.scrollWidth > innerWidth));
     ok(`fits ${name} ${width}`, !over);
@@ -446,5 +446,55 @@ const pages = async () => {
   const wrong = await p.evaluate(async () => { let bad = 0; const from = performance.now(); while (performance.now() - from < 600) { await new Promise(requestAnimationFrame); if (document.body.innerText.includes("the message is gone")) bad++; } return bad; });
   ok("no verdict before the page moves", !wrong, wrong);
 };
-await run({ gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+// The first notification says welcome, and answers.
+const welcome = async () => {
+  for (const [width, height, corner] of [[1440, 900, "top-right"], [768, 1024, "bottom-right"], [390, 844, "top-center"]]) {
+    const p = await open("Main", width, height), card = cards(p).last();
+    await wait(p, 1500);
+    ok("welcome " + width, (await cards(p).count()) === 1 && (await card.innerText()).includes("Welcome to Sonner SSR"), await card.innerText());
+    const r = await card.boundingBox(), low = r.y > height / 2, mid = Math.abs(r.x + r.width / 2 - width / 2) < 12;
+    ok(`welcome ${width} at ${corner}`, (low ? "bottom" : "top") + (mid ? "-center" : "-right") === corner && r.x >= 0 && r.x + r.width <= width && r.y + r.height <= height, JSON.stringify(r));
+    if (width > 640) ok("welcome leaves the menu free " + width, await p.locator("header a").evaluateAll((all) => all.every((a) => { const b = a.getBoundingClientRect(); return !b.width || a.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); })));
+    ok("welcome shows its picture " + width, await card.locator("img").first().evaluate((e) => e.complete && e.naturalWidth > 0));
+    await card.getByRole("button", { name: "Say hi", exact: true }).click();
+    for (let i = 0; i < 20 && (await p.locator(live).innerText()).includes("Say hi"); i++) await wait(p, 250);
+    ok("welcome answers " + width, !(await p.locator(live).innerText()).includes("Say hi"), await p.locator(live).innerText());
+    await p.close();
+  }
+};
+// On a computer a phone shows every notification by itself. What a visitor presses arrives on their own device, not there.
+const handset = async () => {
+  const p = await open("Main", 1440, 900), list = p.locator(".ph-list"), first = () => list.evaluate((e) => e.children[0].innerText);
+  const box = (e) => e.boundingBox(), phone = await box(p.locator(".h-phone")), code = await box(p.locator(".h-code"));
+  ok("the phone is on the right of the code", phone.x > code.x + code.width && phone.y + phone.height < 910, JSON.stringify([phone, code]));
+  const seen = new Set();
+  let most = 0;
+  for (let i = 0; i < 16; i++) { seen.add((await first()).split("\n")[0]); most = Math.max(most, await list.evaluate((e) => e.children.length)); await wait(p, 800); }
+  ok("notifications keep coming", seen.size >= 4 && most < 14, seen.size + " " + most);
+  ok("nobody has to hear them", await list.evaluate((e) => e.inert && e.getAttribute("aria-hidden") === "true"));
+  await p.getByRole("button", { name: "Pause the notifications on the phone" }).click();
+  await wait(p, 800);
+  const still = await first();
+  await press(p, "Success", "Order shipped");
+  await wait(p, 3500);
+  ok("nothing moves on it while it rests", await list.evaluate((e) => !e.getAnimations({ subtree: true }).some((x) => x.playState === "running")));
+  ok("it pauses, and a press goes elsewhere", (await first()) === still, still + " > " + (await first()));
+  await p.getByRole("button", { name: "Play the notifications on the phone" }).click();
+  await wait(p, 5000);
+  ok("it plays again", (await first()) !== still);
+  await p.evaluate(() => scrollTo(0, 4000));
+  await wait(p, 3500);
+  const away = await list.innerText();
+  await wait(p, 3500);
+  ok("it rests out of sight", (await list.innerText()) === away);
+  const calm = await open("Main", 1440, 900, { reducedMotion: "reduce" }), words = () => calm.locator(".ph-list").innerText(), was = await words();
+  await wait(calm, 4000);
+  ok("with reduced motion it stays still", was.length > 20 && (await words()) === was);
+  for (const [width, shown] of [[1100, true], [1099, false], [390, false]]) {
+    const q = await open("Main", width);
+    ok("phone at " + width, (await q.locator(".h-phone").isVisible().catch(() => false)) === shown);
+    await q.close();
+  }
+};
+await run({ welcome, handset, gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();

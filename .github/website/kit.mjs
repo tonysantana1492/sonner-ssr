@@ -1,7 +1,7 @@
 // Serves the built site and opens pages for the tests. Any page error fails the run.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { chromium } from "playwright";
+import * as browsers from "playwright";
 // GitHub Pages serves the site from this folder, so an address that skips it must fail here too.
 const folder = "/sonner-ssr/";
 const root = new URL("../../", import.meta.url).pathname;
@@ -24,7 +24,8 @@ const server = createServer((request, response) => {
 }).listen(0, "127.0.0.1");
 await new Promise((done) => server.once("listening", done));
 export const base = process.env.SITE_URL ?? `http://127.0.0.1:${server.address().port}${folder}`;
-const browser = await chromium.launch();
+// BROWSER=firefox or BROWSER=webkit runs the same checks there.
+const browser = await browsers[process.env.BROWSER ?? "chromium"].launch();
 let failed = 0;
 export const ok = (name, pass, detail = "") => {
   if (!pass) failed++;

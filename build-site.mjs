@@ -167,7 +167,7 @@ const styles = (root) => `<link rel="preload" href="${root}fonts/${fonts[0][2]}.
 <link rel="stylesheet" href="${root}${asset("site.css")}">`;
 
 for (const entry of pages) {
-  const { file, view, page, title, description, picture, card } = entry;
+  const { file, view, page, title, description, picture, pictureSays } = entry;
   const root = "../".repeat(file.split("/").length - 1);
   const url = site + file.replace(/(^|\/)index\.html$/, "$1");
   const html = render({ view, page, root });
@@ -191,7 +191,7 @@ for (const entry of pages) {
 <meta property="og:image" content="${site}${picture}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${escape(card[0].replace("\n", " "))}">
+<meta property="og:image:alt" content="${escape(pictureSays)}">
 <meta name="twitter:card" content="summary_large_image">
 ${icons(root)}
 <link rel="alternate" type="application/rss+xml" title="Sonner SSR releases" href="${site}feed.xml">

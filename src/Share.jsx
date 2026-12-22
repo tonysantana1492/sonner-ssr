@@ -1,13 +1,51 @@
-import { Component, Fragment } from "react";
-import { Icon } from "./Icon.jsx";
+import { Live } from "./Live.jsx";
+import { Phone } from "./Phone.jsx";
+import { samples } from "./samples.js";
 
-export class Share extends Component {
-renderVals() {
-const [words, type, title, icon, text, yes, no] = this.props.card;
-return { words, title, icon, text, yes, no, code: [['toast', '#7ab8ff'], ['.' + type + '(', '#e9ecf1'], ["'" + title + "'", '#a5e3b0'], [')', '#e9ecf1']].map(([t, color]) => ({ text: t, color })) };
-}
-render() {
-const v = this.renderVals();
-return (<div style={{ position: "relative", width: "1200px", height: "630px", overflow: "hidden", background: "#0d2a34 url('img/wave.webp') 50% 38%/cover", color: "#ffffff", fontFamily: "-apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif" }}><div style={{ position: "absolute", inset: "0", background: "linear-gradient(rgba(6,16,22,0.5), rgba(6,16,22,0.12) 62%, rgba(6,16,22,0))" }} /><div style={{ position: "absolute", left: "64px", top: "52px", display: "flex", alignItems: "center", gap: "20px" }}><div style={{ display: "grid", placeItems: "center", width: "76px", height: "76px", borderRadius: "19px", background: "#ffffff", boxShadow: "0 10px 24px -10px rgba(4,10,16,0.6)" }}><svg aria-hidden="true" width="50" height="50" viewBox="0 0 27 27"><rect x="6.500" y="2.500" width="14" height="8" rx="3" fill="#14171c" opacity="0.25" /><rect x="4" y="6.500" width="19" height="10" rx="3.500" fill="#14171c" opacity="0.5" /><rect x="1" y="11.500" width="25" height="13" rx="4.500" fill="#14171c" /><path d="M6 18h6.500" stroke="#ffffff" strokeWidth="1.800" strokeLinecap="round" /><path d="M16 16v4" stroke="#ffffff" strokeWidth="1.200" opacity="0.6" /><path d="M19 18h2.500" stroke="#ffffff" strokeWidth="1.800" strokeLinecap="round" /></svg></div><div style={{ fontSize: "36px", fontWeight: "600", letterSpacing: "-0.02em" }}>Sonner SSR</div></div><div style={{ position: "absolute", left: "60px", top: "164px", width: "1090px", font: "500 118px/0.98 'Host Grotesk', -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif", letterSpacing: "-0.052em", whiteSpace: "pre-line", textWrap: "balance" }}>{v.words}</div><svg aria-hidden="true" width="1200" height="630" viewBox="0 0 1200 630" fill="none" style={{ position: "absolute", left: "0", top: "0" }}><defs><linearGradient id="ray" gradientUnits="userSpaceOnUse" x1="560" y1="0" x2="790" y2="0"><stop offset="0" stopColor="#7ab8ff" /><stop offset="0.55" stopColor="#ffffff" /><stop offset="1" stopColor="#ffd9a8" /></linearGradient><filter id="soft" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="7" /></filter></defs><g filter="url(#soft)" opacity="0.9"><path d="M560 488.0C640 482.0 668 376.0 790 428.0" stroke="url(#ray)" strokeWidth="1.10" opacity="0.40" /><path d="M560 490.6C640 490.9 668 388.6 790 436.9" stroke="url(#ray)" strokeWidth="1.31" opacity="0.48" /><path d="M560 493.1C640 499.7 668 401.1 790 445.7" stroke="url(#ray)" strokeWidth="1.53" opacity="0.56" /><path d="M560 495.7C640 508.6 668 413.7 790 454.6" stroke="url(#ray)" strokeWidth="1.74" opacity="0.64" /><path d="M560 498.3C640 517.4 668 426.3 790 463.4" stroke="url(#ray)" strokeWidth="1.96" opacity="0.71" /><path d="M560 500.9C640 526.3 668 438.9 790 472.3" stroke="url(#ray)" strokeWidth="2.17" opacity="0.79" /><path d="M560 503.4C640 535.1 668 451.4 790 481.1" stroke="url(#ray)" strokeWidth="2.39" opacity="0.87" /><path d="M560 506.0C640 544.0 668 464.0 790 490.0" stroke="url(#ray)" strokeWidth="2.60" opacity="0.95" /><path d="M560 508.6C640 552.9 668 476.6 790 498.9" stroke="url(#ray)" strokeWidth="2.39" opacity="0.87" /><path d="M560 511.1C640 561.7 668 489.1 790 507.7" stroke="url(#ray)" strokeWidth="2.17" opacity="0.79" /><path d="M560 513.7C640 570.6 668 501.7 790 516.6" stroke="url(#ray)" strokeWidth="1.96" opacity="0.71" /><path d="M560 516.3C640 579.4 668 514.3 790 525.4" stroke="url(#ray)" strokeWidth="1.74" opacity="0.64" /><path d="M560 518.9C640 588.3 668 526.9 790 534.3" stroke="url(#ray)" strokeWidth="1.53" opacity="0.56" /><path d="M560 521.4C640 597.1 668 539.4 790 543.1" stroke="url(#ray)" strokeWidth="1.31" opacity="0.48" /><path d="M560 524.0C640 606.0 668 552.0 790 552.0" stroke="url(#ray)" strokeWidth="1.10" opacity="0.40" /></g><g><path d="M560 488.0C640 482.0 668 376.0 790 428.0" stroke="url(#ray)" strokeWidth="1.10" opacity="0.40" /><path d="M560 490.6C640 490.9 668 388.6 790 436.9" stroke="url(#ray)" strokeWidth="1.31" opacity="0.48" /><path d="M560 493.1C640 499.7 668 401.1 790 445.7" stroke="url(#ray)" strokeWidth="1.53" opacity="0.56" /><path d="M560 495.7C640 508.6 668 413.7 790 454.6" stroke="url(#ray)" strokeWidth="1.74" opacity="0.64" /><path d="M560 498.3C640 517.4 668 426.3 790 463.4" stroke="url(#ray)" strokeWidth="1.96" opacity="0.71" /><path d="M560 500.9C640 526.3 668 438.9 790 472.3" stroke="url(#ray)" strokeWidth="2.17" opacity="0.79" /><path d="M560 503.4C640 535.1 668 451.4 790 481.1" stroke="url(#ray)" strokeWidth="2.39" opacity="0.87" /><path d="M560 506.0C640 544.0 668 464.0 790 490.0" stroke="url(#ray)" strokeWidth="2.60" opacity="0.95" /><path d="M560 508.6C640 552.9 668 476.6 790 498.9" stroke="url(#ray)" strokeWidth="2.39" opacity="0.87" /><path d="M560 511.1C640 561.7 668 489.1 790 507.7" stroke="url(#ray)" strokeWidth="2.17" opacity="0.79" /><path d="M560 513.7C640 570.6 668 501.7 790 516.6" stroke="url(#ray)" strokeWidth="1.96" opacity="0.71" /><path d="M560 516.3C640 579.4 668 514.3 790 525.4" stroke="url(#ray)" strokeWidth="1.74" opacity="0.64" /><path d="M560 518.9C640 588.3 668 526.9 790 534.3" stroke="url(#ray)" strokeWidth="1.53" opacity="0.56" /><path d="M560 521.4C640 597.1 668 539.4 790 543.1" stroke="url(#ray)" strokeWidth="1.31" opacity="0.48" /><path d="M560 524.0C640 606.0 668 552.0 790 552.0" stroke="url(#ray)" strokeWidth="1.10" opacity="0.40" /></g></svg><div style={{ position: "absolute", left: "64px", top: "464px", width: "500px", height: "84px", boxSizing: "border-box", display: "flex", alignItems: "center", gap: "0", padding: "0 28px", borderRadius: "20px", background: "#14171c", boxShadow: "0 24px 50px -20px rgba(4,8,14,0.8)", font: "500 24.5px 'JetBrains Mono', ui-monospace, monospace", letterSpacing: "-0.03em", whiteSpace: "pre" }}>{v.code.map((c, cKey) => <Fragment key={cKey}><span style={{ color: `${c.color}` }}>{c.text}</span></Fragment>)}</div><div style={{ position: "absolute", left: "786px", top: "414px", width: "350px", borderRadius: "30px", background: "rgba(252,252,253,0.94)", color: "#14171c", boxShadow: "0 0 0 2px rgba(255,226,190,0.9), 0 0 46px rgba(255,205,150,0.6), 0 30px 60px -24px rgba(4,8,14,0.7)" }}><div style={{ display: "flex", alignItems: "center", gap: "18px", padding: "22px 22px 20px" }}><div style={{ flex: "none", width: "66px", height: "66px" }}><Icon kind={v.icon} flat={true} /></div><div style={{ minWidth: "0" }}><div style={{ fontSize: "28px", lineHeight: "1.2", fontWeight: "600", letterSpacing: "-0.02em", whiteSpace: "nowrap" }}>{v.title}</div><div style={{ marginTop: "4px", fontSize: "23px", lineHeight: "1.25", color: "#4b515c", whiteSpace: "nowrap" }}>{v.text}</div></div></div><div style={{ display: "flex", alignItems: "center", fontSize: "24px", fontWeight: "600" }}><div style={{ flex: "1", padding: "15px 0 17px", textAlign: "center", color: "#0a5fdc" }}>{v.yes}</div><div style={{ width: "1px", height: "30px", background: "#d3d7df" }} /><div style={{ flex: "1", padding: "15px 0 17px", textAlign: "center", fontWeight: "500" }}>{v.no}</div></div></div></div>);
-}
-}
+// The picture people see when a page is shared: one line of code, and what arrives on the phone.
+const find = (text) => samples.find(([, doc]) => JSON.stringify(doc).includes(text))[1];
+const onPhone = ["Maya Chen", "Refund $84.00", "Harbour Cup"].map(find);
+const loose = [["Rain at four", 864, 384, 0.76, 5], ["Atlantic 214", 574, 344, 0.95, -4]];
+const code = [["await ", "#c9a6ff"], ["toast", "#e9ecf1"], [".", "#aeb5c1"], ["send", "#8fbcff"], ["(", "#aeb5c1"], ["boardingPass", "#e9ecf1"], [")", "#aeb5c1"]];
+
+// Light leaves the code and opens towards the phone. The numbers look random and are always the same.
+const hues = ["#46b0ff", "#845cff", "#ff7a68", "#ffbe54", "#4ece80"];
+const some = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+const rays = Array.from({ length: 54 }, (_, i) => {
+  const from = 526 + (some(i, 3) - 0.5) * 26, to = -60 + (760 * (i + some(i, 1))) / 54, bend = 610 + some(i, 2) * 90;
+  return { d: `M500 ${from}C${bend} ${from} ${bend + 40} ${to} 1210 ${to}`, hue: hues[i % 5], wide: 1 + some(i, 5) * 1.6, at: 2 + some(i, 6) * 66, long: 9 + some(i, 7) * 12 };
+});
+const sparks = rays.map((r, i) => <path key={i} pathLength="100" d={r.d} stroke={r.hue} strokeWidth={r.wide * 1.5} strokeDasharray={r.long + " 200"} strokeDashoffset={-r.at} />);
+
+const font = "-apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif";
+const at = (left, top, more) => ({ position: "absolute", left, top, ...more });
+export const Share = () => (
+  <div style={{ position: "relative", width: 1200, height: 630, overflow: "hidden", background: "#0c0e13", color: "#ffffff", fontFamily: font }}>
+    <div style={at(0, 0, { right: 0, bottom: 0, background: "radial-gradient(520px 420px at 560px 530px, rgba(106,125,255,.5), rgba(132,92,255,.16) 52%, rgba(132,92,255,0)), radial-gradient(560px 520px at 1010px 300px, rgba(255,122,84,.3), rgba(255,122,84,0))" })} />
+    <svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" strokeLinecap="round" style={at(0, 0)}>
+      <filter id="soft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="6" /></filter>
+      <g opacity=".3">{rays.map((r, i) => <path key={i} d={r.d} stroke={r.hue} strokeWidth={r.wide} />)}</g>
+      <g filter="url(#soft)" opacity=".9">{sparks}</g>
+      <g>{sparks}</g>
+    </svg>
+    <div style={at(64, 56, { display: "flex", alignItems: "center", gap: 18 })}>
+      <svg width="66" height="66" viewBox="0 0 27 27" strokeLinecap="round">
+        <rect x="6.5" y="2.5" width="14" height="8" rx="3" fill="#5d6373" />
+        <rect x="4" y="6.5" width="19" height="10" rx="3.5" fill="#9aa1b1" />
+        <rect x="1" y="11.5" width="25" height="13" rx="4.5" fill="#ffffff" />
+        <path d="M6 18h6.5" stroke="#12141a" strokeWidth="1.8" />
+        <path d="M16 16v4" stroke="#12141a" strokeWidth="1.2" opacity="0.5" />
+        <circle cx="20.3" cy="18" r="1.5" fill="#2fbf6b" />
+      </svg>
+      <div style={{ fontSize: 36, fontWeight: 600, letterSpacing: "-0.02em" }}>Sonner SSR</div>
+    </div>
+    <div style={at(60, 176, { font: "500 88px/1 'Host Grotesk', " + font, letterSpacing: "-0.05em", whiteSpace: "pre-line" })}>{"Your notifications,\nserver-driven"}</div>
+    <div style={at(806, 30, { width: 308, height: 645, transform: "scale(1.17) rotate(5deg)", transformOrigin: "50% 0" })}><Phone docs={onPhone} /></div>
+    {loose.map(([text, left, top, scale, turn]) => (
+      <div key={text} style={at(left, top, { width: 392, height: 300, transform: `scale(${scale}) rotate(${turn}deg)`, filter: "drop-shadow(0 30px 40px rgba(0,0,0,.45))" })}><Live doc={find(text)} /></div>
+    ))}
+    <div style={at(64, 486, { height: 84, boxSizing: "border-box", display: "flex", alignItems: "center", padding: "0 28px", borderRadius: 20, background: "#171a20", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.14), 0 0 50px rgba(122,184,255,.28)", font: "500 23px 'JetBrains Mono', ui-monospace, monospace", letterSpacing: "-0.03em", whiteSpace: "pre" })}>
+      {code.map(([text, color], i) => <span key={i} style={{ color }}>{text}</span>)}
+    </div>
+  </div>
+);
