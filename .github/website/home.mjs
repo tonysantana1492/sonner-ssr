@@ -14,7 +14,7 @@ const control = async () => {
   await p.getByRole("switch").click(); await line("job.send('complete')"); await p.waitForTimeout(900); const off = await phone(); ok("no signal: frozen", off.includes("No signal") && off.includes("frozen") && !off.includes("Ready to watch"));
   await p.getByRole("switch").click(); await p.waitForTimeout(700); ok("signal back: up to date", (await phone()).includes("Ready to watch"));
   await line("job.dismiss()"); await p.waitForTimeout(700); ok("server takes it back", !(await phone()).includes("Ready to watch"));
-  await line("job.send('fail')"); await p.waitForTimeout(600); await p.getByRole("switch").evaluate(() => 0); await p.getByRole("button", { name: "Retry", exact: true }).last().evaluate((e) => e.click()); await p.waitForTimeout(300); ok("retry works", !(await phone()).includes("Stopped at"));
+  await line("job.send('fail')"); await p.waitForTimeout(600); await p.locator("section").filter({ has: p.getByRole("switch") }).getByRole("button", { name: "Retry", exact: true }).first().click(); await p.waitForTimeout(700); ok("retry works", !(await phone()).includes("Stopped at"));
   for (const s of ["React", "Vue", "Svelte", "Angular", "HTML"]) await p.getByRole("group", { name: "Framework" }).getByRole("button", { name: s, exact: true }).click(); for (const s of ["Python", "PHP", "Go", "Laravel"]) await p.getByRole("group", { name: "Server", exact: true }).getByRole("button", { name: s, exact: true }).click(); await p.waitForTimeout(150); const x = await p.locator("body").innerText(); ok("stacks", x.includes("host.show") && x.includes("Route::get"));
 };
 const answers = async () => {

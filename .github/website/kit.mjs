@@ -2,12 +2,16 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
+// GitHub Pages serves the site from this folder, so an address that skips it must fail here too.
+const folder = "/sonner-ssr/";
 const root = new URL("../../", import.meta.url).pathname;
 const pages = { Main: "index.html", Playground: "playground.html", Docs: "docs/index.html" };
 const types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", webp: "image/webp", jpg: "image/jpeg", json: "application/json", xml: "application/xml", txt: "text/plain" };
 const server = createServer((request, response) => {
   try {
-    let path = decodeURIComponent(new URL(request.url, "http://x").pathname).slice(1);
+    const { pathname } = new URL(request.url, "http://x");
+    if (!pathname.startsWith(folder)) throw Error("outside the site");
+    let path = decodeURIComponent(pathname.slice(folder.length));
     if (!path || path.endsWith("/")) path += "index.html";
     if (path.includes("..")) throw Error("path");
     const body = readFileSync(root + path);
@@ -19,7 +23,7 @@ const server = createServer((request, response) => {
   }
 }).listen(0, "127.0.0.1");
 await new Promise((done) => server.once("listening", done));
-export const base = process.env.SITE_URL ?? `http://127.0.0.1:${server.address().port}/`;
+export const base = process.env.SITE_URL ?? `http://127.0.0.1:${server.address().port}${folder}`;
 const browser = await chromium.launch();
 let failed = 0;
 export const ok = (name, pass, detail = "") => {
