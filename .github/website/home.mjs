@@ -6,6 +6,7 @@ const wait = (p, ms) => p.waitForTimeout(ms);
 const says = async (p) => (await server(p).innerText()).replace(/\n/g, " ");
 
 // Presses an icon in the dock and measures when the choice, the code and the card change.
+const live = 'section[aria-label^="Notifications"]';
 const press = (p, name, title) =>
   p.evaluate(
     ([name, title]) =>
@@ -16,7 +17,9 @@ const press = (p, name, title) =>
         const frame = () => {
           const t = Math.round(performance.now() - start);
           if (out.selected === undefined && button.getAttribute("aria-pressed") === "true") out.selected = t;
-          const seen = [...document.querySelectorAll("[aria-live=polite]")].some((e) => e.innerText.includes(title) && +getComputedStyle(e).opacity > 0.5);
+          // The words are on the page's own notification, and nothing around them hides them.
+          const shown = (e) => { let o = 1; for (; e; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o > 0.5; };
+          const seen = [...document.querySelectorAll('section[aria-label^="Notifications"] [data-part]')].some((e) => e.innerText.includes(title) && shown(e));
           if (seen && t > 120) out.seen = t;
           if (out.seen || t > 4000) {
             out.pressed = dock.filter((b) => b.getAttribute("aria-pressed") === "true").length;
@@ -38,25 +41,32 @@ const hero = (width, options) => async () => {
   for (const [name, action, result] of [["Message", "Like", "You liked"], ["Approval", "Reject", "Deploy stopped"], ["Warning", "Make room", "12 GB freed"]]) {
     await press(p, name, "");
     await wait(p, 1800);
-    await p.getByRole("button", { name: action, exact: true }).first().click();
-    await wait(p, 600);
-    ok(`hero ${width} ${action}`, (await p.locator("body").innerText()).includes(result));
+    await p.locator(live).locator(`:not([inert] *) > button:text-is("${action}")`).last().click();
+    await wait(p, 1800);
+    ok(`hero ${width} ${action}`, (await p.locator(live).allInnerTexts()).join().includes(result));
+    ok(`hero ${width} the server heard ${action}`, (await p.locator("#press ~ div [role=status]").innerText()) === "Received: " + action);
   }
 };
 const control = async () => {
   const p = await open("Main", 1440, 1000), signal = p.getByRole("switch", { name: "Phone has signal" });
   const line = async (name, ms = 900) => { await p.getByRole("button", { name }).click(); await wait(p, ms); };
   const phone = () => signal.evaluate((e) => e.closest("section").innerText);
-  // Light runs along the bar of a job that goes on, and rests when it stops.
-  const runs = () => signal.evaluate((e) => document.getAnimations().filter((x) => x.animationName === "run" && x.playState === "running" && e.closest("section").contains(x.effect.target)).length);
+  // Light runs along the bar of a job that goes on, and rests when it stops. The copy of the old card, on its way out, does not count.
+  const runs = () => signal.evaluate((e) => document.getAnimations().filter((x) => x.animationName === "run" && x.playState === "running" && e.closest("section").contains(x.effect.target) && !x.effect.target.closest("[inert]")).length);
   await line("job.progress(38)", 500);
   ok("the bar keeps moving", (await runs()) === 1, await runs());
   await line("job.send('fail')", 500);
   ok("a stopped bar rests", (await runs()) === 0, await runs());
   await line("job.send('complete')");
   ok("server completes", (await phone()).includes("Ready to watch"));
-  await line("job.progress(38)", 500);
-  ok("server rewinds", /\d+%/.test(await phone()) && !(await phone()).includes("Ready to watch"));
+  await line("job.progress(38)", 0);
+  let words = "";
+  for (let i = 0; i < 20; i++) {
+    await wait(p, 150);
+    words = await phone();
+    if (/\d+%/.test(words) && !words.includes("Ready to watch")) break;
+  }
+  ok("server rewinds", /\d+%/.test(words) && !words.includes("Ready to watch"), words.slice(0, 200));
   await signal.click();
   await line("job.send('complete')");
   ok("no signal: frozen", (await phone()).includes("No signal") && !(await phone()).includes("Ready to watch"));
@@ -238,7 +248,7 @@ const scroll = async () => {
   ok("hidden at rest", !(await on()));
   await p.mouse.move(600, 400);
   await p.mouse.wheel(0, 900);
-  await wait(p, 400);
+  for (let i = 0; i < 12 && !((await on()) && (await top()) > 500); i++) await wait(p, 100);
   ok("shows while scrolling", (await on()) && (await top()) > 500);
   await wait(p, 1500);
   ok("goes away", !(await on()));
@@ -323,9 +333,38 @@ const upload = async () => {
   const r = await press(p, "Upload", "product-film.mp4");
   ok("hero upload is seen", r.seen < 2500, JSON.stringify(r));
 };
+// Only the digits of a percentage move: the words around them stay sharp and in place, and rest as plain text.
+const wheels = async () => {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const p = await open("Main", 1440, 900, { reducedMotion });
+    await press(p, "Upload", "Uploading");
+    const r = await p.evaluate(() => new Promise((done) => {
+      const out = { words: [], turned: 0, moving: 0, faded: 0 }, start = performance.now();
+      const frame = () => {
+        const e = [...document.querySelectorAll('section[aria-label^="Notifications"] [data-part^=description]')].find((x) => /^Upload/.test(x.innerText) && !x.closest("[data-ghost]"));
+        const text = e?.innerText ?? "";
+        if (text && out.words.at(-1) !== text) out.words.push(text);
+        if (/^Uploading, [1-9]/.test(text)) {
+          const c = getComputedStyle(e);
+          if (+c.opacity < 0.99 || !/none|blur\(0px\)/.test(c.filter)) out.faded++;
+          out.turned += e.querySelectorAll(".odo").length;
+          out.moving += e.getAnimations({ subtree: true }).filter((x) => x.animationName === "odo").length;
+        }
+        if (performance.now() - start < 6000) requestAnimationFrame(frame);
+        else { out.left = e?.childElementCount; done(out); }
+      };
+      frame();
+    }));
+    const still = reducedMotion === "reduce";
+    ok("a percentage stays sharp, " + reducedMotion, !r.faded && r.words.length > 6 && r.words.at(-1) === "Upload complete", JSON.stringify(r));
+    ok("its digits " + (still ? "do not turn" : "turn") + ", " + reducedMotion, still ? !r.moving : r.moving > 5, JSON.stringify(r));
+  }
+};
 const place = async (options, width = 1440) => {
   const p = await open("Main", width, 900, options);
   await to(p, /Put it where/, 90);
+  // The page sends one by itself when it opens; these checks count their own.
+  await p.getByRole("button", { name: "Clear", exact: true }).click();
   await wait(p, 900);
   return p;
 };
@@ -407,5 +446,5 @@ const pages = async () => {
   const wrong = await p.evaluate(async () => { let bad = 0; const from = performance.now(); while (performance.now() - from < 600) { await new Promise(requestAnimationFrame); if (document.body.innerText.includes("the message is gone")) bad++; } return bad; });
   ok("no verdict before the page moves", !wrong, wrong);
 };
-await run({ gallery, updates, upload, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+await run({ gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();

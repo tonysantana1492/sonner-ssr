@@ -1,4 +1,5 @@
 import { asset } from "./asset.js";
+import { ROLL, roll, sameWords } from "./roll.js";
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)', TIME = 520;
 export const local = (path) => (path.startsWith("/img/") ? asset(path) : path);
 class Note {
@@ -45,7 +46,7 @@ if (/flight-fly/.test(b.url)) e.dataset.fly = b.url; return mark(e, wide ? 'phot
 if (b.kind === 'progress') {
 const e = this.el('div', 'display:flex;align-items:center;gap:10px;min-height:20px'), track = this.el('div', 'flex:1;height:5px;border-radius:3px;overflow:hidden;background:' + look.hair), bar = this.el('div', 'height:100%;border-radius:3px;background:' + look.fill + ';width:' + b.value + '%');
 track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuenow', b.value); track.setAttribute('aria-label', b.label ?? 'Progress'); bar.dataset.bar = b.value; if (b.value < 100 && doc.type !== 'error' && doc.type !== 'warning') track.className = 'run'; track.append(bar); e.append(track);
-if (b.label) e.append(this.el('span', 'font-size:13px;font-variant-numeric:tabular-nums;color:' + look.quiet, b.label)); return mark(e, 'progress', 'progress');
+if (b.label) e.dataset.label = b.label, e.append(this.el('span', 'font-size:13px;font-variant-numeric:tabular-nums;color:' + look.quiet, b.label)); return mark(e, 'progress', 'progress');
 }
 if (b.kind === 'divider') return mark(this.el('div', flow === 'row' ? 'flex:none;align-self:stretch;width:1px;background:' + look.hair : 'height:1px;margin:' + (b.size ?? 8) + 'px 0;background:' + look.hair), 'divider');
 if (b.kind === 'spacer') return this.el('div', 'flex:none;width:' + (flow === 'row' ? b.size ?? 8 : 0) + 'px;height:' + (flow === 'row' ? 0 : b.size ?? 8) + 'px');
@@ -93,25 +94,27 @@ const x = this.el('button', 'position:absolute;right:0;top:0;width:44px;height:4
 return { inner, look, a };
 }
 calm() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
-parts() { const base = this.card.getBoundingClientRect(), out = {}; this.card.firstChild?.querySelectorAll('[data-part]').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width) out[e.dataset.part] = { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, sign: e.dataset.sign, bar: e.querySelector?.('[data-bar]')?.dataset.bar }; }); return { base, out }; }
+parts() { const base = this.card.getBoundingClientRect(), out = {}; this.card.firstChild?.querySelectorAll('[data-part]').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width) out[e.dataset.part] = { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, sign: e.dataset.sign, words: /^(title|description|text|badge)/.test(e.dataset.part), label: e.dataset.label, bar: e.querySelector?.('[data-bar]')?.dataset.bar }; }); return { base, out }; }
 fly(e) { const url = this.files[e.dataset.fly][0] + encodeURIComponent('<!--' + Math.random() + '-->'), i = new Image(); i.src = url; i.decode().catch(() => {}).then(() => { e.src = url; }); }
 morph(change) {
 if (!this.card || this.calm()) { change(); this.owner.sized?.(this); return; }
 const old = this.parts(), card = this.card, k = old.base.width / (card.offsetWidth || 1) || 1, w0 = card.offsetWidth, h0 = card.offsetHeight, before = card.firstChild, ghost = before.cloneNode(true), radius = getComputedStyle(card).borderRadius;
 card.getAnimations().filter((x) => x.id === 'size').forEach((x) => x.cancel()); change();
-const now = this.parts(), inner = card.firstChild, w = card.offsetWidth, h = card.offsetHeight;
+const now = this.parts(), same = (o, n) => o.sign === n.sign || (o.words && sameWords(o.sign, n.sign)), quick = performance.now() - (this.rolled ?? -1e4) < ROLL - 80, inner = card.firstChild, w = card.offsetWidth, h = card.offsetHeight;
 if (!this.owner.sized) {
 card.style.width = w0 + 'px'; card.style.height = h0 + 'px'; const start = card.getBoundingClientRect(), dx = (old.base.left - start.left) / k, dy = (old.base.top - start.top) / k; card.style.width = this.wide; card.style.height = ''; inner.style.width = w + 'px';
 const run = card.animate([{ width: w0 + 'px', height: h0 + 'px', borderRadius: radius, transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { width: w + 'px', height: h + 'px', borderRadius: card.style.borderRadius, transform: 'none' }], { duration: TIME, easing: EASE }); run.id = 'size'; run.onfinish = () => { inner.style.width = ''; };
 } else this.owner.sized(this);
 card.querySelectorAll('[data-ghost]').forEach((x) => x.remove());
 ghost.dataset.ghost = ''; ghost.inert = true; ghost.setAttribute('aria-hidden', 'true'); Object.assign(ghost.style, { position: 'absolute', left: 0, top: 0, width: w0 + 'px', pointerEvents: 'none' });
-ghost.querySelectorAll('[data-part]').forEach((e) => { const n = now.out[e.dataset.part]; if (n && n.sign === e.dataset.sign) e.style.visibility = 'hidden'; });
+ghost.querySelectorAll('[data-part]').forEach((e) => { const n = now.out[e.dataset.part]; if (n && same(old.out[e.dataset.part] ?? n, n)) e.style.visibility = 'hidden'; });
 card.append(ghost); ghost.animate([{ opacity: 1, filter: 'blur(0)' }, { opacity: 0, filter: 'blur(5px)' }], { duration: 200, easing: 'ease-out', fill: 'forwards' }).onfinish = () => ghost.remove();
 let step = 0;
 inner.querySelectorAll('[data-part]').forEach((e) => {
 const n = now.out[e.dataset.part], o = old.out[e.dataset.part]; if (!n || e.parentElement.closest('[data-part]')) return; e.style.transformOrigin = '0 0';
-if (o && o.sign === n.sign) e.animate([{ transform: 'translate(' + (o.x - n.x) / k + 'px,' + (o.y - n.y) / k + 'px)' + (/^(media|photo)/.test(e.dataset.part) ? ' scale(' + o.w / n.w + ',' + o.h / n.h + ')' : '') }, { transform: 'none' }], { duration: TIME, easing: EASE });
+const kept = o && same(o, n), was = kept && (n.label ? o.label : o.sign), to = n.label ?? n.sign;
+if (kept && was && sameWords(was, to) && !quick) { roll(n.label ? e.lastChild : e, was, to); this.rolled = performance.now(); }
+if (kept) e.animate([{ transform: 'translate(' + (o.x - n.x) / k + 'px,' + (o.y - n.y) / k + 'px)' + (/^(media|photo)/.test(e.dataset.part) ? ' scale(' + o.w / n.w + ',' + o.h / n.h + ')' : '') }, { transform: 'none' }], { duration: TIME, easing: EASE });
 else e.animate([{ opacity: 0, filter: 'blur(5px)', transform: 'translateY(6px)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: 400, delay: 110 + 40 * step++, easing: 'ease-out', fill: 'backwards' });
 const bar = e.querySelector('[data-bar]'); if (bar && o?.bar) bar.animate([{ width: o.bar + '%' }, { width: bar.dataset.bar + '%' }], { duration: 800, easing: EASE });
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { base, end, ok, open, run } from "./kit.mjs";
 const files = ["index.html", "playground.html", ...readdirSync(new URL("../../docs", import.meta.url)).map((f) => "docs/" + f)];
@@ -10,6 +11,17 @@ const links = async () => {
   }
   for (const url of seen) if (!(await fetch(url)).ok) bad.push(url);
   ok("every local link and file exists", !bad.length, bad.join(" "));
+};
+const credit = async () => {
+  for (const file of ["index.html", "playground.html", "docs/index.html"]) {
+    const html = readFileSync(new URL("../../" + file, import.meta.url), "utf8");
+    ok("made by, " + file, /A project by <a href="https:\/\/tonysantana\.dev"[^>]*>Tony Santana</.test(html));
+    const at = html.match(/assets\/(?:site\.css|\w+\.js)\?v=\w+/g) ?? [];
+    ok("new files get a new address, " + file, at.length === 2 && at.every((x) => {
+      const [name, v] = x.split("?v=");
+      return createHash("sha256").update(readFileSync(new URL("../../" + name, import.meta.url))).digest("hex").startsWith(v);
+    }), at.join(" "));
+  }
 };
 const old = async () => {
   for (const [hash, to] of [["playground", "playground.html"], ["agent", "docs/set-up-with-ai.html"], ["installation", "docs/index.html"], ["troubleshooting", "docs/troubleshooting.html"], ["playground?flow=1", "playground.html#flow"], ["playground?agent=1", "docs/approvals-and-forms.html"], ["playground?templates=demo", "playground.html"], ["playground?json=1", "docs/your-own-design.html"], ["playground?d=abc", "studio.html#playground?d=abc"]]) {
@@ -44,7 +56,7 @@ const browse = async () => {
 const plain = async () => {
   for (const [name, text] of [["Main", "Your notifications, server-driven"], ["Playground", "Make a notification"], ["docs/redirects.html", "Redirects"]]) {
     const p = await open("studio.html", 1300, 900);
-    await p.route("**/assets/*.js", (r) => r.abort());
+    await p.route("**/assets/*.js*", (r) => r.abort());
     await p.goto(base + ({ Main: "index.html", Playground: "playground.html" }[name] ?? name));
     ok("server HTML shows " + name, (await p.locator("h1").innerText()).replace(/\s+/g, " ").includes(text), await p.locator("h1").innerText());
     await p.close();
@@ -95,5 +107,5 @@ const lost = async () => {
     await p.close();
   }
 };
-await run({ links, old, browse, plain, search, lost });
+await run({ links, credit, old, browse, plain, search, lost });
 await end();
