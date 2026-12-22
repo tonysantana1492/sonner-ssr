@@ -92,6 +92,9 @@ try {
         await new Promise(requestAnimationFrame);
         const panel = window.panels(name)[0];
         const ghost = panel.querySelector('.qa-ghost');
+        // Rewind instead of racing the clock. A slow machine can miss the first frames.
+        for (const x of panel.getAnimations({ subtree: true })) if (x.id === 'ssr-motion') x.currentTime = 0;
+        const first = panel.offsetHeight;
         const samples = [];
         const until = performance.now() + 700;
         while (performance.now() < until) {
@@ -100,6 +103,7 @@ try {
         }
         return {
           height,
+          first,
           samples,
           hidden: ghost?.getAttribute('aria-hidden'),
           inert: ghost?.inert,
@@ -111,7 +115,7 @@ try {
     );
     const end = start.samples.at(-1);
     assert.ok(end > start.height + 30, name + ' grows ' + JSON.stringify(start));
-    assert.ok(start.samples[0] < start.height + (end - start.height) * 0.6, name + ' starts near the old height');
+    assert.ok(Math.abs(start.first - start.height) <= 1, name + ' starts at the old height ' + JSON.stringify(start));
     assert.ok(
       start.samples.every((h, i, all) => !i || h >= all[i - 1] - 1),
       name + ' grows without jumping',
