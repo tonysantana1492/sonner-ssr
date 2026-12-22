@@ -1,11 +1,11 @@
 'use client';
-import { Component, createRef, type ReactNode, type Ref } from 'react';
-import { FlashViewport, toast, useSonner, sonnerAdapter } from './sonner.js';
+import { Component, createRef, isValidElement, useSyncExternalStore, type ReactNode, type Ref } from 'react';
+import { FlashViewport, toast, sonnerAdapter, type ToastT } from './sonner.js';
 import { FlashReceiver } from './client.js';
 import { createFlash, type Flash } from './core.js';
 import type { Delivery } from './transport.js';
 import { Quick, type Buttons } from './quick.mjs';
-import { viewport, statusIcon } from './presets.mjs';
+import { statusIcon } from './presets.mjs';
 import {
   parseNotification,
   notificationTitle,
@@ -97,12 +97,14 @@ function Body({
   preview = false,
   simulate,
   anchor,
+  onExpire,
 }: {
   doc: NotificationJSON;
   event: Flash;
   anchor?: Ref<HTMLDivElement> | undefined;
   preview?: boolean;
   simulate?: Simulate | undefined;
+  onExpire?: (() => void) | undefined;
 }) {
   const b = doc.behavior ?? {};
   return (
@@ -110,7 +112,8 @@ function Body({
       event={event}
       preview={preview}
       simulate={simulate}
-      close={() => {
+      close={(auto) => {
+        if (auto) onExpire?.();
         if (!preview) toast.dismiss(event.id);
       }}
       quick={{
@@ -157,8 +160,10 @@ class Carry extends Component<{ doc: NotificationJSON; render: (anchor: Ref<HTML
     return this.props.render(this.anchor);
   }
 }
+// The id in the document names the card, so sending it again updates that card.
+const named = (doc: NotificationJSON, event: Flash) => (doc.id ? { ...event, id: doc.id } : event);
 function asFlash(doc: NotificationJSON) {
-  return createFlash(doc.type, notificationTitle(doc), { duration: doc.behavior?.duration ?? 4000 });
+  return named(doc, createFlash(doc.type, notificationTitle(doc), { duration: doc.behavior?.duration ?? 4000 }));
 }
 export function NotificationPreview({ notification, simulate }: { notification: unknown; simulate?: Simulate }) {
   const doc = parseNotification(notification),
@@ -180,39 +185,62 @@ export function NotificationPreview({ notification, simulate }: { notification: 
     </div>
   );
 }
-const prefix = 'json:';
 export function showNotification(
   input: unknown,
-  options: { event?: Flash; simulate?: Simulate; instanceKey?: string; localViewport?: boolean } = {},
+  options: {
+    event?: Flash;
+    simulate?: Simulate;
+    instanceKey?: string;
+    /** Every card now uses the mounted viewport. Kept so existing calls compile. */
+    localViewport?: boolean;
+    /** Someone closed the card. Not called when its time runs out. */
+    onClose?: () => void;
+  } = {},
 ) {
   const doc = parseNotification(input),
-    event = options.event ?? asFlash(doc),
-    a = doc.appearance ?? {};
-  const toasterId =
-    prefix + JSON.stringify([a.position ?? 'bottom-right', a.mobile ?? null, a.theme ?? 'system', a.limit ?? 3]);
+    event = options.event ?? asFlash(doc);
+  let expired = false;
   return toast[doc.type](
     <Carry
       doc={doc}
       render={(anchor) => (
         <Body
-          key={options.instanceKey ?? event.id}
+          key={options.instanceKey ?? event.id + event.issuedAt}
           doc={doc}
           event={event}
           simulate={options.simulate}
           anchor={anchor}
+          onExpire={() => {
+            expired = true;
+          }}
         />
       )}
     />,
     {
       ...view(doc),
       id: event.id,
-      ...(!options.localViewport && { toasterId }),
+      onDismiss: () => expired || options.onClose?.(),
       ...(doc.behavior?.closeButton !== undefined && { closeButton: doc.behavior.closeButton }),
       icon: null,
       duration: Infinity,
     },
   );
 }
+const mediaQuery = (query: string) => {
+  const subscribe = (fn: () => void) => {
+    const list = matchMedia(query);
+    list.addEventListener('change', fn);
+    return () => list.removeEventListener('change', fn);
+  };
+  return () =>
+    useSyncExternalStore(
+      subscribe,
+      () => matchMedia(query).matches,
+      () => false,
+    );
+};
+const useMobile = mediaQuery('(max-width: 600px)'),
+  useDark = mediaQuery('(prefers-color-scheme: dark)');
 export function JsonHost({
   deliveries = [],
   documents = {},
@@ -220,32 +248,30 @@ export function JsonHost({
   deliveries?: Delivery[];
   documents?: Record<string, NotificationJSON>;
 }) {
-  const { toasts } = useSonner();
-  const ids = new Set(
-    toasts.flatMap((t) =>
-      t.toasterId?.startsWith(prefix) && /^json:\[[a-z0-9",\-]+\]$/.test(t.toasterId) ? [t.toasterId] : [],
-    ),
-  );
+  const mobile = useMobile(),
+    dark = useDark();
+  // Cards differ in theme and limit, yet one position is always one stack.
+  const arrange = ({ title }: ToastT) => {
+    if (!isValidElement<{ doc: NotificationJSON }>(title) || title.type !== Carry) return;
+    const { position = 'bottom-right', mobile: small, theme, limit = 3 } = title.props.doc.appearance ?? {};
+    return {
+      position: (mobile && small) || position,
+      theme: theme && theme !== 'system' ? theme : dark ? ('dark' as const) : ('light' as const),
+      limit,
+    };
+  };
   const groups = deliveries.filter(
     (d) => Object.hasOwn(documents, d.event.id) && documents[d.event.id]?.behavior?.grouping,
   );
   const rest = deliveries.filter((d) => !groups.includes(d));
   const render = (event: Flash) => {
     const doc = Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
-    if (doc) showNotification(doc, { event });
+    if (doc) showNotification(doc, { event: named(doc, event) });
     else sonnerAdapter()(event);
   };
   return (
     <>
-      <FlashViewport closeButton />
-      {Array.from(ids, (id) => {
-        try {
-          const [position, mobile, theme, limit] = JSON.parse(id.slice(prefix.length));
-          return <FlashViewport key={id} id={id} {...viewport({ position, mobile, theme, limit })} />;
-        } catch {
-          return null;
-        }
-      })}
+      <FlashViewport closeButton arrange={arrange} />
       <FlashReceiver deliveries={groups} dedupeMs={800} adapter={render} />
       <FlashReceiver deliveries={rest} adapter={render} />
     </>

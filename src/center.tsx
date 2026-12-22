@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
+import { uid } from './uid.js';
 import type { Design } from './studio.js';
 import { createPresetAdapter } from './presets.mjs';
 type Entry = { event: Flash; read: boolean };
@@ -64,7 +65,7 @@ function History({ storageKey, design = {}, limit = 40 }: Props) {
             key={event.id}
             onClick={() => {
               set((prev) => prev.map((x) => (x.event.id === event.id ? { event, read: true } : x)));
-              createPresetAdapter(design.preset ?? 'native', { design })({ ...event, id: crypto.randomUUID() });
+              createPresetAdapter(design.preset ?? 'native', { design })({ ...event, id: uid() });
             }}
           >
             {!read && '● '}

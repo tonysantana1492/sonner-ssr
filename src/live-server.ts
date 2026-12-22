@@ -1,4 +1,5 @@
-import { parseFrame, parseFlow, actions, transition, progress, validName, type Frame } from './flow.js';
+import { parseFrame, parseFlow, actions, transition, progress, validId, validName, type Frame } from './flow.js';
+import { readCommand } from './body.js';
 import { parseNotification, composeNotification, type NotificationJSON, type MessageInput } from './json.js';
 
 export function createJob(
@@ -7,7 +8,7 @@ export function createJob(
   persistence?: { restore?: Frame; save: (frame: Frame, previous: number) => void },
 ) {
   const flow = parseFlow(input);
-  if (!validName(id)) throw TypeError('Invalid job id');
+  if (!validId(id)) throw TypeError('Invalid job id');
   const listeners = new Set<(f: Frame) => void>();
   function frame(state: string, notification: NotificationJSON | null, seq: number, done = false): Frame {
     return { id, state, notification, seq, done, sentAt: Date.now() };
@@ -19,20 +20,26 @@ export function createJob(
     latest = parseFrame(persistence.restore);
     if (latest.id !== id || !Object.hasOwn(flow.states, latest.state)) throw TypeError('Invalid checkpoint');
   } else persistence?.save(structuredClone(latest), 0);
+  // First sequence that shows the current state. Ticks after it keep the same buttons.
+  let opened = latest.seq;
   let pending = false;
-  function publish(state: string, doc: NotificationJSON | null, done = false) {
-    if (pending) throw Error('Action in progress');
-    if (latest.done) throw Error('Job closed');
-    if (doc)
-      for (const button of actions(doc)) {
-        if (button.type === 'custom') {
-          if (done || !button.value || button.close !== false) throw TypeError('Invalid action for live state');
-          transition(flow, state, button.value);
-        }
+  // Worker updates that arrive while an action is handled. They run in order when it settles.
+  let waiting: { run: () => unknown; tick: boolean }[] = [];
+  function verify(state: string, doc: NotificationJSON, done: boolean) {
+    for (const button of actions(doc)) {
+      if (button.type === 'custom') {
+        if (done || !button.value || button.close !== false) throw TypeError('Invalid action for live state');
+        transition(flow, state, button.value);
       }
+    }
+  }
+  function publish(state: string, doc: NotificationJSON | null, done = false, tick = false) {
+    if (latest.done) throw Error('Job closed');
+    if (doc) verify(state, doc, done);
     const next = frame(state, doc, latest.seq + 1, done);
     persistence?.save(structuredClone(next), latest.seq);
     latest = next;
+    if (!tick) opened = next.seq;
     for (const fn of listeners) {
       try {
         fn(structuredClone(latest));
@@ -54,6 +61,30 @@ export function createJob(
       !Object.keys(next.on).length,
     );
   }
+  function whenIdle(run: () => Frame, tick = false) {
+    if (!pending) return run();
+    // Only the last of several consecutive ticks matters.
+    if (tick && waiting.at(-1)?.tick) waiting.pop();
+    waiting.push({ run, tick });
+    return structuredClone(latest);
+  }
+  // Every waiting update gets its turn. Returns the first failure, such as a store that cannot save.
+  function settle() {
+    pending = false;
+    const updates = waiting;
+    waiting = [];
+    const failures: unknown[] = [];
+    for (const { run } of updates) {
+      if (latest.done) break;
+      try {
+        run();
+      } catch (error) {
+        // The action moved the job to a state where this update no longer applies.
+        if (!(error instanceof TypeError)) failures.push(error);
+      }
+    }
+    return failures;
+  }
   function subscribe(fn: (frame: Frame) => void) {
     if (!latest.done) listeners.add(fn);
     try {
@@ -68,11 +99,13 @@ export function createJob(
   }
   function stream(signal?: AbortSignal) {
     let stop = () => {};
+    let flush = () => {};
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         const encode = new TextEncoder();
         let timer: ReturnType<typeof setInterval> | undefined;
         let closed = false;
+        let latestUnsent: Frame | undefined;
         const close = () => {
           if (!closed) {
             stop();
@@ -81,12 +114,18 @@ export function createJob(
         };
         const emit = (value: Frame) => {
           if (closed) return;
-          if ((controller.desiredSize ?? 0) < -8) {
-            close();
+          // Every frame is a full snapshot. A reader that falls behind only needs the last one.
+          if (latestUnsent || (controller.desiredSize ?? 0) < -8) {
+            latestUnsent = value;
             return;
           }
           controller.enqueue(encode.encode('id: ' + value.seq + '\ndata: ' + JSON.stringify(value) + '\n\n'));
           if (value.done) close();
+        };
+        flush = () => {
+          const value = latestUnsent;
+          latestUnsent = undefined;
+          if (value) emit(value);
         };
         stop = () => {
           closed = true;
@@ -104,6 +143,10 @@ export function createJob(
         }, 15000);
         subscribe(emit);
       },
+      // Called once the reader has drained the queue.
+      pull() {
+        flush();
+      },
       cancel() {
         stop();
       },
@@ -120,7 +163,8 @@ export function createJob(
     if (
       pending ||
       latest.done ||
-      seq !== latest.seq ||
+      seq < opened ||
+      seq > latest.seq ||
       !latest.notification ||
       !actions(latest.notification).some((a) => a.type === 'custom' && a.value === event)
     )
@@ -130,7 +174,11 @@ export function createJob(
   return {
     stream,
     subscribe,
-    send,
+    send(event: string, result?: NotificationJSON) {
+      if (!Object.values(flow.states).some((s) => Object.hasOwn(s.on, event))) transition(flow, latest.state, event);
+      const doc = result === undefined ? undefined : parseNotification(result);
+      return whenIdle(() => send(event, doc));
+    },
     snapshot: () => structuredClone(latest),
     action(event: string, seq: number) {
       check(event, seq);
@@ -139,25 +187,43 @@ export function createJob(
     async dispatch(event: string, seq: number, handle: (event: string, frame: Frame) => Promise<void>) {
       check(event, seq);
       pending = true;
+      let next: Frame;
       try {
         await handle(event, structuredClone(latest));
-      } finally {
-        pending = false;
+        next = send(event);
+      } catch (error) {
+        settle();
+        throw error;
       }
-      return send(event);
+      const failures = settle();
+      if (failures.length) throw failures[0];
+      return next;
     },
     progress(value: number) {
       if (!latest.notification) throw Error('Job closed');
-      return publish(latest.state, progress(latest.notification, value));
+      progress(latest.notification, value);
+      return whenIdle(
+        () => publish(latest.state, progress(latest.notification as NotificationJSON, value), false, true),
+        true,
+      );
     },
-    update(doc: unknown) {
-      return publish(latest.state, parseNotification(doc));
+    update(input: unknown) {
+      const doc = parseNotification(input),
+        { state } = latest;
+      verify(state, doc, false);
+      return whenIdle(() => {
+        // Content written for one state must not replace the buttons of the next.
+        if (latest.state !== state) throw TypeError('State changed');
+        return publish(state, doc);
+      });
     },
-    finish(doc: unknown) {
-      return publish(latest.state, parseNotification(doc), true);
+    finish(input: unknown) {
+      const doc = parseNotification(input);
+      verify(latest.state, doc, true);
+      return whenIdle(() => publish(latest.state, doc, true));
     },
     dismiss() {
-      return publish(latest.state, null, true);
+      return whenIdle(() => publish(latest.state, null, true));
     },
   };
 }
@@ -199,7 +265,9 @@ export function liveRoutes({
         return new Response(null, { status: 415 });
       const job = await resolve(req);
       if (!job) return new Response(null, { status: 404 });
-      const command = await req.json().catch(() => null);
+      const body = await readCommand(req);
+      if (body instanceof Response) return body;
+      const command = body.command as { id: string; event: string; seq: number } | null;
       if (
         !command ||
         command.id !== job.snapshot().id ||
@@ -245,7 +313,7 @@ export async function redisSubscriber(
   receive: (frame: Frame) => void,
   onError: (error: unknown) => void,
 ) {
-  if (!validName(id)) throw TypeError('Invalid job id');
+  if (!validId(id)) throw TypeError('Invalid job id');
   const channel = 'sonner-ssr:live:' + id;
   let latest = 0;
   function listen(value: string) {

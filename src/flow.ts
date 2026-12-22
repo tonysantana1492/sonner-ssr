@@ -25,6 +25,10 @@ export function validName(key: unknown): key is string {
     key !== 'prototype'
   );
 }
+// Tasks usually come with their own key, such as a UUID or a row number.
+export function validId(id: unknown): id is string {
+  return typeof id === 'string' && /^[\w-]{1,64}$/.test(id) && !Object.hasOwn(Object.prototype, id);
+}
 export function walk(doc: NotificationJSON, visit: (b: Block) => void) {
   function each(blocks: Block[]) {
     for (const block of blocks) {
@@ -100,6 +104,8 @@ export function transition(flow: Flow, state: string, event: string) {
 }
 export function progress(input: NotificationJSON, value: number) {
   const doc = structuredClone(input);
+  // Workers divide, so 33.3 is normal. Out of range values still fail validation.
+  if (Number.isFinite(value)) value = Math.round(value);
   let found = false;
   walk(doc, (b) => {
     if (b.kind === 'progress') {
@@ -114,7 +120,7 @@ export function parseFrame(raw: unknown): Frame {
   const f = typeof raw === 'string' ? JSON.parse(raw) : raw;
   record(f, ['id', 'seq', 'state', 'sentAt', 'done', 'notification']);
   if (
-    !validName(f.id) ||
+    !validId(f.id) ||
     !Number.isSafeInteger(f.seq) ||
     f.seq < 1 ||
     !Number.isSafeInteger(f.sentAt) ||

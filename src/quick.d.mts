@@ -5,11 +5,12 @@ export type Buttons = (items: JsonAction[], layout?: string, labels?: boolean) =
 export function Quick(props: {
   event: Flash;
   quick: object;
-  close: () => void;
+  /** The argument is true when the reading time ran out. */
+  close: (expired?: boolean) => void;
   simulate?: ((a: JsonAction) => unknown) | undefined;
   preview: boolean;
   renderBody: (buttons: Buttons) => ReactNode;
   renderExpanded: (buttons: Buttons) => ReactNode;
   renderIcon: (icon: JsonAction['icon']) => ReactNode;
 }): ReactNode;
-export function execute(action: JsonAction, event:Flash): Promise<unknown>;
+export function execute(action: JsonAction, event: Flash): Promise<unknown>;

@@ -1,3 +1,4 @@
+import { uid } from './uid.js';
 export type Kind = 'success' | 'info' | 'warning' | 'error';
 export type Metadata = Readonly<Record<string, string | boolean | number | null>>;
 export interface Options {
@@ -66,7 +67,7 @@ export function createFlash(type: Kind, title: string, options: Options = {}, tt
     ...options,
     type,
     title,
-    id: options.id ?? crypto.randomUUID(),
+    id: options.id ?? uid(),
     issuedAt,
     expiresAt: issuedAt + ttl * 1000,
   };

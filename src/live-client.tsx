@@ -6,6 +6,7 @@ import { showNotification } from './json-client.js';
 import { toast } from './renderer.js';
 import { execute } from './quick.mjs';
 import { parseFrame, type Frame } from './flow.js';
+import { openStream } from './stream.js';
 export type Command = { id: string; seq: number; event: string };
 type Options = {
   onAction?: (command: Command) => unknown;
@@ -21,18 +22,26 @@ export function createLiveReceiver(options: Options = {}) {
   return (input: unknown) => receive(parseFrame(input));
 }
 function frameReceiver(options: Options) {
-  const seen = new Map<string, number>();
+  const seen = new Map<string, { seq: number; closed?: string }>();
   return (f: Frame) => {
-    if (f.seq <= (seen.get(f.id) ?? 0)) {
+    const last = seen.get(f.id);
+    if (last && f.seq <= last.seq) {
       diagnostic('Ignored stale update ' + f.id + ' #' + f.seq);
       return false;
     }
     const { notification: doc, id, seq } = f;
-    if (doc) {
+    const entry: { seq: number; closed?: string } = { seq };
+    // Someone closed this card. It returns with the next state or the result, not with the next tick.
+    if (doc && !f.done && last?.closed === f.state) entry.closed = f.state;
+    else if (doc) {
       const event = createFlash(doc.type, notificationTitle(doc), { id, duration: doc.behavior?.duration ?? 4000 });
       showNotification(doc, {
         event,
         instanceKey: id + ':' + f.state,
+        onClose: () => {
+          const now = seen.get(id);
+          if (now) now.closed = f.state;
+        },
         simulate: (a) => {
           if (a.type !== 'custom') return execute(a, event);
           if (!options.onAction || !a.value) throw Error('Action not connected');
@@ -40,7 +49,7 @@ function frameReceiver(options: Options) {
         },
       });
     } else toast.dismiss(id);
-    seen.set(id, seq);
+    seen.set(id, entry);
     if (seen.size > 256) seen.delete(seen.keys().next().value ?? id);
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail: f }));
     options.onFrame?.(f);
@@ -49,26 +58,28 @@ function frameReceiver(options: Options) {
 }
 export function connectLive(url: string, options: Options = {}) {
   const receive = frameReceiver({ onAction: (cmd) => postAction(url, cmd), ...options });
-  const s = new EventSource(url);
   let current: string | undefined;
-  s.onmessage = (e) => {
+  const message = (data: string) => {
     try {
-      const frame = parseFrame(e.data);
+      const frame = parseFrame(data);
       const { id, done } = frame;
       if (!receive(frame)) return;
       current = id;
-      if (done) s.close();
+      if (done) stop();
     } catch (err) {
       diagnostic('Invalid update');
       options.onError?.(err);
     }
   };
-  s.onerror = (e) => {
-    diagnostic('Stream disconnected');
-    options.onError?.(e);
-  };
+  const stop = openStream(url, {
+    message,
+    error(e) {
+      diagnostic('Stream disconnected');
+      options.onError?.(e);
+    },
+  });
   return () => {
-    s.close();
+    stop();
     if (current) toast.dismiss(current);
   };
 }

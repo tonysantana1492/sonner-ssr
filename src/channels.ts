@@ -1,7 +1,8 @@
 import { parseNotification, notificationTitle } from './json.js';
 import { actions, walk } from './flow.js';
 export type Channel = 'toast' | 'inbox' | 'push' | 'email' | 'slack' | 'discord';
-export function payload(input: unknown) {
+/** Relative links only work on your site. Pass its address as base to resolve them for other channels. */
+export function payload(input: unknown, base?: string) {
   const notification = parseNotification(input),
     lines: string[] = [];
   walk(notification, (b) => {
@@ -13,13 +14,14 @@ export function payload(input: unknown) {
     body: lines.join('\n'),
     links: actions(notification)
       .filter((a) => a.url)
-      .map(({ label, url }) => ({ label, url })),
+      .map(({ label, url }) => ({ label, url: base ? new URL(url as string, base).href : url })),
   };
 }
 type Adapter = (message: ReturnType<typeof payload>) => unknown;
-export function createNotifier(adapters: Partial<Record<Channel, Adapter>>) {
+export function createNotifier(adapters: Partial<Record<Channel, Adapter>>, { base }: { base?: string } = {}) {
+  if (base) new URL(base);
   return async function notify(input: unknown, channels: Channel[]) {
-    const message = payload(input);
+    const message = payload(input, base);
     return Promise.all(
       [...new Set(channels)].map(async (channel) => {
         const deliver = adapters[channel];
@@ -34,12 +36,14 @@ export function createNotifier(adapters: Partial<Record<Channel, Adapter>>) {
     );
   };
 }
+// Slack reads these three as markup, including links and mentions of a whole channel.
+const literal = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter {
   return async ({ title, body, links }) => {
     const text = [title, body, ...links.map((l) => l.label + ' ' + l.url)].filter(Boolean).join('\n');
     const data =
       channel === 'slack'
-        ? { text, mrkdwn: false, unfurl_links: false, unfurl_media: false }
+        ? { text: literal(text), mrkdwn: false, unfurl_links: false, unfurl_media: false }
         : { content: text, allowed_mentions: { parse: [] } };
     const response = await fetch(endpoint, {
       method: 'POST',

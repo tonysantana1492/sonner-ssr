@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createJob, liveRoutes, toast as liveToast } from 'sonner-ssr/live/server';
+import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server';
+import { agentTemplate } from 'sonner-ssr/agent';
+import { template } from 'sonner-ssr/designer';
+import { parseFlow, parseFrame } from 'sonner-ssr/flow';
+import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
+import { createFlash } from 'sonner-ssr/core';
+
+const origin = 'https://app.test';
+const post = (routes, body) =>
+  routes.POST(
+    new Request(origin, {
+      method: 'POST',
+      duplex: 'half',
+      headers: { origin, 'content-type': 'application/json' },
+      body,
+    }),
+  );
+
+test('worker updates wait while an action is handled, whether it fails or succeeds', async () => {
+  const declined = createJob(template());
+  let settle;
+  const click = declined.dispatch('cancel', 1, () => new Promise((_, reject) => (settle = reject)));
+  declined.progress(40);
+  declined.progress(80);
+  declined.send('complete');
+  assert.equal(declined.snapshot().seq, 1);
+  assert.throws(() => declined.send('unknown'), TypeError);
+  settle(Error('declined'));
+  await assert.rejects(click, /declined/);
+  // One tick and the result. The tick in between was replaced.
+  assert.deepEqual([declined.snapshot().state, declined.snapshot().seq], ['ready', 3]);
+
+  const cancelled = createJob(template());
+  const done = cancelled.dispatch('cancel', 1, async () => {
+    cancelled.send('complete');
+  });
+  await done;
+  assert.equal(cancelled.snapshot().notification, null);
+});
+
+const button = (value) => ({ kind: 'actions', items: [{ type: 'custom', label: value, value, close: false }] });
+const message = (text, ...blocks) => ({ version: 1, type: 'info', content: [{ kind: 'title', text }, ...blocks] });
+const pausable = () => ({
+  version: 1,
+  initial: 'working',
+  states: {
+    working: { notification: message('Working', button('pause')), on: { pause: 'paused' } },
+    paused: { notification: message('Paused', button('resume')), on: { resume: 'working' } },
+  },
+});
+
+test('a store that fails once does not lock the job or hide the first error', async () => {
+  let broken = false;
+  const saved = [];
+  const save = (frame) => {
+    if (broken) throw Error('disk');
+    saved.push(frame.seq);
+  };
+  const job = createJob(pausable(), 'job', { save });
+  await assert.rejects(
+    job.dispatch('pause', 1, async () => {
+      broken = true;
+    }),
+    /disk/,
+  );
+  broken = false;
+  assert.equal((await job.dispatch('pause', 1, async () => {})).state, 'paused');
+
+  await assert.rejects(
+    job.dispatch('resume', 2, async () => {
+      job.update(message('Still paused', button('resume')));
+      broken = true;
+      throw Error('declined');
+    }),
+    /declined/,
+  );
+  broken = false;
+  // One update that cannot be saved does not take the next one with it.
+  let left = 1;
+  const other = createJob(pausable(), 'other', {
+    save(frame) {
+      if (frame.seq > 2 && left-- > 0) throw Error('disk');
+    },
+  });
+  await assert.rejects(
+    other.dispatch('pause', 1, async () => {
+      other.send('resume');
+      other.finish(message('Done'));
+    }),
+    /disk/,
+  );
+  assert.ok(other.snapshot().done);
+});
+
+test('content waiting for one state never replaces the buttons of the next', async () => {
+  const job = createJob(pausable());
+  await job.dispatch('pause', 1, async () => {
+    job.update(message('Working, step 2'));
+    // A mistake is reported to the caller even while an action runs.
+    assert.throws(() => job.finish(message('Done', button('open'))), /Invalid action/);
+    assert.throws(() => job.update(message('Next', button('open'))), TypeError);
+  });
+  assert.deepEqual(job.snapshot().notification, parseFlow(pausable()).states.paused.notification);
+});
+
+test('a tick keeps the buttons on screen valid, a new state or document does not', async () => {
+  const job = createJob(template());
+  const { seq } = job.snapshot();
+  job.progress(10);
+  job.progress(20);
+  await job.dispatch('cancel', seq, async () => {});
+  assert.ok(job.snapshot().done);
+  const other = createJob(template());
+  other.update(other.snapshot().notification);
+  assert.throws(() => other.action('cancel', 1), /stale/);
+  assert.throws(() => other.action('cancel', 3), /stale/);
+  other.send('fail');
+  assert.throws(() => other.action('cancel', 2), /stale/);
+});
+
+test('a burst keeps the stream open and ends with the latest frame', async () => {
+  const job = createJob(template());
+  const reader = job.stream().body.getReader();
+  for (let i = 1; i <= 60; i++) job.progress(i);
+  job.send('complete');
+  const frames = [];
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read())
+    frames.push(parseFrame(new TextDecoder().decode(chunk.value).split('data: ')[1]));
+  assert.ok(frames.length < 20);
+  assert.equal(frames.at(-1).state, 'ready');
+  assert.deepEqual(
+    frames.map((f) => f.seq),
+    frames.map((f) => f.seq).sort((a, b) => a - b),
+  );
+});
+
+test('progress accepts fractions and still rejects values outside the range', () => {
+  const job = createJob(template());
+  assert.equal(job.progress(100 / 3).notification.content[1].value, 33);
+  for (const value of [101, -1, Number.NaN]) assert.throws(() => job.progress(value));
+});
+
+test('job ids can be UUIDs and row numbers', () => {
+  for (const id of ['4f1c0a52-6f6b-4f0e-9d3c-0c5f1f7f0a11', '1042', 'job_1']) {
+    assert.equal(parseFrame(createJob(template(), id).snapshot()).id, id);
+    assert.equal(createAgentJob(agentTemplate(), id).snapshot().id, id);
+  }
+  for (const id of ['', 'a b', '../x', 'constructor', '__proto__', 'x'.repeat(65)])
+    assert.throws(() => createJob(template(), id), /job id/);
+});
+
+test('an agent summary completes whatever its length and spacing', async () => {
+  for (const summary of ['a'.repeat(230) + '\n', 'a'.repeat(230) + ' '.repeat(600) + 'b', 'done']) {
+    const job = createAgentJob(agentTemplate(), 'job');
+    await job.respond({ id: 'job', seq: 1, event: 'approve', answers: { target: 'New branch' } }, async () => {});
+    job.complete(summary);
+    const text = job
+      .snapshot()
+      .notification.content.slice(1)
+      .map((b) => b.text)
+      .join('');
+    assert.equal(text.replace(/\s/g, ''), summary.replace(/\s/g, ''));
+  }
+});
+
+test('both routes reject a large body before reading all of it', async () => {
+  const live = createJob(template()),
+    agent = createAgentJob(agentTemplate(), 'job');
+  for (const routes of [
+    liveRoutes({ resolve: async () => live, handle: async () => {} }),
+    agentRoutes({ origin, resolve: async () => agent, handle: async () => {} }),
+  ]) {
+    let sent = 0;
+    const body = new ReadableStream({
+      pull(c) {
+        if (++sent > 100) c.close();
+        else c.enqueue(new Uint8Array(65536).fill(32));
+      },
+    });
+    assert.equal((await post(routes, body)).status, 413);
+    assert.ok(sent < 10);
+    assert.equal((await post(routes, '{')).status, 400);
+    assert.equal((await post(routes, 'null')).status, 400);
+  }
+});
+
+test('Slack text is escaped and relative links resolve against the site', async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response();
+  });
+  const doc = {
+    version: 1,
+    type: 'info',
+    content: [
+      { kind: 'title', text: '<!channel> A & B' },
+      { kind: 'actions', items: [{ type: 'link', label: 'View', url: '/orders/1' }] },
+    ],
+  };
+  const channels = { slack: webhook('slack', origin), discord: webhook('discord', origin) };
+  await createNotifier(channels, { base: 'https://shop.test/app/' })(doc, ['slack', 'discord']);
+  assert.equal(sent[0].text, '&lt;!channel&gt; A &amp; B\nView https://shop.test/orders/1');
+  assert.equal(sent[1].content, '<!channel> A & B\nView https://shop.test/orders/1');
+  assert.equal(payload(doc).links[0].url, '/orders/1');
+  assert.throws(() => createNotifier({}, { base: 'shop' }));
+});
+
+test('ids do not depend on a secure context', (t) => {
+  // Browsers only offer randomUUID on HTTPS pages and localhost.
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  t.after(() => delete crypto.randomUUID);
+  const ids = new Set(Array.from({ length: 50 }, () => createFlash('info', 'Saved').id));
+  assert.equal(ids.size, 50);
+});
+
+test('a finished live job keeps its own document', () => {
+  const job = liveToast.live('Working');
+  job.progress(12.5);
+  assert.equal(job.success('Ready', { behavior: { duration: 9000 } }).notification.behavior.duration, 9000);
+});

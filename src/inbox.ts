@@ -148,13 +148,21 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       }
     draw();
   }
-  function save() {
+  let timer: number | undefined;
+  function store(leaving = false) {
+    clearTimeout(timer);
+    timer = undefined;
     if (config.persist)
       try {
+        // Signing out may have erased the history already. Do not write it back.
+        if (leaving && localStorage.getItem(key) === null) return;
         localStorage.setItem(key, JSON.stringify(items));
       } catch (e) {
         onError?.(e);
       }
+  }
+  function save() {
+    store();
     draw();
   }
   function add(x: Notice) {
@@ -169,7 +177,18 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       seq: x.seq ?? 0,
       read: false,
     };
-    if (!valid(entry) || items.some((i) => i.id === entry.id && entry.seq > 0 && i.seq >= entry.seq)) return;
+    const old = items.find((i) => i.id === entry.id);
+    if (!valid(entry) || (old && entry.seq > 0 && old.seq >= entry.seq)) return;
+    // A progress tick is not news. It keeps the place and the read mark, and is stored at most once a second.
+    const words = (title: string) => title.replace(/\d+/g, '0');
+    if (old && entry.seq > 0 && old.active && entry.active && words(old.title) === words(entry.title)) {
+      const changed = old.title !== entry.title;
+      old.title = entry.title;
+      old.seq = entry.seq;
+      if (changed) draw();
+      timer ??= window.setTimeout(() => store(), 1000);
+      return;
+    }
     items = [entry, ...items.filter((i) => i.id !== entry.id)].slice(0, config.limit);
     save();
   }
@@ -194,6 +213,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   });
   listen('sonner-ssr:clear', (s) => {
     if (s === scope) {
+      clearTimeout(timer);
+      timer = undefined;
       items = [];
       draw();
     }
@@ -209,6 +230,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   load();
   return () => {
     controller.abort();
+    if (timer !== undefined) store(true);
     box.remove();
   };
 }
