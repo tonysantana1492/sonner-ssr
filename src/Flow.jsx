@@ -188,7 +188,7 @@ export function Flow({ blocks, kinds, at, live, fit, room, undo, redo, pick, mov
                 {b.art && <span className="fl-art"><Icon kind={b.icon} flat={true} /></span>}
                 <span className="fl-words"><b>{b.title}</b>{b.text && <span>{b.text}</span>}</span>
               </button>
-              {b.bar !== null && <span className="fl-bar"><i style={{ width: b.bar + "%" }} /></span>}
+              {b.bar !== null && <span className={b.bar < 100 && b.type !== "error" && b.type !== "warning" ? "fl-bar run" : "fl-bar"}><i style={{ width: b.bar + "%" }} /></span>}
               {b.ports.map((o, i) => (
                 <div key={i} className="fl-row" style={{ height: ROW }}>
                   <span className={o.then ? "fl-then" : "fl-key"}>{o.label}</span>

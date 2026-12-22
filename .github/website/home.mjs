@@ -47,6 +47,12 @@ const control = async () => {
   const p = await open("Main", 1440, 1000), signal = p.getByRole("switch", { name: "Phone has signal" });
   const line = async (name, ms = 900) => { await p.getByRole("button", { name }).click(); await wait(p, ms); };
   const phone = () => signal.evaluate((e) => e.closest("section").innerText);
+  // Light runs along the bar of a job that goes on, and rests when it stops.
+  const runs = () => signal.evaluate((e) => document.getAnimations().filter((x) => x.animationName === "run" && x.playState === "running" && e.closest("section").contains(x.effect.target)).length);
+  await line("job.progress(38)", 500);
+  ok("the bar keeps moving", (await runs()) === 1, await runs());
+  await line("job.send('fail')", 500);
+  ok("a stopped bar rests", (await runs()) === 0, await runs());
   await line("job.send('complete')");
   ok("server completes", (await phone()).includes("Ready to watch"));
   await line("job.progress(38)", 500);
@@ -158,6 +164,7 @@ const designs = async () => {
 };
 const calm = async () => {
   const p = await open("Main", 1440, 900, { reducedMotion: "reduce" }), st = p.locator(stage).first(), group = p.getByRole("group", { name: "What it takes care of" });
+  ok("reduced motion keeps bars still", await p.evaluate(() => !document.getAnimations().some((x) => x.animationName === "run")));
   const r = await press(p, "Error", "Payment declined");
   ok("reduced motion shows at once", r.seen < 700, JSON.stringify(r));
   for (const [name, text] of moments.filter(([n]) => ["Turns", "Keeps", "Holds"].includes(n))) {
@@ -227,30 +234,63 @@ const scroll = async () => {
   const phone = await open("Main", 390, 844, { hasTouch: true, isMobile: true });
   ok("touch keeps its own", !(await phone.locator(".bar").count()));
 };
-// The assistant section sits right after the first screen and copies the newest skill.
+// The assistant section is a terminal: one press copies the whole message, runs the commands and says where to paste.
 const skill = async () => {
   const p = await open("Main", 1440, 1000), box = p.locator("#ai"), asked = [];
   await p.evaluate(() => { globalThis.took = ""; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { globalThis.took = t; } }, configurable: true }); });
   await p.route("https://raw.githubusercontent.com/**", (r) => { asked.push(r.request().url()); return asked.length < 2 ? r.fulfill({ body: "# The newest skill", headers: { "access-control-allow-origin": "*" } }) : r.abort(); });
   await p.getByRole("link", { name: "Set it up with AI" }).click();
-  await wait(p, 900);
+  await wait(p, 1200);
   ok("the button leads to it", await box.evaluate((e) => Math.abs(e.getBoundingClientRect().top) < 90));
-  ok("second on the page", await box.evaluate((e) => [...e.parentElement.querySelectorAll(":scope > section")].indexOf(e) <= 1));
-  const took = () => p.evaluate(() => globalThis.took), ways = box.getByRole("group", { name: "How to get the skill" });
-  await box.getByRole("button", { name: /^Copy \/plugin install/ }).click();
-  ok("plugin line", (await took()) === "/plugin install sonner-ssr@sonner-ssr");
-  await ways.getByRole("button", { name: /^Cursor/ }).click();
-  await box.getByRole("button", { name: /^Copy npx/ }).click();
-  ok("skills line", (await took()) === "npx skills add tonysantana1492/sonner-ssr");
+  ok("after what your server needs to say", await box.evaluate((e) => e.previousElementSibling.innerText.includes("Whatever your server needs to say")));
+  const words = await box.innerText();
+  ok("shows no long message", words.length < 600 && !words.includes("llms.txt"), words);
+  for (const name of ["Claude Code", "Codex", "Cursor"]) ok("shows " + name, await box.getByRole("listitem").filter({ hasText: name }).locator("svg").isVisible());
+  const took = async (name) => { await box.getByRole("button", { name: new RegExp("^" + name) }).click(); await wait(p, 500); return p.evaluate(() => globalThis.took); };
+  ok("copies the setup", (await took("Set it up")).startsWith("Set up Sonner SSR in this project"));
+  ok("says where to paste", (await box.getByRole("status").innerText()) .startsWith("Copied. Now paste it in your AI agent."));
+  await wait(p, 6000);
+  ok("runs the commands", (await box.locator(".con-run").innerText()).includes("npx sonner-ssr init --dry-run") && (await box.locator(".con-run").innerText()).includes("Your server can send notifications"));
+  ok("copies the migration", (await took("Migrate")).includes("npx sonner-ssr migrate --dry-run"));
+  ok("copies the question", (await took("Check if it fits")).includes("tell me if it fits"));
   ok("asks GitHub only when pressed", !asked.length);
-  await ways.getByRole("button", { name: "No install" }).click();
-  await box.getByRole("button", { name: "Copy the skill" }).click();
-  await wait(p, 500);
-  ok("copies the newest", (await took()).endsWith("# The newest skill"));
-  await wait(p, 2300);
-  await box.getByRole("button", { name: "Copy the skill" }).click();
-  await wait(p, 500);
-  ok("without GitHub it copies the address", (await took()).startsWith("Read https://raw.githubusercontent.com/"), await took());
+  ok("copies the newest skill", (await took("Teach the skill")).endsWith("# The newest skill"));
+  ok("without GitHub it copies the address", (await took("Teach the skill")).startsWith("Read https://raw.githubusercontent.com/"));
+  await p.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error("no"); }; globalThis.byHand = ""; document.execCommand = () => { globalThis.byHand = document.activeElement.value; return true; }; });
+  await took("Migrate");
+  ok("copies another way when the clipboard is closed", (await p.evaluate(() => globalThis.byHand)).startsWith("Move this project") && (await box.getByRole("status").innerText()).startsWith("Copied"));
+  await p.evaluate(() => { document.execCommand = () => false; });
+  await took("Migrate");
+  ok("says when the copy is blocked", (await box.getByRole("status").innerText()).startsWith("Your browser blocked the copy"));
+  const still = await open("Main", 390, 844, { reducedMotion: "reduce" });
+  await still.locator("#ai").getByRole("button", { name: /^Migrate/ }).click();
+  await wait(still, 200);
+  ok("with reduced motion it is all there at once", (await still.locator(".con-run").innerText()).includes("Every toast moved"));
 };
-await run({ gallery, stack, scroll, skill, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+// A phone feels what it receives. The page never vibrates by itself, nor on a computer.
+const haptics = async () => {
+  const listen = () => { globalThis.felt = []; Object.defineProperty(Navigator.prototype, "vibrate", { value: (beats) => felt.push(beats.length) && true, configurable: true, writable: true }); };
+  for (const [name, options, on] of [["phone", { hasTouch: true, isMobile: true }, true], ["computer", {}, false]]) {
+    const p = await open("Main", 390, 844, options);
+    await p.evaluate(listen);
+    await wait(p, 1500);
+    ok(name + " stays still by itself", !(await p.evaluate(() => felt.length)));
+    for (const [button, beats] of [["Success", 3], ["Error", 5], ["Message", 3]]) {
+      await p.evaluate(() => { felt.length = 0; });
+      await press(p, button, "");
+      await wait(p, 900);
+      const felt = await p.evaluate(() => globalThis.felt.join());
+      ok(`${name} ${button}`, felt === (on ? String(beats) : ""), felt);
+    }
+    const flip = p.getByRole("switch", { name: "Vibrate the phone" });
+    await p.evaluate(() => { felt.length = 0; });
+    await flip.click();
+    await wait(p, 1500);
+    ok(name + " switched off", (await flip.getAttribute("aria-checked")) === "false" && !(await p.evaluate(() => felt.length)));
+    await flip.click();
+    await wait(p, 1500);
+    ok(name + " switched on", (await p.evaluate(() => felt.length)) === (on ? 1 : 0));
+  }
+};
+await run({ gallery, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();

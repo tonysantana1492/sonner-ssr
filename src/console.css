@@ -1,0 +1,40 @@
+/* The assistant section: a Mac terminal, as drawn in the design. */
+.con{box-sizing:border-box;padding:clamp(72px,8.5vw,128px) 0;color:#fff}
+.con-in{box-sizing:border-box;max-width:1312px;margin:0 auto;padding:0 24px}
+.con-win{overflow:hidden;border-radius:14px;background:#0e1117;color:#dfe3ea;box-shadow:0 0 0 .5px rgba(0,0,0,.7),inset 0 0 0 1px rgba(255,255,255,.13),0 50px 90px -30px rgba(2,8,14,.85);font:400 17px/1.75 'JetBrains Mono',ui-monospace,Menlo,monospace;letter-spacing:0}
+.con-top span{position:absolute;left:80px;right:80px;color:#a9b1be;font-size:14px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.con-top{position:relative;display:flex;align-items:center;height:46px;padding:0 17px;background:#1b1f28;box-shadow:inset 0 -1px 0 #05070a}
+.con-split{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr)}
+.con-menu p{margin:0;padding:0 14px 8px;color:#a3acba}.con-menu p b{color:#7fe3a3}
+.con-menu{padding:20px 14px 22px;border-right:1px solid #272c37}
+.con-run{min-height:350px;box-sizing:border-box;padding:22px 28px 22px}
+.con button{display:flex;align-items:center;gap:13px;box-sizing:border-box;width:100%;min-height:62px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:#dfe3ea;font:500 19px/1.3 'JetBrains Mono',ui-monospace,Menlo,monospace;text-align:left;cursor:pointer}
+.con button>i{flex:none;width:13px;color:#8fbcff;font-style:normal;font-weight:700;opacity:0}
+.con button>span{flex:1;min-width:0}
+.con button>em{flex:none;display:flex;align-items:center;gap:8px;color:#a3acba;font-size:15px;font-style:normal;font-weight:400}
+.con button[aria-pressed=true]{background:#1c2a44;color:#fff}.con button[aria-pressed=true]>i{opacity:1}.con button[aria-pressed=true]>em{color:#dfe3ea}
+.con button[data-done=yes]>em{color:#7fe3a3}
+.con button:focus-visible{outline:2px solid #8fbcff;outline-offset:-2px}
+.con button:active{background:#243659}
+@media (hover:hover){.con button:hover{background:#1a2130}.con button[aria-pressed=true]:hover{background:#223354}}
+.con-line{display:flex;gap:12px;min-height:30px}.con-line>b{flex:none;width:11px;font-weight:700}.con-line>span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.con-caret{display:inline-block;width:10px;height:21px;margin:0 0 -4px 2px;background:#dfe3ea}
+.con-end{display:flex;align-items:center;gap:14px;min-height:72px;box-sizing:border-box;padding:12px 22px;border-top:1px solid #272c37;background:#12161e;color:#c4cbd6;font-size:19px;line-height:1.4;font-weight:500}
+.con-end[data-done=yes]{background:#12351f;border-color:#1f5a35;color:#fff}
+.con-end>svg{flex:none}.con-end>span{flex:1;min-width:0}.con-end>.con-keys{flex:none;display:flex;gap:6px}
+.con-end kbd{padding:3px 9px 4px;border-radius:7px;background:rgba(255,255,255,.14);color:#fff;font:500 16px/1.3 'JetBrains Mono',ui-monospace,monospace}
+.con-dock{display:flex;gap:clamp(12px,2vw,26px);width:max-content;max-width:100%;box-sizing:border-box;margin:26px auto 0;padding:13px clamp(14px,2vw,24px) 11px;border-radius:26px;background:rgba(255,255,255,.76);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);color:#14171c;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.9),0 18px 40px -16px rgba(2,12,18,.6);list-style:none}
+.con-dock li{display:flex;flex-direction:column;align-items:center;gap:6px;font:500 14px/1.3 -apple-system,BlinkMacSystemFont,'Inter',system-ui,sans-serif;white-space:nowrap}
+.con-dock li>span{display:grid;place-items:center;width:62px;height:62px;border-radius:16px;background:#fff;box-shadow:0 0 0 .5px rgba(16,24,40,.14),0 6px 12px -6px rgba(16,24,40,.4)}
+.con-dock svg{width:37px;height:37px}
+.con-dock[data-hop] li>span{animation:conHop 760ms cubic-bezier(.3,.7,.4,1) calc(var(--n)*80ms)}
+.con-end[data-done=no]{background:#4a1a17;border-color:#7a2f29;color:#fff}
+.con button[data-done=no]>em{color:#ff9d95}
+.con h2{margin:0;font:500 clamp(40px,5.75vw,84px)/1 'Host Grotesk','Inter',system-ui,sans-serif;letter-spacing:-.045em}
+.con-win{margin-top:clamp(28px,3.4vw,48px)}
+@keyframes conBlink{50%{opacity:0}}@keyframes conHop{0%,100%{transform:none}30%{transform:translateY(-24px)}58%{transform:none}76%{transform:translateY(-9px)}}
+.con-caret{animation:conBlink 1.1s steps(1) infinite}
+@media (max-width:899px){.con-split{grid-template-columns:minmax(0,1fr)}.con-menu{border-right:0;border-bottom:1px solid #272c37;padding:12px 8px}.con-win{font-size:14.5px;line-height:1.65}.con button{min-height:54px;padding:0 10px;font-size:17px}.con-run{min-height:350px;padding:16px 18px}.con-line{gap:9px;min-height:24px}.con-caret{height:18px}.con-end{padding:12px 18px;font-size:16px}.con-end kbd{display:none}.con-in{padding:0 16px}.con-title{padding:0 8px}}
+@media (max-width:479px){.con-dock{gap:9px;padding:11px 12px 9px;border-radius:22px}.con-dock li{font-size:12px}.con-dock li>span{width:52px;height:52px;border-radius:14px}.con-dock svg{width:31px;height:31px}}
+@media (max-width:359px){.con-dock{gap:7px;padding:9px 9px 8px}.con-dock li{width:44px;font-size:11px;white-space:normal;text-align:center}.con-dock li>span{width:44px;height:44px}.con-dock svg{width:27px;height:27px}}
+@media (prefers-reduced-motion:reduce){.con *{animation:none!important;transition:none!important}}

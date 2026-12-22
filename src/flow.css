@@ -78,3 +78,5 @@
 .chip[aria-pressed=true]{background:#fff;color:#14171c;box-shadow:0 0 0 1px rgba(16,24,40,.1),0 1px 3px rgba(16,24,40,.12)}
 .chip svg{color:#98a1b0;transition:color 200ms}.chip[aria-pressed=true] svg{color:var(--lit)}
 @media (max-width:759px){.sendrow{flex-wrap:wrap}.send{flex:1 1 100%;justify-content:space-between}.send .fly{order:3;flex:1 1 100%;width:100%}.chip{flex:1 1 0;justify-content:center;padding:0 8px}.send{flex-wrap:wrap}}
+.unfelt{margin:0 0 14px;color:#4b515c;font-size:15px;line-height:1.4;text-align:right}@media (max-width:759px){.unfelt{text-align:left}}
+@media (max-width:759px){.send{display:grid;grid-template-columns:1fr 1fr}.send .seat6{width:100%}.send .fly{grid-column:1/-1}}
