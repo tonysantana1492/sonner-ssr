@@ -1,3 +1,5 @@
+<img src="https://tonysantana1492.github.io/sonner-ssr/icon-192.png" width="72" height="72" alt="">
+
 # Sonner SSR
 
 [Try Agents & Inbox](https://tonysantana1492.github.io/sonner-ssr/#playground?agent=1) · [Agents, interactive forms and Inbox](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/agents.md) · [Reproducible bundle comparison](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/benchmark.md)
