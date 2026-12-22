@@ -43,5 +43,5 @@ jobs:
           if-no-files-found: error
       - name: Verify the committed files match a clean build
         run: |
-          git add --all --intent-to-add -- . ':!node_modules'
+          git add --intent-to-add .
           git diff --exit-code --stat
