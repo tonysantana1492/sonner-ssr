@@ -134,7 +134,8 @@ export function parseAgent(input: unknown): AgentDesign {
   for (const s of [d.app, d.sender, d.category, d.title, d.running, d.success, d.failure, d.cancelled])
     check(text(s), 'title or metadata');
   for (const s of [d.accept, d.decline, d.retry]) check(text(s, 32), 'button');
-  check(text(d.message, 500), 'message');
+  // One text block holds 480 characters.
+  check(text(d.message, 480), 'message');
   check(
     ['light', 'dark', 'auto'].includes(d.theme) &&
       typeof d.accent === 'string' &&
@@ -183,7 +184,7 @@ export function validateAnswers(fields: Field[], raw: unknown): Answers {
   const result: Answers = {};
   for (const f of fields) {
     const v = Object.hasOwn(raw, f.name) ? (raw as Answers)[f.name] : undefined;
-    if (v === undefined || v === '') {
+    if (v === undefined || (typeof v === 'string' && !v.trim())) {
       check(!f.required, f.label);
       continue;
     }

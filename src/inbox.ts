@@ -12,6 +12,8 @@ export interface InboxItem {
   time: number;
   active: boolean;
   seq: number;
+  /** When the server sent it. A new run of the same task starts its sequence again. */
+  sentAt?: number;
 }
 export type InboxOptions = Skin & {
   scope: string;
@@ -38,7 +40,8 @@ function valid(x: InboxItem) {
     typeof x.read === 'boolean' &&
     typeof x.active === 'boolean' &&
     Number.isSafeInteger(x.time) &&
-    Number.isSafeInteger(x.seq)
+    Number.isSafeInteger(x.seq) &&
+    (x.sentAt === undefined || Number.isSafeInteger(x.sentAt))
   );
 }
 export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultInbox, options: InboxOptions) {
@@ -175,16 +178,20 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       time: Date.now(),
       active: x.active ?? false,
       seq: x.seq ?? 0,
+      ...(x.sentAt !== undefined && { sentAt: x.sentAt }),
       read: false,
     };
     const old = items.find((i) => i.id === entry.id);
-    if (!valid(entry) || (old && entry.seq > 0 && old.seq >= entry.seq)) return;
+    if (!valid(entry)) return;
+    const later = old && entry.sentAt !== undefined && entry.sentAt > (old.sentAt ?? old.time);
+    if (old && entry.seq > 0 && old.seq >= entry.seq && !later) return;
     // A progress tick is not news. It keeps the place and the read mark, and is stored at most once a second.
     const words = (title: string) => title.replace(/\d+/g, '0');
     if (old && entry.seq > 0 && old.active && entry.active && words(old.title) === words(entry.title)) {
       const changed = old.title !== entry.title;
       old.title = entry.title;
       old.seq = entry.seq;
+      if (entry.sentAt !== undefined) old.sentAt = entry.sentAt;
       if (changed) draw();
       timer ??= window.setTimeout(() => store(), 1000);
       return;
@@ -205,7 +212,14 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   listen('sonner-ssr:frame', (d) => {
     const f = parseFrame(d);
     if (f.notification)
-      add({ id: f.id, title: notificationTitle(f.notification), category: 'Live', active: !f.done, seq: f.seq });
+      add({
+        id: f.id,
+        title: notificationTitle(f.notification),
+        category: 'Live',
+        active: !f.done,
+        seq: f.seq,
+        sentAt: f.sentAt,
+      });
     else {
       items = items.filter((i) => i.id !== f.id);
       save();

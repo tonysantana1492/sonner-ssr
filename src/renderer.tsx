@@ -82,7 +82,7 @@ export interface ToastT extends ToastOptions {
   promise?: PromiseLike<unknown> | (() => PromiseLike<unknown>);
 }
 export type Arrangement = { position?: Position; theme?: 'light' | 'dark'; limit?: number };
-type Item = ToastT & { removed?: boolean; type: Kind; version: number };
+type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: { cue?: string } };
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
   haptics?: boolean;
@@ -146,7 +146,8 @@ const send =
   (title: Content, opts: ToastOptions = {}, jsx?: ReactNode) => {
     const version = ++serial,
       id = opts.id ?? 'auto-' + version;
-    const next = { ...opts, id, title, type, version, jsx };
+    const felt = items.find((x) => x.id === id && !x.removed)?.felt ?? {};
+    const next = { ...opts, id, title, type, version, jsx, felt };
     history.delete(id);
     history.set(id, { id, type, title: scalar(title), description: scalar(opts.description) });
     if (history.size > 100) history.delete(history.keys().next().value ?? id);
@@ -325,8 +326,11 @@ function Notice({
   const cue = news(item.type, item.hapticKey ?? (typeof item.title === 'string' ? item.title : ''));
   // biome-ignore lint/correctness/useExhaustiveDependencies: only news may vibrate, not a changed option.
   useEffect(() => {
+    // A card mounts again when it returns from the queue or a dialog opens. That is not news.
+    if (item.felt.cue === cue) return;
+    item.felt.cue = cue;
     if (data.haptics ?? options.haptics) buzz(item.type);
-  }, [cue]);
+  }, [cue, item.felt]);
   const ms = item.duration ?? defaults?.duration ?? options.durations?.[item.type] ?? options.duration ?? 4000;
   useEffect(() => {
     const node = ref.current;
@@ -357,7 +361,8 @@ function Notice({
       )
         return;
       start = performance.now();
-      timer = window.setTimeout(() => expire(item, true), left);
+      // A longer wait overflows the timer of the browser, which would then fire at once.
+      timer = window.setTimeout(() => expire(item, true), Math.min(left, 2 ** 31 - 1));
     }
     sync();
     resume.current = sync;

@@ -240,7 +240,9 @@ function makeCard(
         }
       }
     } catch (err) {
-      if (!disposed) notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
+      // Closing the share sheet is a choice, not a failure.
+      if (!disposed && (err as Error)?.name !== 'AbortError')
+        notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
     } finally {
       for (const b of buttons) b.disabled = false;
       pause('busy', false);
@@ -250,24 +252,25 @@ function makeCard(
   summary.append(content);
   body.prepend(summary);
   let used = false;
-  let expand: ((yes: boolean) => void) | undefined;
+  let expand: ((yes: boolean) => void) | undefined, toggle: HTMLElement | undefined;
   if (doc.expanded) {
     const fold = node('div', 'fold'),
       extra = node('div', 'json-expanded'),
-      toggle = button('', 'qa-toggle');
-    toggle.append(glyph('M5 9l7 7 7-7'));
+      key = button('', 'qa-toggle');
+    toggle = key;
+    key.append(glyph('M5 9l7 7 7-7'));
     expand = (yes) => {
       fold.inert = !yes;
-      toggle.ariaExpanded = String(yes);
-      toggle.ariaLabel = (yes ? 'Collapse' : 'Expand') + ' notification';
+      key.ariaExpanded = String(yes);
+      key.ariaLabel = (yes ? 'Collapse' : 'Expand') + ' notification';
       if (settings.pauseOnExpand !== false) pause('expanded', yes);
     };
     blocks(extra, doc.expanded, run);
     fold.append(extra);
     body.append(fold);
-    summary.append(toggle);
+    summary.append(key);
     expand(!!settings.startExpanded);
-    toggle.onclick = () => expand?.(!!fold.inert);
+    key.onclick = () => expand?.(!!fold.inert);
     summary.onclick = (e) => {
       if (!used && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
     };
@@ -281,7 +284,9 @@ function makeCard(
     panel.append(dismiss);
   }
   el.onkeydown = (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key !== 'Escape') return;
+    if (toggle?.ariaExpanded === 'true') expand?.(false);
+    else close();
   };
   el.addEventListener('focusin', () => pause('focus', true));
   el.addEventListener('focusout', (e) => {
@@ -504,7 +509,10 @@ function register() {
     }
     #put(id: string, doc: NotificationJSON, route?: Route, live?: Live) {
       const old = this.#items.get(id),
-        state = (live ?? route)?.state;
+        state = (live ?? route)?.state,
+        cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
+      if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
+        buzz(doc.type);
       if (old && state && state === (old.live ?? old.route)?.state && shape(doc) === shape(old.doc)) {
         const before = this.#where(),
           shot = shoot(old.panel),
@@ -572,9 +580,6 @@ function register() {
       this.#items.set(id, card);
       if (this.#items.size > 100) this.#close(this.#items.keys().next().value as string, 0, true);
       this.#layout(before, shot, card.panel);
-      const cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
-      if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
-        buzz(doc.type);
       return id;
     }
     show(input: unknown) {

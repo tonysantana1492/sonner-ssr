@@ -64,7 +64,8 @@ export function connectLive(url: string, options: Options = {}) {
       const frame = parseFrame(data);
       const { id, done } = frame;
       if (!receive(frame)) return;
-      current = id;
+      // A result outlives its connection. It leaves when its time runs out or someone closes it.
+      current = done ? undefined : id;
       if (done) stop();
     } catch (err) {
       diagnostic('Invalid update');
