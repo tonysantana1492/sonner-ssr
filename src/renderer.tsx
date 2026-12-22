@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import css from './renderer-css.js';
+import { buzz, news } from './haptics.js';
 
 type Kind = 'message' | 'success' | 'error' | 'warning' | 'info' | 'loading';
 type ID = string | number;
@@ -43,6 +44,10 @@ export interface Action {
 }
 export interface ToastOptions {
   id?: ID;
+  /** Vibrate the phone, or keep it still, whatever the Toaster says. */
+  haptics?: boolean;
+  /** Text that stands for a card drawn with JSX. The phone vibrates again when it changes. */
+  hapticKey?: string;
   toasterId?: string;
   duration?: number;
   action?: Action | ReactNode;
@@ -79,6 +84,8 @@ export interface ToastT extends ToastOptions {
 export type Arrangement = { position?: Position; theme?: 'light' | 'dark'; limit?: number };
 type Item = ToastT & { removed?: boolean; type: Kind; version: number };
 export interface ToasterProps {
+  /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
+  haptics?: boolean;
   ref?: Ref<HTMLElement>;
   toastOptions?: ToastOptions;
   invert?: boolean;
@@ -315,6 +322,11 @@ function Notice({
       </button>
     );
   }
+  const cue = news(item.type, item.hapticKey ?? (typeof item.title === 'string' ? item.title : ''));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only news may vibrate, not a changed option.
+  useEffect(() => {
+    if (data.haptics ?? options.haptics) buzz(item.type);
+  }, [cue]);
   const ms = item.duration ?? defaults?.duration ?? options.durations?.[item.type] ?? options.duration ?? 4000;
   useEffect(() => {
     const node = ref.current;

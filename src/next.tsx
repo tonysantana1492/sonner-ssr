@@ -22,6 +22,7 @@ export function Notifications({
     ViewportProps,
     | 'position'
     | 'theme'
+    | 'haptics'
     | 'closeButton'
     | 'closeButtonPosition'
     | 'richColors'

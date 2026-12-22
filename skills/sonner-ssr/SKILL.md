@@ -242,7 +242,9 @@ For live updates set `host.src = '/events'`. The server sends frames as server-s
 
 ## Design
 
-A document has `version: 1`, a `type` (`success`, `info`, `warning`, `error`) and `content` blocks: `title`, `description`, `text`, `badge`, `icon`, `avatar`, `image`, `progress`, `row`, `column`, `divider`, `spacer`, `expandable`, `actions`. `behavior` takes `duration`, `sticky`, `closeButton`, `progress` (a countdown line). `appearance` takes `position`, `theme`, `accent`, `background`, `foreground`, `radius`, `glow`, `limit` (how many show at once). Colours are `#rrggbb`. Cards go to `bottom-right` unless `position` says otherwise. Unknown fields are refused: check with `parseNotification` from `sonner-ssr/json`, or a whole flow with `parseFlow` from `sonner-ssr/flow`.
+A document has `version: 1`, a `type` (`success`, `info`, `warning`, `error`) and `content` blocks: `title`, `description`, `text`, `badge`, `icon`, `avatar`, `image`, `progress`, `row`, `column`, `divider`, `spacer`, `expandable`, `actions`. `behavior` takes `duration`, `sticky`, `closeButton`, `progress` (a countdown line), `vibrate`. `appearance` takes `position`, `theme`, `accent`, `background`, `foreground`, `radius`, `glow`, `limit` (how many show at once). Colours are `#rrggbb`. Cards go to `bottom-right` unless `position` says otherwise. Unknown fields are refused: check with `parseNotification` from `sonner-ssr/json`, or a whole flow with `parseFlow` from `sonner-ssr/flow`.
+
+To make Android phones vibrate, add `haptics` to the `Toaster` or to `<sonner-notifications>`. It is off by default, and iPhone browsers cannot do it.
 
 The owner can draw it and paste you the JSON: https://tonysantana1492.github.io/sonner-ssr/playground.html, or `#flow` for several steps. Keep pasted JSON exactly as it is.
 

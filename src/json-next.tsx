@@ -2,8 +2,12 @@ import { Suspense } from 'react';
 import { createServer, type Config } from './server.js';
 import { decodeNotification, type NotificationJSON, type Templates } from './json.js';
 import { JsonHost } from './json-client.js';
-type Props = Partial<Config> & { templates?: Templates };
-async function Inbox({ templates, ...options }: Props) {
+type Props = Partial<Config> & {
+  templates?: Templates;
+  /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
+  haptics?: boolean;
+};
+async function Inbox({ templates, haptics = false, ...options }: Props) {
   const deliveries = await createServer(options).read();
   const documents: Record<string, NotificationJSON> = {};
   for (const { event } of deliveries) {
@@ -14,7 +18,7 @@ async function Inbox({ templates, ...options }: Props) {
       console.warn('Sonner SSR: invalid JSON notification or missing template. Showing the title only.');
     }
   }
-  return <JsonHost deliveries={deliveries} documents={documents} />;
+  return <JsonHost deliveries={deliveries} documents={documents} haptics={haptics} />;
 }
 export function Toaster(props: Props) {
   return (
