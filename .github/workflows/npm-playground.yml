@@ -21,15 +21,15 @@ jobs:
       - name: Install exact registry versions
         run: |
           for i in {1..36}; do
-            if [ "$(npm view sonner-ssr@2.3.0 version --prefer-online 2>/dev/null)" = 2.3.0 ]; then break; fi
+            if [ "$(npm view sonner-ssr@2.4.0 version --prefer-online 2>/dev/null)" = 2.4.0 ]; then break; fi
             if [ "$i" = 36 ]; then echo "Registry processing has not completed"; exit 1; fi
             sleep 10
           done
-          test "$(npm view sonner-ssr@2.3.0 dist.integrity --prefer-online)" = "sha512-Ft8e0Bshl84rcWzqMAL95IqDipRB1vp//nGhKwYsXkPAJzBKWE5sRHzQVmFdBUxZe+duCPXcMn70A8C1B8qDkw=="
-          test "$(npm view sonner-ssr dist-tags.latest --prefer-online)" = 2.3.0
-          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.3.0 react@19.2.9 react-dom@19.2.9 esbuild@0.28.2
+          test "$(npm view sonner-ssr@2.4.0 dist.integrity --prefer-online)" = "sha512-zNy+6Kr4T09C/KFx/nhhfcVbrJxv9VCRZom2cFeN2jMv5t1MOGAagJVNIsQlpujalEnFhh6GAv8iFL8J+Hdotw=="
+          test "$(npm view sonner-ssr dist-tags.latest --prefer-online)" = 2.4.0
+          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.4.0 react@19.2.9 react-dom@19.2.9 esbuild@0.28.2 @fontsource-variable/host-grotesk@5.3.1 @fontsource-variable/inter@5.3.2 @fontsource-variable/jetbrains-mono@5.3.1 @fontsource-variable/newsreader@5.3.1 @fontsource-variable/nunito@5.3.1 @fontsource/anton@5.3.1
           node -e 'for (const n of ["sonner-ssr","react","react-dom","esbuild"]) console.log(n,require("./node_modules/"+n+"/package.json").version)'
-          npm view sonner-ssr@2.3.0 dist.integrity
+          npm view sonner-ssr@2.4.0 dist.integrity
           node build.mjs
           node build-site.mjs
           sha256sum runtime.js web.js licenses.txt

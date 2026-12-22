@@ -1,0 +1,106 @@
+{
+  "index.html": [
+    "0284c57a6d207ed8",
+    "2026-12-22"
+  ],
+  "playground.html": [
+    "c460cb64f16115b4",
+    "2026-12-22"
+  ],
+  "docs/index.html": [
+    "ebf50854d20e6b25",
+    "2026-12-22"
+  ],
+  "docs/how-it-works.html": [
+    "2a79a488d59bc547",
+    "2026-12-22"
+  ],
+  "docs/status-messages.html": [
+    "bb34160bbd085ee2",
+    "2026-12-22"
+  ],
+  "docs/redirects.html": [
+    "6afa1d2aa2ed568e",
+    "2026-12-22"
+  ],
+  "docs/forms-on-the-same-page.html": [
+    "cbe274f90b6ccf4e",
+    "2026-12-22"
+  ],
+  "docs/your-own-design.html": [
+    "3deb39c3ffd389d6",
+    "2026-12-22"
+  ],
+  "docs/any-backend.html": [
+    "b311751ed9aea840",
+    "2026-12-22"
+  ],
+  "docs/live-jobs.html": [
+    "5ec65e54ebc2d816",
+    "2026-12-22"
+  ],
+  "docs/fail-and-retry.html": [
+    "b984dcd387e05561",
+    "2026-12-22"
+  ],
+  "docs/buttons-and-answers.html": [
+    "ceff8ab492fcb4a0",
+    "2026-12-22"
+  ],
+  "docs/approvals-and-forms.html": [
+    "d2a937804efb3582",
+    "2026-12-22"
+  ],
+  "docs/the-right-moment.html": [
+    "ef3748186f5ee71f",
+    "2026-12-22"
+  ],
+  "docs/inbox.html": [
+    "96eb56512f6da78d",
+    "2026-12-22"
+  ],
+  "docs/push-email-and-chat.html": [
+    "0b0a38de82f72a5a",
+    "2026-12-22"
+  ],
+  "docs/theme-and-language.html": [
+    "a2358106070cfd4a",
+    "2026-12-22"
+  ],
+  "docs/toast-after-redirect-in-next-js.html": [
+    "28e7b9b394712cdb",
+    "2026-12-22"
+  ],
+  "docs/toast-from-a-server-action.html": [
+    "1483bc1ee2b7a9d7",
+    "2026-12-22"
+  ],
+  "docs/progress-toast-for-a-long-task.html": [
+    "40fec78c904c82ce",
+    "2026-12-22"
+  ],
+  "docs/undo-button-in-a-toast.html": [
+    "978c3f0b3b34d5bd",
+    "2026-12-22"
+  ],
+  "docs/server-functions.html": [
+    "4d76758990252b3b",
+    "2026-12-22"
+  ],
+  "docs/limits-and-security.html": [
+    "b394a755f8d6f9bc",
+    "2026-12-22"
+  ],
+  "docs/troubleshooting.html": [
+    "67f5ba7681d43e91",
+    "2026-12-22"
+  ],
+  "docs/set-up-with-ai.html": [
+    "e31745c25a6ce51e",
+    "2026-12-22"
+  ],
+  "docs/size.html": [
+    "b9dd3686d5006eb1",
+    "2026-12-22"
+  ]
+}

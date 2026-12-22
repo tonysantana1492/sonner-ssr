@@ -1,686 +1,138 @@
 import { asset } from "./asset.js";
-const EASE = "cubic-bezier(0.22, 1, 0.36, 1)",
-  TIME = 520;
-const local = (path) => (path.startsWith("/img/") ? asset(path) : path);
+const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)', TIME = 520;
+export const local = (path) => (path.startsWith("/img/") ? asset(path) : path);
 class Note {
-  constructor(owner) {
-    this.owner = owner;
-  }
-  stop() {
-    clearTimeout(this.t1);
-    clearTimeout(this.t2);
-    this.timer?.cancel();
-  }
-  files = {
-    "/photos/vase.webp": ["/img/vase.webp", "1"],
-    "/photos/river.webp": ["/img/river.webp", "960 / 450"],
-    "/photos/map.webp": ["/img/map.webp", "960 / 390"],
-    "/icons/message.webp": ["/img/message-tile.webp"],
-    "/icons/deploy.webp": ["/img/deploy-tile.webp"],
-    "/icons/file.webp": ["/img/file-tile.webp"],
-    "/icons/calendar.webp": ["/img/calendar-tile.webp"],
-    "/people/maya.webp": ["/img/maya.webp"],
-    "/people/leo.webp": ["/img/leo.webp"],
-    "/people/daniel.webp": ["/img/daniel.webp"],
-    "/icons/group.webp": ["/img/group-tile.webp"],
-    "/icons/channel.webp": ["/img/channel-tile.webp"],
-    "/icons/pay.webp": ["/img/pay-tile.webp"],
-    "/icons/spinner.svg": [
-      "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke-width%3D%222.600%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22%20stroke%3D%22%238f97a5%22%20stroke-opacity%3D%220.35%22/%3E%3Cpath%20d%3D%22M12%203a9%209%200%200%201%209%209%22%20stroke%3D%22%231f7cf0%22%20stroke-linecap%3D%22round%22%3E%3CanimateTransform%20attributeName%3D%22transform%22%20type%3D%22rotate%22%20from%3D%220%2012%2012%22%20to%3D%22360%2012%2012%22%20dur%3D%220.9s%22%20repeatCount%3D%22indefinite%22/%3E%3C/path%3E%3C/svg%3E",
-    ],
-  };
-  glyphs = {
-    copy: "M8 8h8.500v8.500H8ZM5 12.500H3.500v-9h9V5",
-    share: "M10 12.500V3M6.500 6.200 10 2.800l3.500 3.400M5.500 9H4v8h12V9h-1.500",
-    download: "M10 3v9.500M6.500 9.300 10 12.800l3.500-3.500M4 16.500h12",
-    more: "M4.500 10h.01M10 10h.01M15.500 10h.01",
-    link: "M8 5H4.500v10.500H15V12M11 4h5v5M16 4l-7 7",
-    undo: "M7 5 3.500 8.500 7 12M4 8.500h8a4 4 0 0 1 0 8H9",
-    retry: "M15.800 9.200A6 6 0 1 0 14.300 14M16 4.800v4.500h-4.500",
-    accept: "M4 10.500l4 4 8-9",
-    save: "M5.500 3h9v14L10 13.500 5.500 17Z",
-    decline: "M5.500 5.500l9 9M14.500 5.500l-9 9",
-    dismiss: "M5.500 5.500l9 9M14.500 5.500l-9 9",
-    reply: "M8 5 3.500 9.500 8 14M4 9.500h7c3.500 0 5.500 2 5.500 5.500",
-    custom: "M10 3.500l2 4.500 4.500 2-4.500 2-2 4.500-2-4.500-4.500-2 4.500-2Z",
-  };
-  picture(svg) {
-    return (
-      "data:image/svg+xml;charset=utf-8," +
-      encodeURIComponent(svg.includes("xmlns=") ? svg : svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"'))
-    );
-  }
-  line(d, size, color, width = 1.7) {
-    const i = document.createElement("img");
-    i.alt = "";
-    i.width = i.height = size;
-    i.style.display = "block";
-    i.src = this.picture(
-      '<svg viewBox="0 0 20 20" fill="none" stroke="' +
-        color +
-        '" stroke-width="' +
-        width +
-        '" stroke-linecap="round" stroke-linejoin="round"><path d="' +
-        d +
-        '"/></svg>',
-    );
-    return i;
-  }
-  el(tag, css, text) {
-    const e = document.createElement(tag);
-    e.style.cssText = css;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-  say(e, change) {
-    if (this.calm()) return change();
-    e.getAnimations().forEach((x) => x.cancel());
-    e.animate(
-      [
-        { opacity: 1, filter: "blur(0)" },
-        { opacity: 0, filter: "blur(3px)" },
-      ],
-      { duration: 130, easing: "ease-in", fill: "forwards" },
-    ).onfinish = (x) => {
-      change();
-      x.target.cancel();
-      e.animate(
-        [
-          { opacity: 0, filter: "blur(3px)" },
-          { opacity: 1, filter: "blur(0)" },
-        ],
-        { duration: 260, easing: "ease-out" },
-      );
-    };
-  }
-  build(doc) {
-    const a = doc.appearance ?? {},
-      dark = a.theme === "dark",
-      own = a.foreground;
-    const mix = (n) => "color-mix(in srgb, " + own + " " + n + "%, transparent)";
-    const look = {
-      bg:
-        a.background ??
-        (dark ? (this.owner.sized ? "rgba(28,31,38,0.95)" : "rgba(32,35,42,0.86)") : "rgba(252,252,253,0.9)"),
-      ink: own ?? (dark ? "#ffffff" : "#14171c"),
-      quiet: own ? mix(82) : dark ? "#d6d9df" : "#3f444d",
-      hair: own ? mix(20) : dark ? "rgba(255,255,255,0.15)" : "rgba(20,28,44,0.12)",
-      accent: a.accent ?? (dark ? "#7ab8ff" : "#0a5fdc"),
-      fill: a.accent ?? (doc.type === "error" ? "#e5534b" : "#1f7cf0"),
-      glyph: own ?? (dark ? "#e6e8ec" : "#33373f"),
-      field: own ? mix(8) : dark ? "rgba(255,255,255,0.1)" : "#ffffff",
-    };
-    const pad = a.padding ?? 14,
-      count = {},
-      notes = this;
-    const mark = (e, kind, sign) => {
-      count[kind] = (count[kind] ?? 0) + 1;
-      e.dataset.part = kind + count[kind];
-      e.dataset.sign = sign ?? "";
-      return e;
-    };
-    const text = (b, css) =>
-      mark(
-        this.el(
-          "div",
-          css +
-            (b.size ? ";font-size:" + b.size + "px;line-height:1.2" : "") +
-            (b.weight ? ";font-weight:" + b.weight : "") +
-            (b.color ? ";color:" + b.color : ""),
-          b.text,
-        ),
-        b.kind,
-        b.text,
-      );
-    const rowOf = (e, blocks) => {
-      blocks.forEach((b) => e.append(draw(b, e.dataset.flow)));
-      return e;
-    };
-    const draw = (b, flow) => {
-      if (b.kind === "title")
-        return text(
-          b,
-          "font-size:15.500px;line-height:1.35;font-weight:600;letter-spacing:-0.01em;overflow-wrap:anywhere",
-        );
-      if (b.kind === "description" || b.kind === "text")
-        return text(b, "font-size:14.500px;line-height:1.4;overflow-wrap:anywhere;color:" + look.quiet);
-      if (b.kind === "badge") {
-        const e = text(
-          { ...b, color: null },
-          "flex:none;padding:2px 7px;border-radius:6px;font-size:12px;line-height:1.35;font-weight:600",
-        );
-        const c = b.color ?? look.accent;
-        e.style.color = dark || own ? look.ink : c;
-        e.style.background = "color-mix(in srgb, " + c + " " + (dark ? 45 : 13) + "%, transparent)";
-        return e;
-      }
-      if (b.kind === "icon" || b.kind === "avatar" || b.kind === "image") {
-        const signs = {
-          success: ["#1fa855", "M9.500 16.500l4.500 4.500 9-10"],
-          error: ["#e03e36", "M11 11l10 10M21 11 11 21"],
-          warning: ["#f0940c", "M16 9v8.500M16 22.500h.01"],
-          info: ["#1f7cf0", "M16 15v8M16 9.500h.01"],
-        };
-        const wide = b.kind === "image" && (b.size ?? 0) >= 200,
-          file = this.files[b.url],
-          size = b.size ?? (b.kind === "image" ? 120 : 32);
-        const e = this.el(
-          "img",
-          wide
-            ? "display:block;width:100%;border-radius:" +
-                Math.max(4, (a.radius ?? 22) - pad + 3) +
-                "px;object-fit:cover"
-            : "display:block;flex:none;width:" +
-                size +
-                "px;height:" +
-                size +
-                "px;object-fit:cover;border-radius:" +
-                (b.kind === "avatar" ? "50%" : b.kind === "image" ? Math.round(size / 5) + "px" : "0"),
-        );
-        if (file?.[1]) e.style.aspectRatio = file[1];
-        e.alt = b.alt ?? "";
-        e.draggable = false;
-        e.src = b.name
-          ? this.picture(
-              '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="' +
-                signs[b.name][0] +
-                '"/><path d="' +
-                signs[b.name][1] +
-                '" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-            )
-          : b.svg
-            ? this.picture(b.svg)
-            : file
-              ? local(file[0])
-              : b.url;
-        e.onerror = () => {
-          e.onerror = null;
-          e.src = this.picture(
-            '<svg viewBox="0 0 40 40"><rect width="40" height="40" rx="8" fill="#cfd4dc"/><path d="M9 29l8-9 6 6 4-4 5 7Z" fill="#8f97a5"/><circle cx="27" cy="14" r="3" fill="#8f97a5"/></svg>',
-          );
-        };
-        return mark(e, wide ? "photo" : "media", b.url ?? b.name ?? b.svg);
-      }
-      if (b.kind === "progress") {
-        const e = this.el("div", "display:flex;align-items:center;gap:10px;min-height:20px"),
-          track = this.el("div", "flex:1;height:5px;border-radius:3px;overflow:hidden;background:" + look.hair),
-          bar = this.el("div", "height:100%;border-radius:3px;background:" + look.fill + ";width:" + b.value + "%");
-        track.setAttribute("role", "progressbar");
-        track.setAttribute("aria-valuenow", b.value);
-        track.setAttribute("aria-label", b.label ?? "Progress");
-        bar.dataset.bar = b.value;
-        track.append(bar);
-        e.append(track);
-        if (b.label)
-          e.append(this.el("span", "font-size:13px;font-variant-numeric:tabular-nums;color:" + look.quiet, b.label));
-        return mark(e, "progress", "progress");
-      }
-      if (b.kind === "divider")
-        return mark(
-          this.el(
-            "div",
-            flow === "row"
-              ? "flex:none;align-self:stretch;width:1px;background:" + look.hair
-              : "height:1px;margin:" + (b.size ?? 8) + "px 0;background:" + look.hair,
-          ),
-          "divider",
-        );
-      if (b.kind === "spacer")
-        return this.el(
-          "div",
-          "flex:none;width:" +
-            (flow === "row" ? (b.size ?? 8) : 0) +
-            "px;height:" +
-            (flow === "row" ? 0 : (b.size ?? 8)) +
-            "px",
-        );
-      if (b.kind === "row" || b.kind === "column") {
-        const e = this.el(
-          "div",
-          b.kind === "row"
-            ? "display:flex;align-items:center;gap:" + (b.gap ?? 8) + "px;min-width:0"
-            : "flex:1;min-width:0;display:flex;flex-direction:column;gap:" + (b.gap ?? 0) + "px",
-        );
-        e.dataset.flow = b.kind;
-        return rowOf(e, b.children);
-      }
-      if (b.kind === "expandable") return fold(b.label ?? "Details", b.children, false);
-      if (b.kind === "actions") return actions(b);
-      return this.el("span", "");
-    };
-    const fold = (label, blocks, open) => {
-      const still = this.calm(),
-        e = this.el("div", "margin:10px -" + pad + "px -" + pad + "px;border-top:1px solid " + look.hair),
-        head = this.el(
-          "button",
-          "display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;padding:0;border:0;background:transparent;cursor:pointer;font:500 14.500px " +
-            "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif" +
-            ";color:" +
-            look.accent,
-        ),
-        word = this.el("span", "", open ? "Show less" : label),
-        chevron = this.line("M5.500 8l4.500 4.500L14.500 8", 16, look.accent, 2);
-      const shell = this.el(
-          "div",
-          "display:grid" +
-            (still ? "" : ";transition:grid-template-rows " + TIME + "ms " + EASE + ",opacity 320ms ease"),
-        ),
-        clip = this.el("div", "min-height:0;overflow:hidden"),
-        body = this.el("div", "padding:12px " + pad + "px 4px;display:flex;flex-direction:column;gap:3px");
-      if (!still) {
-        chevron.style.transition = "transform " + TIME + "ms " + EASE;
-      }
-      head.type = "button";
-      rowOf(
-        body,
-        blocks.filter((b, i) => i || b.kind !== "divider"),
-      );
-      const set = () => {
-        shell.style.gridTemplateRows = open ? "1fr" : "0fr";
-        shell.style.opacity = open ? 1 : 0;
-        clip.inert = !open;
-        chevron.style.transform = open ? "rotate(180deg)" : "";
-        head.setAttribute("aria-expanded", open);
-      };
-      head.onclick = () => {
-        const full = this.card.firstChild.offsetHeight - clip.offsetHeight;
-        open = !open;
-        set();
-        this.say(word, () => {
-          word.textContent = open ? "Show less" : label;
-        });
-        if (!still)
-          [...body.children].forEach((x, i) =>
-            x.animate(
-              open
-                ? [
-                    { opacity: 0, transform: "translateY(-8px)" },
-                    { opacity: 1, transform: "none" },
-                  ]
-                : [{ opacity: 1 }, { opacity: 1 }],
-              { duration: 420, delay: open ? 50 * i : 0, easing: EASE, fill: "backwards" },
-            ),
-          );
-        this.owner.sized?.(this, full + (open ? body.offsetHeight : 0));
-      };
-      clip.append(body);
-      shell.append(clip);
-      head.append(word, chevron);
-      e.append(shell, head);
-      set();
-      return mark(e, "fold", "fold");
-    };
-    const actions = (b) => {
-      const icons = b.layout === "icons",
-        e = this.el(
-          "div",
-          "display:flex;align-items:center;margin:12px -" +
-            pad +
-            "px -" +
-            pad +
-            "px;padding:0 4px;border-top:1px solid " +
-            look.hair,
-        );
-      e.setAttribute("role", "group");
-      e.setAttribute("aria-label", "Actions");
-      b.items.forEach((x, i) => {
-        if (i) e.append(this.el("span", "flex:none;width:1px;height:17px;background:" + look.hair));
-        const color = x.color ?? (i ? look.glyph : look.accent),
-          t = this.el(
-            "button",
-            "flex:1 1 auto;min-width:0;min-height:44px;padding:0 8px;border:0;background:transparent;cursor:pointer;font:" +
-              (i ? 500 : 600) +
-              " 14.500px " +
-              "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif" +
-              ";color:" +
-              color +
-              (icons ? ";display:grid;place-items:center" : ""),
-            icons ? null : x.label,
-          );
-        t.type = "button";
-        if (icons) {
-          t.append(this.line(this.glyphs[x.type] ?? this.glyphs.custom, 21, color, x.type === "more" ? 2.8 : 1.6));
-          t.title = x.label;
-          t.setAttribute("aria-label", x.label);
-        }
-        const said =
-          {
-            copy: "Copied",
-            share: "Shared",
-            download: "Downloaded",
-            save: "Saved",
-            link: "Opened",
-            accept: "Accepted",
-            decline: "Declined",
-            retry: "Retrying",
-            undo: "Undone",
-            more: "More",
-          }[x.type] ?? "Done";
-        let sure = false;
-        const hold = () => {
-          if (!icons)
-            [...e.querySelectorAll("button")].forEach((y) => {
-              y.style.flex = "0 1 " + y.offsetWidth + "px";
-            });
-        };
-        t.onclick = () => {
-          if (x.confirm && !sure) {
-            sure = true;
-            hold();
-            return this.say(t, () => {
-              t.textContent = "Press again";
-            });
-          }
-          if (x.type === "dismiss" || (x.confirm && sure)) {
-            this.owner.acted?.(this, x);
-            return this.owner.leave(this);
-          }
-          if (x.type === "reply")
-            return this.morph(() => {
-              const form = this.el("form", "display:flex;flex:1;align-items:center;gap:6px;padding:8px 4px 8px 8px"),
-                box = this.el(
-                  "input",
-                  "flex:1;min-width:0;height:34px;padding:0 14px;border:1px solid " +
-                    look.hair +
-                    ";border-radius:17px;background:" +
-                    look.field +
-                    ";color:" +
-                    look.ink +
-                    ";font:400 15px " +
-                    "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif",
-                ),
-                go = this.el(
-                  "button",
-                  "flex:none;min-height:44px;margin:-5px 0;padding:0 10px;border:0;background:transparent;cursor:pointer;font:600 14.500px " +
-                    "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif" +
-                    ";color:" +
-                    look.accent,
-                  "Send",
-                );
-              box.placeholder = "Message";
-              box.maxLength = 120;
-              box.setAttribute("aria-label", "Reply");
-              go.type = "submit";
-              form.append(box, go);
-              form.onsubmit = (ev) => {
-                ev.preventDefault();
-                const v = box.value.trim();
-                if (v)
-                  this.morph(() => {
-                    const d = this.card.querySelector("[data-part^=description]");
-                    if (d) {
-                      d.textContent = d.dataset.sign = "You: " + v;
-                    }
-                    e.remove();
-                  });
-                if (v) this.owner.acted?.(this, { ...x, text: v });
-              };
-              e.style.padding = "0";
-              e.replaceChildren(form);
-              box.focus({ preventScroll: true });
-            });
-          hold();
-          clearTimeout(this.t2);
-          const show = (done) =>
-            this.say(t, () => {
-              if (!icons) t.textContent = done ? said : x.label;
-              else {
-                t.replaceChildren(
-                  this.line(
-                    done ? "M4 10.500l4 4 8-9" : (this.glyphs[x.type] ?? this.glyphs.custom),
-                    21,
-                    done ? look.accent : color,
-                    done ? 2 : x.type === "more" ? 2.8 : 1.6,
-                  ),
-                );
-                t.setAttribute("aria-label", done ? said : x.label);
-              }
-            });
-          show(true);
-          this.t2 = setTimeout(() => show(false), 1700);
-          this.owner.acted?.(this, x);
-        };
-        e.append(t);
-      });
-      return mark(e, "actions", b.items.map((x) => x.label).join());
-    };
-    const inner = this.el(
-      "div",
-      "box-sizing:border-box;padding:" + pad + "px;display:flex;flex-direction:column;color:" + look.ink,
-    );
-    inner.dataset.flow = "column";
-    const photo = doc.content[0]?.kind === "image" && (doc.content[0].size ?? 0) >= 200;
-    rowOf(inner, doc.content);
-    if (photo && inner.children[1]) inner.children[1].style.marginTop = "12px";
-    if (doc.expanded) inner.append(fold("Show details", doc.expanded, !!doc.behavior?.startExpanded));
-    if (doc.behavior?.closeButton) {
-      const x = this.el(
-        "button",
-        "position:absolute;right:0;top:0;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;cursor:pointer;opacity:0.7",
-      );
-      x.type = "button";
-      x.setAttribute("aria-label", "Close");
-      x.append(this.line("M6 6l8 8M14 6l-8 8", 17, own ?? (dark ? "#d6d9df" : "#5b626d"), 1.7));
-      x.onclick = () => this.owner.leave(this);
-      inner.style.position = "relative";
-      if (!photo) inner.children[0].style.paddingRight = "28px";
-      else
-        ((x.style.top = "8px"),
-          (x.style.right = "8px"),
-          (x.style.background = "rgba(255,255,255,0.75)"),
-          (x.style.borderRadius = "50%"),
-          (x.style.transform = "scale(0.75)"));
-      inner.append(x);
-    }
-    return { inner, look, a };
-  }
-  calm() {
-    return matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-  parts() {
-    const base = this.card.getBoundingClientRect(),
-      out = {};
-    this.card.firstChild?.querySelectorAll("[data-part]").forEach((e) => {
-      const r = e.getBoundingClientRect();
-      if (r.width)
-        out[e.dataset.part] = {
-          x: r.left - base.left,
-          y: r.top - base.top,
-          w: r.width,
-          h: r.height,
-          sign: e.dataset.sign,
-          bar: e.querySelector?.("[data-bar]")?.dataset.bar,
-        };
-    });
-    return { base, out };
-  }
-  morph(change) {
-    if (!this.card || this.calm()) {
-      change();
-      this.owner.sized?.(this);
-      return;
-    }
-    const old = this.parts(),
-      card = this.card,
-      k = old.base.width / (card.offsetWidth || 1) || 1,
-      w0 = card.offsetWidth,
-      h0 = card.offsetHeight,
-      before = card.firstChild,
-      ghost = before.cloneNode(true),
-      radius = getComputedStyle(card).borderRadius;
-    card
-      .getAnimations()
-      .filter((x) => x.id === "size")
-      .forEach((x) => x.cancel());
-    change();
-    const now = this.parts(),
-      inner = card.firstChild,
-      w = card.offsetWidth,
-      h = card.offsetHeight;
-    if (!this.owner.sized) {
-      card.style.width = w0 + "px";
-      card.style.height = h0 + "px";
-      const start = card.getBoundingClientRect(),
-        dx = (old.base.left - start.left) / k,
-        dy = (old.base.top - start.top) / k;
-      card.style.width = this.wide;
-      card.style.height = "";
-      inner.style.width = w + "px";
-      const run = card.animate(
-        [
-          {
-            width: w0 + "px",
-            height: h0 + "px",
-            borderRadius: radius,
-            transform: "translate(" + dx + "px," + dy + "px)",
-          },
-          { width: w + "px", height: h + "px", borderRadius: card.style.borderRadius, transform: "none" },
-        ],
-        { duration: TIME, easing: EASE },
-      );
-      run.id = "size";
-      run.onfinish = () => {
-        inner.style.width = "";
-      };
-    } else this.owner.sized(this);
-    card.querySelectorAll("[data-ghost]").forEach((x) => x.remove());
-    ghost.dataset.ghost = "";
-    ghost.inert = true;
-    ghost.setAttribute("aria-hidden", "true");
-    Object.assign(ghost.style, { position: "absolute", left: 0, top: 0, width: w0 + "px", pointerEvents: "none" });
-    ghost.querySelectorAll("[data-part]").forEach((e) => {
-      const n = now.out[e.dataset.part];
-      if (n && n.sign === e.dataset.sign) e.style.visibility = "hidden";
-    });
-    card.append(ghost);
-    ghost.animate(
-      [
-        { opacity: 1, filter: "blur(0)" },
-        { opacity: 0, filter: "blur(5px)" },
-      ],
-      { duration: 200, easing: "ease-out", fill: "forwards" },
-    ).onfinish = () => ghost.remove();
-    let step = 0;
-    inner.querySelectorAll("[data-part]").forEach((e) => {
-      const n = now.out[e.dataset.part],
-        o = old.out[e.dataset.part];
-      if (!n || e.parentElement.closest("[data-part]")) return;
-      e.style.transformOrigin = "0 0";
-      if (o && o.sign === n.sign)
-        e.animate(
-          [
-            {
-              transform:
-                "translate(" +
-                (o.x - n.x) / k +
-                "px," +
-                (o.y - n.y) / k +
-                "px)" +
-                (/^(media|photo)/.test(e.dataset.part) ? " scale(" + o.w / n.w + "," + o.h / n.h + ")" : ""),
-            },
-            { transform: "none" },
-          ],
-          { duration: TIME, easing: EASE },
-        );
-      else
-        e.animate(
-          [
-            { opacity: 0, filter: "blur(5px)", transform: "translateY(6px)" },
-            { opacity: 1, filter: "blur(0)", transform: "none" },
-          ],
-          { duration: 400, delay: 110 + 40 * step++, easing: "ease-out", fill: "backwards" },
-        );
-      const bar = e.querySelector("[data-bar]");
-      if (bar && o?.bar)
-        bar.animate([{ width: o.bar + "%" }, { width: bar.dataset.bar + "%" }], { duration: 800, easing: EASE });
-    });
-  }
-  draw(doc, move, custom) {
-    this.doc = doc;
-    clearTimeout(this.t2);
-    let made;
-    try {
-      made = this.build(doc);
-    } catch {
-      return;
-    }
-    let { inner, look, a } = made;
-    if (custom) {
-      inner = custom(this);
-      look.bg = inner.dataset.ground;
-    }
-    if (!this.card) {
-      this.card = this.el(
-        "div",
-        "position:relative;box-sizing:border-box;flex:none;max-width:100%;overflow:hidden;text-align:left;letter-spacing:-0.005em;transition:background-color 420ms",
-      );
-      this.card.append(this.el("div", ""));
-    }
-    const only =
-      !custom &&
-      !doc.expanded &&
-      doc.content.length < 2 &&
-      ["title", "description", "text"].includes(doc.content[0].kind) &&
-      !this.owner.sized;
-    const change = () => {
-      const dark = a.theme === "dark" || custom;
-      this.wide = this.owner.sized ? "100%" : only ? "max-content" : "372px";
-      this.owner.place?.(a);
-      Object.assign(this.card.style, {
-        width: this.wide,
-        backgroundColor: look.bg,
-        borderRadius: (a.radius ?? 22) + "px",
-        backdropFilter: "blur(26px) saturate(1.7)",
-        webkitBackdropFilter: "blur(26px) saturate(1.7)",
-        fontFamily:
-          { serif: "Georgia, serif", mono: "ui-monospace, monospace", rounded: "ui-rounded, system-ui, sans-serif" }[
-            a.font
-          ] ?? "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif",
-        boxShadow: a.flat
-          ? "none"
-          : (dark || a.background
-              ? "inset 0 0 0 0.5px rgba(255,255,255,0.2), 0 0 0 0.5px rgba(0,0,0,0.4)"
-              : "inset 0 0 0 0.5px rgba(255,255,255,0.8), 0 0 0 0.5px rgba(16,24,40,0.13)") +
-            ", 0 20px 48px -14px rgba(10,14,28,0.42), 0 3px 9px rgba(10,14,28,0.07)",
-      });
-      if (only) {
-        inner.style.paddingLeft = inner.style.paddingRight = (a.padding ?? 14) + 8 + "px";
-        inner.style.whiteSpace = "nowrap";
-      }
-      if (a.font)
-        inner.querySelectorAll("button").forEach((b) => {
-          b.style.fontFamily = "inherit";
-        });
-      this.card.firstChild.replaceWith(inner);
-    };
-    move ? this.morph(change) : change();
-    if (this.owner.still) this.card.style.backdropFilter = this.card.style.webkitBackdropFilter = "none";
-    this.count(doc, look);
-  }
-  count(doc, look) {
-    this.timer?.cancel();
-    this.timer = null;
-    this.fuse?.remove();
-    const b = doc.behavior ?? {};
-    const tone =
-      doc.appearance?.accent ?? { success: "#1fa855", warning: "#f0940c", error: "#e5534b" }[doc.type] ?? "#1f7cf0";
-    const loop = !this.owner.sized || this.owner.still;
-    if (b.sticky || (loop && !b.progress)) return;
-    this.fuse = this.el(
-      "div",
-      "position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:" +
-        (b.progress && !this.calm() ? 1 : 0) +
-        ";color:" +
-        tone +
-        ";box-shadow:inset 0 2px,inset 0 8px 14px -10px;mask:linear-gradient(90deg,#000 48%,transparent 52%) 0 0/208% 100%",
-    );
-    this.fuse.setAttribute("aria-hidden", "true");
-    this.card.append(this.fuse);
-    this.timer = this.fuse.animate(
-      { maskPosition: ["0% 0%", "100% 0%"], color: [tone, tone, "#efb43d", "#ff7059"] },
-      { duration: b.duration ?? 6000, fill: "forwards", iterations: loop ? Infinity : 1 },
-    );
-    if (!loop) this.timer.onfinish = () => this.owner.leave(this);
-  }
+constructor(owner) { this.owner = owner; }
+stop() { clearTimeout(this.t1); clearTimeout(this.t2); this.timer?.cancel(); }
+files = {"/photos/vase.webp":["/img/vase.webp","1"],"/photos/river.webp":["/img/river.webp","960 / 450"],"/photos/map.webp":["/img/map.webp","960 / 390"],"/icons/message.webp":["/img/message-tile.webp"],"/icons/deploy.webp":["/img/deploy-tile.webp"],"/icons/file.webp":["/img/file-tile.webp"],"/icons/calendar.webp":["/img/calendar-tile.webp"],"/people/maya.webp":["/img/maya.webp"],"/people/leo.webp":["/img/leo.webp"],"/people/daniel.webp":["/img/daniel.webp"],"/icons/group.webp":["/img/group-tile.webp"],"/icons/channel.webp":["/img/channel-tile.webp"],"/icons/pay.webp":["/img/pay-tile.webp"],"/icons/spinner.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke-width%3D%222.600%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22%20stroke%3D%22%238f97a5%22%20stroke-opacity%3D%220.35%22/%3E%3Cpath%20d%3D%22M12%203a9%209%200%200%201%209%209%22%20stroke%3D%22%231f7cf0%22%20stroke-linecap%3D%22round%22%3E%3CanimateTransform%20attributeName%3D%22transform%22%20type%3D%22rotate%22%20from%3D%220%2012%2012%22%20to%3D%22360%2012%2012%22%20dur%3D%220.9s%22%20repeatCount%3D%22indefinite%22/%3E%3C/path%3E%3C/svg%3E"],"/photos/spring.webp":["/img/spring.webp","688 / 336"],"/photos/spring-draft.webp":["/img/spring-draft.webp","688 / 336"],"/photos/supper.webp":["/img/supper.webp","800 / 340"],"/photos/still.webp":["/img/still.webp",null],"/photos/porto.webp":["/img/porto.webp","800 / 340"],"/art/call.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%2250%22%20viewBox%3D%220%200%20320%2050%22%20fill%3D%22none%22%3E%3Cstyle%3E.b%7Btransform-box%3Afill-box%3Btransform-origin%3A50%25%2050%25%3Banimation%3Ap%20.9s%20ease-in-out%20infinite%20alternate%7D%40keyframes%20p%7Bfrom%7Btransform%3AscaleY(.55)%7Dto%7Btransform%3AscaleY(1)%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20x2%3D%22320%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20stop-color%3D%22%235ee7d0%22%2F%3E%3Cstop%20offset%3D%22.7%22%20stop-color%3D%22%2358a6ff%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0s%22%20x%3D%224%22%20y%3D%2222.0%22%20width%3D%223%22%20height%3D%226.0%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.37s%22%20x%3D%229.6%22%20y%3D%2210.3%22%20width%3D%223%22%20height%3D%2229.4%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.74s%22%20x%3D%2215.2%22%20y%3D%2215.0%22%20width%3D%223%22%20height%3D%2220.0%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.21s%22%20x%3D%2220.799999999999997%22%20y%3D%2214.8%22%20width%3D%223%22%20height%3D%2220.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.58s%22%20x%3D%2226.4%22%20y%3D%2210.2%22%20width%3D%223%22%20height%3D%2229.5%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.05s%22%20x%3D%2232%22%20y%3D%2221.3%22%20width%3D%223%22%20height%3D%227.4%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.42s%22%20x%3D%2237.599999999999994%22%20y%3D%2214.0%22%20width%3D%223%22%20height%3D%2222.1%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.79s%22%20x%3D%2243.199999999999996%22%20y%3D%2221.8%22%20width%3D%223%22%20height%3D%226.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.26s%22%20x%3D%2248.8%22%20y%3D%2220.4%22%20width%3D%223%22%20height%3D%229.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.63s%22%20x%3D%2254.4%22%20y%3D%2220.7%22%20width%3D%223%22%20height%3D%228.6%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.1s%22%20x%3D%2260%22%20y%3D%2212.2%22%20width%3D%223%22%20height%3D%2225.5%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.47s%22%20x%3D%2265.6%22%20y%3D%226.1%22%20width%3D%223%22%20height%3D%2237.7%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.84s%22%20x%3D%2271.19999999999999%22%20y%3D%2217.0%22%20width%3D%223%22%20height%3D%2215.9%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.31s%22%20x%3D%2276.8%22%20y%3D%2220.9%22%20width%3D%223%22%20height%3D%228.2%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.68s%22%20x%3D%2282.39999999999999%22%20y%3D%2220.0%22%20width%3D%223%22%20height%3D%2210.0%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.15s%22%20x%3D%2288%22%20y%3D%2211.9%22%20width%3D%223%22%20height%3D%2226.1%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.52s%22%20x%3D%2293.6%22%20y%3D%226.7%22%20width%3D%223%22%20height%3D%2236.6%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.89s%22%20x%3D%2299.19999999999999%22%20y%3D%2217.9%22%20width%3D%223%22%20height%3D%2214.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.36s%22%20x%3D%22104.8%22%20y%3D%2220.4%22%20width%3D%223%22%20height%3D%229.1%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.73s%22%20x%3D%22110.39999999999999%22%20y%3D%2218.0%22%20width%3D%223%22%20height%3D%2214.1%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.2s%22%20x%3D%22116%22%20y%3D%2216.4%22%20width%3D%223%22%20height%3D%2217.2%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.57s%22%20x%3D%22121.6%22%20y%3D%2214.8%22%20width%3D%223%22%20height%3D%2220.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.04s%22%20x%3D%22127.19999999999999%22%20y%3D%2215.8%22%20width%3D%223%22%20height%3D%2218.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.41s%22%20x%3D%22132.79999999999998%22%20y%3D%2213.5%22%20width%3D%223%22%20height%3D%2223.1%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.78s%22%20x%3D%22138.39999999999998%22%20y%3D%2216.8%22%20width%3D%223%22%20height%3D%2216.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.25s%22%20x%3D%22144%22%20y%3D%229.4%22%20width%3D%223%22%20height%3D%2231.2%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.62s%22%20x%3D%22149.6%22%20y%3D%2211.3%22%20width%3D%223%22%20height%3D%2227.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.09s%22%20x%3D%22155.2%22%20y%3D%2217.2%22%20width%3D%223%22%20height%3D%2215.7%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.46s%22%20x%3D%22160.79999999999998%22%20y%3D%2214.4%22%20width%3D%223%22%20height%3D%2221.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.83s%22%20x%3D%22166.39999999999998%22%20y%3D%2217.3%22%20width%3D%223%22%20height%3D%2215.4%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.3s%22%20x%3D%22172%22%20y%3D%229.9%22%20width%3D%223%22%20height%3D%2230.2%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.67s%22%20x%3D%22177.6%22%20y%3D%2212.3%22%20width%3D%223%22%20height%3D%2225.4%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.14s%22%20x%3D%22183.2%22%20y%3D%2217.7%22%20width%3D%223%22%20height%3D%2214.7%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.51s%22%20x%3D%22188.79999999999998%22%20y%3D%2218.0%22%20width%3D%223%22%20height%3D%2214.0%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.88s%22%20x%3D%22194.39999999999998%22%20y%3D%2220.4%22%20width%3D%223%22%20height%3D%229.3%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.35s%22%20x%3D%22200%22%20y%3D%2218.6%22%20width%3D%223%22%20height%3D%2212.8%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.72s%22%20x%3D%22205.6%22%20y%3D%2220.9%22%20width%3D%223%22%20height%3D%228.1%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.19s%22%20x%3D%22211.2%22%20y%3D%227.4%22%20width%3D%223%22%20height%3D%2235.1%22%20rx%3D%221.500%22%20fill%3D%22url(%23g)%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.56s%22%20x%3D%22216.79999999999998%22%20y%3D%2210.4%22%20width%3D%223%22%20height%3D%2229.2%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.03s%22%20x%3D%22222.39999999999998%22%20y%3D%2218.3%22%20width%3D%223%22%20height%3D%2213.4%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.4s%22%20x%3D%22228%22%20y%3D%2215.6%22%20width%3D%223%22%20height%3D%2218.8%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.77s%22%20x%3D%22233.6%22%20y%3D%2221.8%22%20width%3D%223%22%20height%3D%226.5%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.24s%22%20x%3D%22239.2%22%20y%3D%228.0%22%20width%3D%223%22%20height%3D%2233.9%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.61s%22%20x%3D%22244.79999999999998%22%20y%3D%2211.9%22%20width%3D%223%22%20height%3D%2226.3%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.08s%22%20x%3D%22250.39999999999998%22%20y%3D%2219.4%22%20width%3D%223%22%20height%3D%2211.2%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.45s%22%20x%3D%22255.99999999999997%22%20y%3D%2215.7%22%20width%3D%223%22%20height%3D%2218.7%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.82s%22%20x%3D%22261.59999999999997%22%20y%3D%2220.9%22%20width%3D%223%22%20height%3D%228.1%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.29s%22%20x%3D%22267.2%22%20y%3D%2212.6%22%20width%3D%223%22%20height%3D%2224.8%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.66s%22%20x%3D%22272.79999999999995%22%20y%3D%2220.1%22%20width%3D%223%22%20height%3D%229.9%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.13s%22%20x%3D%22278.4%22%20y%3D%2214.8%22%20width%3D%223%22%20height%3D%2220.4%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.5s%22%20x%3D%22284%22%20y%3D%2218.2%22%20width%3D%223%22%20height%3D%2213.6%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.87s%22%20x%3D%22289.59999999999997%22%20y%3D%2213.5%22%20width%3D%223%22%20height%3D%2223.0%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.34s%22%20x%3D%22295.2%22%20y%3D%225.8%22%20width%3D%223%22%20height%3D%2238.4%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.71s%22%20x%3D%22300.79999999999995%22%20y%3D%2216.5%22%20width%3D%223%22%20height%3D%2217.0%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.18s%22%20x%3D%22306.4%22%20y%3D%2217.0%22%20width%3D%223%22%20height%3D%2216.1%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3Crect%20class%3D%22b%22%20style%3D%22animation-delay%3A-0.55s%22%20x%3D%22312%22%20y%3D%2219.6%22%20width%3D%223%22%20height%3D%2210.9%22%20rx%3D%221.500%22%20fill%3D%22%2344566b%22%2F%3E%3C%2Fsvg%3E","320 / 50"],"/art/latency.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%2284%22%20viewBox%3D%220%200%20320%2084%22%20fill%3D%22none%22%3E%3Cstyle%3E.r%7Btransform-box%3Afill-box%3Btransform-origin%3A50%25%2050%25%3Banimation%3Ar%201.600s%20ease-out%20infinite%7D%40keyframes%20r%7Bto%7Btransform%3Ascale(3.500)%3Bopacity%3A0%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20y2%3D%221%22%20x2%3D%220%22%3E%3Cstop%20stop-color%3D%22%234cc9ff%22%20stop-opacity%3D%22.45%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234cc9ff%22%20stop-opacity%3D%220%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20d%3D%22M0%2024h320M0%2054h320%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%22.09%22%2F%3E%3Cpath%20d%3D%22M0%2020C7.0%2020%207.0%2024%2013.9%2024C20.9%2024%2020.9%2018%2027.8%2018C34.8%2018%2034.8%2026%2041.7%2026C48.7%2026%2048.7%2021%2055.7%2021C62.6%2021%2062.6%2023%2069.6%2023C76.5%2023%2076.5%2017%2083.5%2017C90.4%2017%2090.4%2025%2097.4%2025C104.3%2025%20104.3%2020%20111.3%2020C118.3%2020%20118.3%2022%20125.2%2022C132.2%2022%20132.2%2024%20139.1%2024C146.1%2024%20146.1%2019%20153.0%2019C160.0%2019%20160.0%2050%20167.0%2050C173.9%2050%20173.9%2058%20180.9%2058C187.8%2058%20187.8%2055%20194.8%2055C201.7%2055%20201.7%2061%20208.7%2061C215.7%2061%20215.7%2057%20222.6%2057C229.6%2057%20229.6%2063%20236.5%2063C243.5%2063%20243.5%2060%20250.4%2060C257.4%2060%20257.4%2064%20264.3%2064C271.3%2064%20271.3%2061%20278.3%2061C285.2%2061%20285.2%2065%20292.2%2065C299.1%2065%20299.1%2063%20306.1%2063C313.0%2063%20313.0%2066%20320.0%2066V84H0Z%22%20fill%3D%22url(%23g)%22%2F%3E%3Cpath%20d%3D%22M0%2020C7.0%2020%207.0%2024%2013.9%2024C20.9%2024%2020.9%2018%2027.8%2018C34.8%2018%2034.8%2026%2041.7%2026C48.7%2026%2048.7%2021%2055.7%2021C62.6%2021%2062.6%2023%2069.6%2023C76.5%2023%2076.5%2017%2083.5%2017C90.4%2017%2090.4%2025%2097.4%2025C104.3%2025%20104.3%2020%20111.3%2020C118.3%2020%20118.3%2022%20125.2%2022C132.2%2022%20132.2%2024%20139.1%2024C146.1%2024%20146.1%2019%20153.0%2019C160.0%2019%20160.0%2050%20167.0%2050C173.9%2050%20173.9%2058%20180.9%2058C187.8%2058%20187.8%2055%20194.8%2055C201.7%2055%20201.7%2061%20208.7%2061C215.7%2061%20215.7%2057%20222.6%2057C229.6%2057%20229.6%2063%20236.5%2063C243.5%2063%20243.5%2060%20250.4%2060C257.4%2060%20257.4%2064%20264.3%2064C271.3%2064%20271.3%2061%20278.3%2061C285.2%2061%20285.2%2065%20292.2%2065C299.1%2065%20299.1%2063%20306.1%2063C313.0%2063%20313.0%2066%20320.0%2066%22%20stroke%3D%22%234cc9ff%22%20stroke-width%3D%222.200%22%2F%3E%3Cpath%20d%3D%22M160%204v80%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%22.5%22%20stroke-dasharray%3D%223%204%22%2F%3E%3Ccircle%20class%3D%22r%22%20cx%3D%22315%22%20cy%3D%2266%22%20r%3D%224%22%20fill%3D%22%234cc9ff%22%20fill-opacity%3D%22.35%22%2F%3E%3Ccircle%20cx%3D%22315%22%20cy%3D%2266%22%20r%3D%223.500%22%20fill%3D%22%234cc9ff%22%2F%3E%3C%2Fsvg%3E","320 / 84"],"/art/route.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%2226%22%20viewBox%3D%220%200%20320%2026%22%20fill%3D%22none%22%3E%3Cstyle%3E.r%7Btransform-box%3Afill-box%3Btransform-origin%3A50%25%2050%25%3Banimation%3Ar%201.500s%20ease-out%20infinite%7D%40keyframes%20r%7Bto%7Btransform%3Ascale(2)%3Bopacity%3A0%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cpath%20d%3D%22M16%2013h288%22%20stroke%3D%22%23dfe3ea%22%20stroke-width%3D%225%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M16%2013h206%22%20stroke%3D%22%231f7cf0%22%20stroke-width%3D%225%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2213%22%20r%3D%226%22%20fill%3D%22%231f7cf0%22%2F%3E%3Ccircle%20cx%3D%22119%22%20cy%3D%2213%22%20r%3D%226%22%20fill%3D%22%231f7cf0%22%2F%3E%3Ccircle%20cx%3D%22304%22%20cy%3D%2213%22%20r%3D%226%22%20fill%3D%22%23fff%22%20stroke%3D%22%23c4cad3%22%20stroke-width%3D%222.500%22%2F%3E%3Ccircle%20class%3D%22r%22%20cx%3D%22222%22%20cy%3D%2213%22%20r%3D%229%22%20fill%3D%22%231f7cf0%22%20fill-opacity%3D%22.35%22%2F%3E%3Ccircle%20cx%3D%22222%22%20cy%3D%2213%22%20r%3D%228.500%22%20fill%3D%22%231f7cf0%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.500%22%2F%3E%3C%2Fsvg%3E","320 / 26"],"/art/live-1.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2044%2040%22%20fill%3D%22none%22%3E%3Cstyle%3E.d%7Banimation%3Ad%20.9s%20linear%20infinite%7D.e%7Banimation-delay%3A-.45s%7D%40keyframes%20d%7Bfrom%7Btransform%3Atranslate(1px%2C-3px)%3Bopacity%3A0%7D40%25%7Bopacity%3A1%7Dto%7Btransform%3Atranslate(-2px%2C5px)%3Bopacity%3A0%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cpath%20d%3D%22M13%2026a7%207%200%200%201%20.6-14A10.500%2010.500%200%200%201%2033.800%2014.500%206%206%200%200%201%2033%2026Z%22%20fill%3D%22%23fff%22%2F%3E%3Cg%20stroke%3D%22%239bd4ff%22%20stroke-width%3D%222.200%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20class%3D%22d%22%20d%3D%22M16%2030l-2%205%22%2F%3E%3Cpath%20class%3D%22d%20e%22%20d%3D%22M24%2030l-2%205%22%2F%3E%3Cpath%20class%3D%22d%22%20d%3D%22M32%2030l-2%205%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"],"/art/live-2.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%3E%3Cstyle%3E.q%7Btransform-box%3Afill-box%3Btransform-origin%3A50%25%20100%25%3Banimation%3Aq%20.7s%20ease-in-out%20infinite%20alternate%7D%40keyframes%20q%7Bfrom%7Btransform%3AscaleY(.25)%7Dto%7Btransform%3AscaleY(1)%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Crect%20class%3D%22q%22%20style%3D%22animation-delay%3A-0s%22%20x%3D%223%22%20y%3D%224%22%20width%3D%223%22%20height%3D%2216%22%20rx%3D%221.500%22%20fill%3D%22%23ffb08a%22%2F%3E%3Crect%20class%3D%22q%22%20style%3D%22animation-delay%3A-0.31s%22%20x%3D%228.5%22%20y%3D%224%22%20width%3D%223%22%20height%3D%2216%22%20rx%3D%221.500%22%20fill%3D%22%23ffb08a%22%2F%3E%3Crect%20class%3D%22q%22%20style%3D%22animation-delay%3A-0.62s%22%20x%3D%2214%22%20y%3D%224%22%20width%3D%223%22%20height%3D%2216%22%20rx%3D%221.500%22%20fill%3D%22%23ffb08a%22%2F%3E%3Crect%20class%3D%22q%22%20style%3D%22animation-delay%3A-0.9299999999999999s%22%20x%3D%2219.5%22%20y%3D%224%22%20width%3D%223%22%20height%3D%2216%22%20rx%3D%221.500%22%20fill%3D%22%23ffb08a%22%2F%3E%3C%2Fsvg%3E"],"/art/live-3.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20fill%3D%22none%22%3E%3Cstyle%3E.s%7Btransform-origin%3A20px%2020px%3Banimation%3At%20.9s%20linear%20infinite%7D%40keyframes%20t%7Bto%7Btransform%3Arotate(1turn)%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Ccircle%20cx%3D%2220%22%20cy%3D%2220%22%20r%3D%2220%22%20fill%3D%22%23b79bff%22%2F%3E%3Ccircle%20cx%3D%2220%22%20cy%3D%2220%22%20r%3D%228.500%22%20stroke%3D%22%231a1430%22%20stroke-opacity%3D%22.28%22%20stroke-width%3D%222.800%22%2F%3E%3Cpath%20class%3D%22s%22%20d%3D%22M20%2011.500a8.500%208.500%200%200%201%208.500%208.500%22%20stroke%3D%22%231a1430%22%20stroke-width%3D%222.800%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E"],"/art/live-4.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2028%2028%22%20fill%3D%22none%22%3E%3Cstyle%3E.s%7Btransform-origin%3A14px%2014px%3Banimation%3At%20.9s%20linear%20infinite%7D%40keyframes%20t%7Bto%7Btransform%3Arotate(1turn)%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cpath%20d%3D%22M14%200v5%22%20stroke%3D%22%234a5068%22%20stroke-width%3D%221.500%22%2F%3E%3Cpath%20d%3D%22M14%2023v5%22%20stroke%3D%22%234a5068%22%20stroke-width%3D%221.500%22%2F%3E%3Ccircle%20cx%3D%2214%22%20cy%3D%2214%22%20r%3D%227.200%22%20stroke%3D%22%23b79bff%22%20stroke-opacity%3D%22.25%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20class%3D%22s%22%20d%3D%22M14%206.800a7.200%207.200%200%200%201%207.200%207.200%22%20stroke%3D%22%23b79bff%22%20stroke-width%3D%222.200%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E"],"/art/live-5.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2028%2028%22%20fill%3D%22none%22%3E%3Cstyle%3E.s%7Btransform-origin%3A14px%2014px%3Banimation%3At%20.9s%20linear%20infinite%7D%40keyframes%20t%7Bto%7Btransform%3Arotate(1turn)%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cpath%20d%3D%22M14%2023v5%22%20stroke%3D%22%234a5068%22%20stroke-width%3D%221.500%22%2F%3E%3Ccircle%20cx%3D%2214%22%20cy%3D%2214%22%20r%3D%227.200%22%20stroke%3D%22%23b79bff%22%20stroke-opacity%3D%22.25%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20class%3D%22s%22%20d%3D%22M14%206.800a7.200%207.200%200%200%201%207.200%207.200%22%20stroke%3D%22%23b79bff%22%20stroke-width%3D%222.200%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E"],"/art/live-6.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2028%2028%22%20fill%3D%22none%22%3E%3Cstyle%3E.s%7Btransform-origin%3A14px%2014px%3Banimation%3At%20.9s%20linear%20infinite%7D%40keyframes%20t%7Bto%7Btransform%3Arotate(1turn)%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cpath%20d%3D%22M14%200v5%22%20stroke%3D%22%234a5068%22%20stroke-width%3D%221.500%22%2F%3E%3Ccircle%20cx%3D%2214%22%20cy%3D%2214%22%20r%3D%227.200%22%20stroke%3D%22%23b79bff%22%20stroke-opacity%3D%22.25%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20class%3D%22s%22%20d%3D%22M14%206.800a7.200%207.200%200%200%201%207.200%207.200%22%20stroke%3D%22%23b79bff%22%20stroke-width%3D%222.200%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E"],"/art/live-7.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%20fill%3D%22none%22%3E%3Cstyle%3E.s%7Btransform-origin%3A8px%208px%3Banimation%3At%20.8s%20linear%20infinite%7D%40keyframes%20t%7Bto%7Btransform%3Arotate(1turn)%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cpath%20class%3D%22s%22%20d%3D%22M8%202a6%206%200%200%201%206%206%22%20stroke%3D%22%2358d68d%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E"],"/art/flight-ready.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%2264%22%20viewBox%3D%220%200%20320%2064%22%20fill%3D%22none%22%3E%3Cg%20stroke%3D%22%2314171c%22%20stroke-width%3D%224.600%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%20transform%3D%22translate(3%2025)%22%3E%3Cg%20transform%3D%22translate(0%200)%22%3E%3Cpath%20d%3D%22M0%200V30H15.500%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(25%200)%22%3E%3Cpath%20d%3D%22M0%200V30%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(34.5%200)%22%3E%3Cpath%20d%3D%22M18.600%206.600C17.300%202.500%2013.900%200%209.700%200%204.800%200%201.200%202.900%201.200%207.200%201.200%2016.800%2019.200%2012%2019.200%2022.200%2019.200%2026.900%2015.300%2030%209.900%2030%204.900%2030%201.200%2027.400%200%2023%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(222.5%200)%22%3E%3Cellipse%20cx%3D%2213.500%22%20cy%3D%2215%22%20rx%3D%2213.500%22%20ry%3D%2215%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(258%200)%22%3E%3Cpath%20d%3D%22M0%2030V0H10.500A8.700%208.700%200%200%201%2010.500%2017.400H0%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(284.5%200)%22%3E%3Cellipse%20cx%3D%2213.500%22%20cy%3D%2215%22%20rx%3D%2213.500%22%20ry%3D%2215%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cpath%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20stroke%3D%22%23c3c8d1%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-dasharray%3D%22.1%206%22%2F%3E%3Cg%20class%3D%22f%22%20transform%3D%22translate(84%2041)%22%3E%3Cpath%20d%3D%22M13.500%200c0-1.300-1.400-2.100-3.200-2.100H5.200L-1.300-11.500h-3.100l3.100%209.400h-5.500l-2.500-3.200h-2.500L-10.200%200l-1.600%205.300h2.500l2.500-3.200h5.500l-3.100%209.400h3.100L5.200%202.100h5.100c1.800%200%203.200-.8%203.200-2.100Z%22%20fill%3D%22%23d5402b%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E","320 / 64"],"/art/tear.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%2214%22%20viewBox%3D%220%200%20320%2014%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M1%207H319%22%20stroke%3D%22%23cfd4dc%22%20stroke-width%3D%221.500%22%20stroke-dasharray%3D%225%205%22%2F%3E%3C%2Fsvg%3E","320 / 14"],"/art/flight-fly.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%2264%22%20viewBox%3D%220%200%20320%2064%22%20fill%3D%22none%22%3E%3Cstyle%3E.f%7Boffset-path%3Apath('M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041')%3Boffset-rotate%3Aauto%3Boffset-distance%3A100%25%3Banimation%3Af%204600ms%20cubic-bezier(.5%2C.04%2C.36%2C1)%20260ms%20both%7D.w%7Banimation%3Aw%204600ms%20cubic-bezier(.5%2C.04%2C.36%2C1)%20260ms%20both%7D.t0%7Banimation%3At0%204600ms%20cubic-bezier(.5%2C.04%2C.36%2C1)%20260ms%20both%7D%40keyframes%20t0%7Bfrom%7Bstroke-dashoffset%3A10%7D%7D.t1%7Banimation%3At1%204600ms%20cubic-bezier(.5%2C.04%2C.36%2C1)%20260ms%20both%7D%40keyframes%20t1%7Bfrom%7Bstroke-dashoffset%3A19%7D%7D.t2%7Banimation%3At2%204600ms%20cubic-bezier(.5%2C.04%2C.36%2C1)%20260ms%20both%7D%40keyframes%20t2%7Bfrom%7Bstroke-dashoffset%3A30%7D%7D.t3%7Banimation%3At3%204600ms%20cubic-bezier(.5%2C.04%2C.36%2C1)%20260ms%20both%7D%40keyframes%20t3%7Bfrom%7Bstroke-dashoffset%3A44%7D%7D.t4%7Banimation%3At4%204600ms%20cubic-bezier(.5%2C.04%2C.36%2C1)%20260ms%20both%7D%40keyframes%20t4%7Bfrom%7Bstroke-dashoffset%3A62%7D%7D.t%7Bopacity%3A0%3Banimation%3Ao%204860ms%20linear%7D%40keyframes%20o%7B0%25%2C86%25%7Bopacity%3A1%7D100%25%7Bopacity%3A0%7D%7D%40keyframes%20f%7Bfrom%7Boffset-distance%3A0%25%7D%7D%40keyframes%20w%7Bfrom%7Bstroke-dashoffset%3A100%7D%7D%40media(prefers-reduced-motion%3Areduce)%7B*%7Banimation%3Anone!important%7D%7D%3C%2Fstyle%3E%3Cg%20stroke%3D%22%2314171c%22%20stroke-width%3D%224.600%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%20transform%3D%22translate(3%2025)%22%3E%3Cg%20transform%3D%22translate(0%200)%22%3E%3Cpath%20d%3D%22M0%200V30H15.500%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(25%200)%22%3E%3Cpath%20d%3D%22M0%200V30%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(34.5%200)%22%3E%3Cpath%20d%3D%22M18.600%206.600C17.300%202.500%2013.900%200%209.700%200%204.800%200%201.200%202.900%201.200%207.200%201.200%2016.800%2019.200%2012%2019.200%2022.200%2019.200%2026.900%2015.300%2030%209.900%2030%204.900%2030%201.200%2027.400%200%2023%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(222.5%200)%22%3E%3Cellipse%20cx%3D%2213.500%22%20cy%3D%2215%22%20rx%3D%2213.500%22%20ry%3D%2215%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(258%200)%22%3E%3Cpath%20d%3D%22M0%2030V0H10.500A8.700%208.700%200%200%201%2010.500%2017.400H0%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(284.5%200)%22%3E%3Cellipse%20cx%3D%2213.500%22%20cy%3D%2215%22%20rx%3D%2213.500%22%20ry%3D%2215%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cpath%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20stroke%3D%22%23c3c8d1%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-dasharray%3D%22.1%206%22%2F%3E%3Cpath%20class%3D%22w%22%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20pathLength%3D%22100%22%20stroke%3D%22%23d5402b%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222%22%20stroke-dasharray%3D%22100%20200%22%2F%3E%3Cg%20class%3D%22t%22%3E%3Cpath%20class%3D%22t0%22%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20pathLength%3D%22100%22%20stroke%3D%22%23d5402b%22%20stroke-opacity%3D%220.3%22%20stroke-width%3D%227.5%22%20stroke-dasharray%3D%2210%20300%22%20stroke-dashoffset%3D%22-90%22%2F%3E%3Cpath%20class%3D%22t1%22%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20pathLength%3D%22100%22%20stroke%3D%22%23d5402b%22%20stroke-opacity%3D%220.24%22%20stroke-width%3D%226.2%22%20stroke-dasharray%3D%2219%20300%22%20stroke-dashoffset%3D%22-81%22%2F%3E%3Cpath%20class%3D%22t2%22%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20pathLength%3D%22100%22%20stroke%3D%22%23d5402b%22%20stroke-opacity%3D%220.2%22%20stroke-width%3D%224.8%22%20stroke-dasharray%3D%2230%20300%22%20stroke-dashoffset%3D%22-70%22%2F%3E%3Cpath%20class%3D%22t3%22%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20pathLength%3D%22100%22%20stroke%3D%22%23d5402b%22%20stroke-opacity%3D%220.17%22%20stroke-width%3D%223.6%22%20stroke-dasharray%3D%2244%20300%22%20stroke-dashoffset%3D%22-56%22%2F%3E%3Cpath%20class%3D%22t4%22%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20pathLength%3D%22100%22%20stroke%3D%22%23d5402b%22%20stroke-opacity%3D%220.15%22%20stroke-width%3D%222.6%22%20stroke-dasharray%3D%2262%20300%22%20stroke-dashoffset%3D%22-38%22%2F%3E%3C%2Fg%3E%3Cg%20class%3D%22f%22%3E%3Cpath%20d%3D%22M13.500%200c0-1.300-1.400-2.100-3.200-2.100H5.200L-1.300-11.500h-3.100l3.100%209.400h-5.500l-2.500-3.200h-2.500L-10.200%200l-1.600%205.300h2.500l2.500-3.200h5.500l-3.100%209.400h3.100L5.200%202.100h5.100c1.800%200%203.200-.8%203.200-2.100Z%22%20fill%3D%22%23d5402b%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E","320 / 64"],"/art/flight-landed.svg":["data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%2264%22%20viewBox%3D%220%200%20320%2064%22%20fill%3D%22none%22%3E%3Cg%20stroke%3D%22%2314171c%22%20stroke-width%3D%224.600%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%20transform%3D%22translate(3%2025)%22%3E%3Cg%20transform%3D%22translate(0%200)%22%3E%3Cpath%20d%3D%22M0%200V30H15.500%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(25%200)%22%3E%3Cpath%20d%3D%22M0%200V30%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(34.5%200)%22%3E%3Cpath%20d%3D%22M18.600%206.600C17.300%202.500%2013.900%200%209.700%200%204.800%200%201.200%202.900%201.200%207.200%201.200%2016.800%2019.200%2012%2019.200%2022.200%2019.200%2026.900%2015.300%2030%209.900%2030%204.900%2030%201.200%2027.400%200%2023%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(222.5%200)%22%3E%3Cellipse%20cx%3D%2213.500%22%20cy%3D%2215%22%20rx%3D%2213.500%22%20ry%3D%2215%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(258%200)%22%3E%3Cpath%20d%3D%22M0%2030V0H10.500A8.700%208.700%200%200%201%2010.500%2017.400H0%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(284.5%200)%22%3E%3Cellipse%20cx%3D%2213.500%22%20cy%3D%2215%22%20rx%3D%2213.500%22%20ry%3D%2215%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cpath%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20stroke%3D%22%23c3c8d1%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-dasharray%3D%22.1%206%22%2F%3E%3Cpath%20class%3D%22w%22%20d%3D%22M84%2041C108%2041%20116%2014%20144%2014S180%2041%20204%2041%22%20pathLength%3D%22100%22%20stroke%3D%22%23d5402b%22%20stroke-opacity%3D%220.5%22%20stroke-width%3D%222%22%20stroke-dasharray%3D%22100%20200%22%2F%3E%3Cg%20class%3D%22f%22%20transform%3D%22translate(204%2041)%22%3E%3Cpath%20d%3D%22M13.500%200c0-1.300-1.400-2.100-3.200-2.100H5.200L-1.300-11.500h-3.100l3.100%209.400h-5.500l-2.500-3.200h-2.500L-10.200%200l-1.600%205.300h2.500l2.500-3.200h5.500l-3.100%209.400h3.100L5.200%202.100h5.100c1.800%200%203.200-.8%203.200-2.100Z%22%20fill%3D%22%23d5402b%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E","320 / 64"]};
+glyphs = {
+copy: 'M8 8h8.500v8.500H8ZM5 12.500H3.500v-9h9V5', share: 'M10 12.500V3M6.500 6.200 10 2.800l3.500 3.400M5.500 9H4v8h12V9h-1.500', download: 'M10 3v9.500M6.500 9.300 10 12.800l3.500-3.500M4 16.500h12',
+more: 'M4.500 10h.01M10 10h.01M15.500 10h.01', link: 'M8 5H4.500v10.500H15V12M11 4h5v5M16 4l-7 7', undo: 'M7 5 3.500 8.500 7 12M4 8.500h8a4 4 0 0 1 0 8H9', retry: 'M15.800 9.200A6 6 0 1 0 14.300 14M16 4.800v4.500h-4.500', accept: 'M4 10.500l4 4 8-9', save: 'M5.500 3h9v14L10 13.500 5.500 17Z',
+decline: 'M5.500 5.500l9 9M14.500 5.500l-9 9', dismiss: 'M5.500 5.500l9 9M14.500 5.500l-9 9', reply: 'M8 5 3.500 9.500 8 14M4 9.500h7c3.500 0 5.500 2 5.500 5.500', custom: 'M10 3.500l2 4.500 4.500 2-4.500 2-2 4.500-2-4.500-4.500-2 4.500-2Z'
+};
+picture(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.includes('xmlns=') ? svg : svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')); }
+line(d, size, color, width = 1.7) { const i = document.createElement('img'); i.alt = ''; i.width = i.height = size; i.style.display = 'block'; i.src = this.picture('<svg viewBox="0 0 20 20" fill="none" stroke="' + color + '" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>'); return i; }
+el(tag, css, text) { const e = document.createElement(tag); e.style.cssText = css; if (text != null) e.textContent = text; return e; }
+say(e, change) {
+if (this.calm()) return change(); e.getAnimations().forEach((x) => x.cancel());
+e.animate([{ opacity: 1, filter: 'blur(0)' }, { opacity: 0, filter: 'blur(3px)' }], { duration: 130, easing: 'ease-in', fill: 'forwards' }).onfinish = (x) => { change(); x.target.cancel(); e.animate([{ opacity: 0, filter: 'blur(3px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 260, easing: 'ease-out' }); };
+}
+build(doc) {
+const a = doc.appearance ?? {}, dark = a.theme === 'dark', own = a.foreground;
+const mix = (n) => 'color-mix(in srgb, ' + own + ' ' + n + '%, transparent)';
+const look = {
+bg: a.background ?? (dark ? this.owner.sized ? 'rgba(28,31,38,0.95)' : 'rgba(32,35,42,0.86)' : this.owner.still ? '#fdfdfe' : 'rgba(252,252,253,0.9)'), ink: own ?? (dark ? '#ffffff' : '#14171c'), quiet: own ? mix(82) : dark ? '#d6d9df' : '#3f444d', hair: own ? mix(20) : dark ? 'rgba(255,255,255,0.15)' : 'rgba(20,28,44,0.12)',
+accent: a.accent ?? (dark ? '#7ab8ff' : '#0a5fdc'), fill: a.accent ?? (doc.type === 'error' ? '#e5534b' : '#1f7cf0'), glyph: own ?? (dark ? '#e6e8ec' : '#33373f'), field: own ? mix(8) : dark ? 'rgba(255,255,255,0.1)' : '#ffffff'
+};
+const pad = a.padding ?? 14, count = {}, notes = this;
+const mark = (e, kind, sign) => { count[kind] = (count[kind] ?? 0) + 1; e.dataset.part = kind + count[kind]; e.dataset.sign = sign ?? ''; return e; };
+const text = (b, css) => mark(this.el('div', css + (b.size ? ';font-size:' + b.size + 'px;line-height:1.2' : '') + (b.weight ? ';font-weight:' + b.weight : '') + (b.color ? ';color:' + b.color : ''), b.text), b.kind, b.text);
+const rowOf = (e, blocks) => { blocks.forEach((b) => e.append(draw(b, e.dataset.flow))); return e; };
+const draw = (b, flow) => {
+if (b.kind === 'title') return text(b, 'font-size:15.500px;line-height:1.35;font-weight:600;letter-spacing:-0.01em;overflow-wrap:anywhere');
+if (b.kind === 'description' || b.kind === 'text') return text(b, 'font-size:14.500px;line-height:1.4;overflow-wrap:anywhere;color:' + look.quiet);
+if (b.kind === 'badge') { const e = text({ ...b, color: null }, 'flex:none;padding:2px 7px;border-radius:6px;font-size:12px;line-height:1.35;font-weight:600'); const c = b.color ?? look.accent; e.style.color = dark || own ? look.ink : c; e.style.background = 'color-mix(in srgb, ' + c + ' ' + (dark ? 45 : 13) + '%, transparent)'; return e; }
+if (b.kind === 'icon' || b.kind === 'avatar' || b.kind === 'image') {
+const signs = { success: ['#1fa855', 'M9.500 16.500l4.500 4.500 9-10'], error: ['#e03e36', 'M11 11l10 10M21 11 11 21'], warning: ['#f0940c', 'M16 9v8.500M16 22.500h.01'], info: ['#1f7cf0', 'M16 15v8M16 9.500h.01'] };
+const wide = b.kind === 'image' && (b.size ?? 0) >= 200, file = this.files[b.url], size = b.size ?? (b.kind === 'image' ? 120 : 32);
+const e = this.el('img', wide ? 'display:block;width:100%;border-radius:' + Math.max(4, (a.radius ?? 22) - pad + 3) + 'px;object-fit:cover' : 'display:block;flex:none;width:' + size + 'px;height:' + size + 'px;object-fit:cover;border-radius:' + (b.kind === 'avatar' ? '50%' : b.kind === 'image' ? Math.round(size / 5) + 'px' : '0'));
+if (file?.[1]) e.style.aspectRatio = file[1];
+e.alt = b.alt ?? ''; e.draggable = false;
+e.src = b.name ? this.picture('<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="' + signs[b.name][0] + '"/><path d="' + signs[b.name][1] + '" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>') : b.svg ? this.picture(b.svg) : file ? local(file[0]) : b.url;
+e.onerror = () => { e.onerror = null; e.src = this.picture('<svg viewBox="0 0 40 40"><rect width="40" height="40" rx="8" fill="#cfd4dc"/><path d="M9 29l8-9 6 6 4-4 5 7Z" fill="#8f97a5"/><circle cx="27" cy="14" r="3" fill="#8f97a5"/></svg>'); };
+if (/flight-fly/.test(b.url)) e.dataset.fly = b.url; return mark(e, wide ? 'photo' : 'media', b.url ?? b.name ?? b.svg);
+}
+if (b.kind === 'progress') {
+const e = this.el('div', 'display:flex;align-items:center;gap:10px;min-height:20px'), track = this.el('div', 'flex:1;height:5px;border-radius:3px;overflow:hidden;background:' + look.hair), bar = this.el('div', 'height:100%;border-radius:3px;background:' + look.fill + ';width:' + b.value + '%');
+track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuenow', b.value); track.setAttribute('aria-label', b.label ?? 'Progress'); bar.dataset.bar = b.value; track.append(bar); e.append(track);
+if (b.label) e.append(this.el('span', 'font-size:13px;font-variant-numeric:tabular-nums;color:' + look.quiet, b.label)); return mark(e, 'progress', 'progress');
+}
+if (b.kind === 'divider') return mark(this.el('div', flow === 'row' ? 'flex:none;align-self:stretch;width:1px;background:' + look.hair : 'height:1px;margin:' + (b.size ?? 8) + 'px 0;background:' + look.hair), 'divider');
+if (b.kind === 'spacer') return this.el('div', 'flex:none;width:' + (flow === 'row' ? b.size ?? 8 : 0) + 'px;height:' + (flow === 'row' ? 0 : b.size ?? 8) + 'px');
+if (b.kind === 'row' || b.kind === 'column') { const e = this.el('div', b.kind === 'row' ? 'display:flex;align-items:center;gap:' + (b.gap ?? 8) + 'px;min-width:0' : 'flex:1;min-width:0;display:flex;flex-direction:column;gap:' + (b.gap ?? 0) + 'px'); e.dataset.flow = b.kind; return rowOf(e, b.children); }
+if (b.kind === 'expandable') return fold(b.label ?? 'Details', b.children, false);
+if (b.kind === 'actions') return actions(b);
+return this.el('span', '');
+};
+const fold = (label, blocks, open) => {
+const still = this.calm(), e = this.el('div', 'margin:3px -' + pad + 'px -' + pad + 'px'), head = this.el('button', 'display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;padding:0;border:0;background:transparent;cursor:pointer;font:500 14.500px ' + "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif" + ';color:' + look.accent), word = this.el('span', '', open ? 'Show less' : label), chevron = this.line('M5.500 8l4.500 4.500L14.500 8', 16, look.accent, 2);
+const shell = this.el('div', 'display:grid' + (still ? '' : ';transition:grid-template-rows ' + TIME + 'ms ' + EASE + ',opacity 320ms ease')), clip = this.el('div', 'min-height:0;overflow:hidden'), body = this.el('div', 'padding:12px ' + pad + 'px 4px;display:flex;flex-direction:column;gap:3px');
+if (!still) { chevron.style.transition = 'transform ' + TIME + 'ms ' + EASE; } head.type = 'button'; rowOf(body, blocks.filter((b, i) => i || b.kind !== 'divider'));
+const set = () => { shell.style.gridTemplateRows = open ? '1fr' : '0fr'; shell.style.opacity = open ? 1 : 0; clip.inert = !open; chevron.style.transform = open ? 'rotate(180deg)' : ''; head.setAttribute('aria-expanded', open); };
+head.onclick = () => { const full = this.card.firstChild.offsetHeight - clip.offsetHeight; open = !open; set(); this.say(word, () => { word.textContent = open ? 'Show less' : label; }); if (!still) [...body.children].forEach((x, i) => x.animate(open ? [{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 1 }, { opacity: 1 }], { duration: 420, delay: open ? 50 * i : 0, easing: EASE, fill: 'backwards' })); this.owner.sized?.(this, full + (open ? body.offsetHeight : 0)); };
+clip.append(body); shell.append(clip); head.append(word, chevron); e.append(shell, head); set(); return mark(e, 'fold', 'fold');
+};
+const actions = (b) => {
+const icons = b.layout === 'icons', e = this.el('div', 'display:flex;align-items:center;margin:' + (b.divider ? 12 : 4) + 'px -' + pad + 'px -' + pad + 'px;padding:0 4px' + (b.divider ? ';border-top:1px solid ' + look.hair : ''));
+e.setAttribute('role', 'group'); e.setAttribute('aria-label', 'Actions');
+b.items.forEach((x, i) => {
+if (i) e.append(this.el('span', 'flex:none;width:1px;height:17px;background:' + look.hair));
+const color = x.color ?? (i ? look.glyph : look.accent), t = this.el('button', 'flex:1 1 auto;min-width:0;min-height:44px;padding:0 8px;border:0;background:transparent;cursor:pointer;font:' + (i ? 500 : 600) + ' 14.500px ' + "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif" + ';color:' + color + (icons ? ';display:grid;place-items:center' : ''), icons ? null : x.label);
+t.type = 'button'; if (icons) { t.append(this.line(this.glyphs[x.type] ?? this.glyphs.custom, 21, color, x.type === 'more' ? 2.800 : 1.600)); t.title = x.label; t.setAttribute('aria-label', x.label); }
+const said = { copy: 'Copied', share: 'Shared', download: 'Downloaded', save: 'Saved', link: 'Opened', accept: 'Accepted', decline: 'Declined', retry: 'Retrying', undo: 'Undone', more: 'More' }[x.type] ?? 'Done'; let sure = false;
+const hold = () => { if (!icons) [...e.querySelectorAll('button')].forEach((y) => { y.style.flex = '0 1 ' + y.offsetWidth + 'px'; }); };
+t.onclick = () => {
+if (x.confirm && !sure) { sure = true; hold(); return this.say(t, () => { t.textContent = 'Press again'; }); }
+if (x.type === 'dismiss' || (x.confirm && sure)) { this.owner.acted?.(this, x); return this.owner.leave(this); }
+if (x.type === 'reply') return this.morph(() => { const form = this.el('form', 'display:flex;flex:1;align-items:center;gap:6px;padding:8px 4px 8px 8px'), box = this.el('input', 'flex:1;min-width:0;height:34px;padding:0 14px;border:1px solid ' + look.hair + ';border-radius:17px;background:' + look.field + ';color:' + look.ink + ';font:400 15px ' + "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif"), go = this.el('button', 'flex:none;min-height:44px;margin:-5px 0;padding:0 10px;border:0;background:transparent;cursor:pointer;font:600 14.500px ' + "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif" + ';color:' + look.accent, 'Send'); box.placeholder = 'Message'; box.maxLength = 120; box.setAttribute('aria-label', 'Reply'); go.type = 'submit'; form.append(box, go); form.onsubmit = (ev) => { ev.preventDefault(); const v = box.value.trim(); if (v) this.morph(() => { const d = this.card.querySelector('[data-part^=description]'); if (d) { d.textContent = d.dataset.sign = 'You: ' + v; } e.remove(); }); if (v) this.owner.acted?.(this, { ...x, text: v }); }; e.style.padding = '0'; e.replaceChildren(form); box.focus({ preventScroll: true }); });
+hold(); clearTimeout(this.t2);
+const show = (done) => this.say(t, () => { if (!icons) t.textContent = done ? said : x.label; else { t.replaceChildren(this.line(done ? 'M4 10.500l4 4 8-9' : this.glyphs[x.type] ?? this.glyphs.custom, 21, done ? look.accent : color, done ? 2 : x.type === 'more' ? 2.800 : 1.600)); t.setAttribute('aria-label', done ? said : x.label); } });
+show(true); this.t2 = setTimeout(() => show(false), 1700); this.owner.acted?.(this, x);
+};
+e.append(t);
+}); return mark(e, 'actions', b.items.map((x) => x.label).join());
+};
+const inner = this.el('div', 'box-sizing:border-box;padding:' + pad + 'px;display:flex;flex-direction:column;color:' + look.ink); inner.dataset.flow = 'column';
+const photo = doc.content[0]?.kind === 'image' && (doc.content[0].size ?? 0) >= 200;
+rowOf(inner, doc.content); if (photo && inner.children[1]) inner.children[1].style.marginTop = '12px';
+if (doc.expanded) inner.append(fold('Show details', doc.expanded, !!doc.behavior?.startExpanded));
+if (doc.behavior?.closeButton) {
+const x = this.el('button', 'position:absolute;right:0;top:0;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;cursor:pointer;opacity:0.7'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.append(this.line('M6 6l8 8M14 6l-8 8', 17, photo ? '#14171c' : own ?? (dark ? '#d6d9df' : '#5b626d'), 1.700)); x.onclick = () => this.owner.leave(this); inner.style.position = 'relative'; if (!photo) inner.children[0].style.paddingRight = '28px'; else x.style.top = '8px', x.style.right = '8px', x.style.background = 'rgba(255,255,255,0.75)', x.style.borderRadius = '50%', x.style.transform = 'scale(0.75)'; inner.append(x);
+}
+return { inner, look, a };
+}
+calm() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
+parts() { const base = this.card.getBoundingClientRect(), out = {}; this.card.firstChild?.querySelectorAll('[data-part]').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width) out[e.dataset.part] = { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, sign: e.dataset.sign, bar: e.querySelector?.('[data-bar]')?.dataset.bar }; }); return { base, out }; }
+fly(e) { const url = this.files[e.dataset.fly][0] + encodeURIComponent('<!--' + Math.random() + '-->'), i = new Image(); i.src = url; i.decode().catch(() => {}).then(() => { e.src = url; }); }
+morph(change) {
+if (!this.card || this.calm()) { change(); this.owner.sized?.(this); return; }
+const old = this.parts(), card = this.card, k = old.base.width / (card.offsetWidth || 1) || 1, w0 = card.offsetWidth, h0 = card.offsetHeight, before = card.firstChild, ghost = before.cloneNode(true), radius = getComputedStyle(card).borderRadius;
+card.getAnimations().filter((x) => x.id === 'size').forEach((x) => x.cancel()); change();
+const now = this.parts(), inner = card.firstChild, w = card.offsetWidth, h = card.offsetHeight;
+if (!this.owner.sized) {
+card.style.width = w0 + 'px'; card.style.height = h0 + 'px'; const start = card.getBoundingClientRect(), dx = (old.base.left - start.left) / k, dy = (old.base.top - start.top) / k; card.style.width = this.wide; card.style.height = ''; inner.style.width = w + 'px';
+const run = card.animate([{ width: w0 + 'px', height: h0 + 'px', borderRadius: radius, transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { width: w + 'px', height: h + 'px', borderRadius: card.style.borderRadius, transform: 'none' }], { duration: TIME, easing: EASE }); run.id = 'size'; run.onfinish = () => { inner.style.width = ''; };
+} else this.owner.sized(this);
+card.querySelectorAll('[data-ghost]').forEach((x) => x.remove());
+ghost.dataset.ghost = ''; ghost.inert = true; ghost.setAttribute('aria-hidden', 'true'); Object.assign(ghost.style, { position: 'absolute', left: 0, top: 0, width: w0 + 'px', pointerEvents: 'none' });
+ghost.querySelectorAll('[data-part]').forEach((e) => { const n = now.out[e.dataset.part]; if (n && n.sign === e.dataset.sign) e.style.visibility = 'hidden'; });
+card.append(ghost); ghost.animate([{ opacity: 1, filter: 'blur(0)' }, { opacity: 0, filter: 'blur(5px)' }], { duration: 200, easing: 'ease-out', fill: 'forwards' }).onfinish = () => ghost.remove();
+let step = 0;
+inner.querySelectorAll('[data-part]').forEach((e) => {
+const n = now.out[e.dataset.part], o = old.out[e.dataset.part]; if (!n || e.parentElement.closest('[data-part]')) return; e.style.transformOrigin = '0 0';
+if (o && o.sign === n.sign) e.animate([{ transform: 'translate(' + (o.x - n.x) / k + 'px,' + (o.y - n.y) / k + 'px)' + (/^(media|photo)/.test(e.dataset.part) ? ' scale(' + o.w / n.w + ',' + o.h / n.h + ')' : '') }, { transform: 'none' }], { duration: TIME, easing: EASE });
+else e.animate([{ opacity: 0, filter: 'blur(5px)', transform: 'translateY(6px)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: 400, delay: 110 + 40 * step++, easing: 'ease-out', fill: 'backwards' });
+const bar = e.querySelector('[data-bar]'); if (bar && o?.bar) bar.animate([{ width: o.bar + '%' }, { width: bar.dataset.bar + '%' }], { duration: 800, easing: EASE });
+});
+}
+draw(doc, move, custom) {
+this.doc = doc; clearTimeout(this.t2);
+let made; try { made = this.build(doc); } catch { return; } let { inner, look, a } = made;
+if (custom) { inner = custom(this); look.bg = inner.dataset.ground; }
+if (!this.card) { this.card = this.el('div', 'position:relative;box-sizing:border-box;flex:none;max-width:100%;overflow:hidden;text-align:left;letter-spacing:-0.005em;transition:background-color 420ms'); this.card.append(this.el('div', '')); }
+const only = !custom && !doc.expanded && doc.content.length < 2 && ['title', 'description', 'text'].includes(doc.content[0].kind) && !this.owner.sized;
+const change = () => {
+const dark = a.theme === 'dark' || custom; this.wide = this.px ? this.px : this.owner.sized ? '100%' : only ? 'max-content' : '372px'; this.owner.place?.(a);
+Object.assign(this.card.style, { width: this.wide, backgroundColor: look.bg, borderRadius: (a.radius ?? 22) + 'px', backdropFilter: 'blur(26px) saturate(1.7)', webkitBackdropFilter: 'blur(26px) saturate(1.7)', fontFamily: { serif: 'Georgia, serif', mono: 'ui-monospace, monospace', rounded: 'ui-rounded, system-ui, sans-serif' }[a.font] ?? "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif", boxShadow: a.flat ? 'none' : (dark || a.background ? 'inset 0 0 0 0.5px rgba(255,255,255,0.2), 0 0 0 0.5px rgba(0,0,0,0.4)' : 'inset 0 0 0 0.5px rgba(255,255,255,0.8), 0 0 0 0.5px rgba(16,24,40,0.13)') + ', 0 20px 48px -14px rgba(10,14,28,0.42), 0 3px 9px rgba(10,14,28,0.07)' });
+if (only) { inner.style.paddingLeft = inner.style.paddingRight = (a.padding ?? 14) + 8 + 'px'; inner.style.whiteSpace = 'nowrap'; }
+if (a.font) inner.querySelectorAll('button').forEach((b) => { b.style.fontFamily = 'inherit'; }); this.card.firstChild.replaceWith(inner);
+};
+move ? this.morph(change) : change(); if (this.owner.still) this.card.style.backdropFilter = this.card.style.webkitBackdropFilter = 'none'; this.count(doc, look);
+}
+count(doc, look) {
+this.timer?.cancel(); this.timer = null; this.fuse?.remove(); const b = doc.behavior ?? {}; const tone = doc.appearance?.accent ?? { success: '#1fa855', warning: '#f0940c', error: '#e5534b' }[doc.type] ?? '#1f7cf0'; const loop = !this.owner.sized || this.owner.still; if (b.sticky || (loop && !b.progress)) return;
+this.fuse = this.el('div', 'position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:' + (b.progress && !this.calm() ? 1 : 0) + ';color:' + tone + ';box-shadow:inset 0 2px,inset 0 8px 14px -10px;mask:linear-gradient(90deg,#000 48%,transparent 52%) 0 0/208% 100%'); this.fuse.setAttribute('aria-hidden', 'true'); this.card.append(this.fuse);
+this.timer = this.fuse.animate({ maskPosition: ['0% 0%', '100% 0%'], color: [tone, tone, '#efb43d', '#ff7059'] }, { duration: b.duration ?? 6000, fill: 'forwards', iterations: loop ? Infinity : 1 }); if (!loop) this.timer.onfinish = () => this.owner.leave(this);
+}
 }
 export { EASE, Note, TIME };

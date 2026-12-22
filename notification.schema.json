@@ -406,6 +406,9 @@
             },
             "labels": {
               "type": "boolean"
+            },
+            "divider": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -514,6 +517,9 @@
           "type": "boolean"
         },
         "still": {
+          "type": "boolean"
+        },
+        "glow": {
           "type": "boolean"
         },
         "noIcon": {
