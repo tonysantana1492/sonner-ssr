@@ -98,7 +98,7 @@ data: {"id":"receipt","seq":1,"state":"ready","sentAt":1797753600000,"done":fals
 
 ```
 
-The component sends the selected custom action as an application/json POST to the same URL with body `{"id":"receipt","seq":1,"event":"open"}`. Authenticate and authorize both requests. Validate the Origin, job ownership, sequence and permitted event before performing work. Publish a new frame after success. Use a single job per src. A terminal frame closes EventSource. A null notification in a terminal frame dismisses the card. Remove src or unmount to disconnect. Use a separate host if multiple jobs need independent SSE connections.
+The component sends the selected custom action as an application/json POST to the same URL with body `{"id":"receipt","seq":1,"event":"open"}`. Authenticate and authorize both requests. Validate the Origin, job ownership, sequence and permitted event before performing work. Publish a new frame after success. Use a single job per src. A terminal frame closes EventSource. A null notification in a terminal frame dismisses the card. If the server answers with an error such as 502, the component opens the stream again with a growing delay for about nine minutes. Remove src or unmount to disconnect. Use a separate host if multiple jobs need independent SSE connections.
 
 For WebSocket, let the app own its connection and use the same frames. The app must close the socket on teardown.
 
@@ -119,6 +119,8 @@ Both streaming paths also accept standalone v1 notification documents. Only fram
 - `host.play(flow)` returns an ID and starts at the initial state. Custom buttons follow the flow automatically. `host.send(id, event)` simulates a worker event. `host.progress(id, 55)` updates a progress block.
 - `host.dismiss(id)` removes one card. Omit the argument to clear the host.
 - `host.receive(frame)` accepts JSON strings and objects. It returns false for stale frames.
+- A frame in the same state that changes only words or percentages updates the card in place. Focus, clicks and the open section survive. A card that someone closes returns with the next state or the result.
+- Reading time stops while the tab is hidden and while the pointer is on any card of the stack.
 - The standalone bundle favors compact error messages. Use parseNotification from sonner-ssr/json and parseFlow from sonner-ssr/flow for detailed authoring errors. Standard status marks use compact vector paths. Custom SVG artwork is preserved.
 
 Run `npm run build`, `npm ci --prefix tests/web --ignore-scripts` and `npm run test:web` with Chromium installed for Playwright. The test packs the library, typechecks a clean consumer and mounts HTML, Vue, Svelte and Angular clients.

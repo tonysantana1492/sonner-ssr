@@ -42,9 +42,12 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
   }
   function trim() {
     while (pending.size > 100) {
-      const first = pending.entries().next().value;
-      if (!first) break;
-      remove(...first);
+      // Ordinary messages make room first. Whoever sent the queue its messages learns about each loss.
+      const entries = [...pending];
+      const drop = entries.find(([, entry]) => !entry.critical) ?? entries[0];
+      if (!drop) break;
+      remove(...drop);
+      onError?.(Error('Queue full, oldest notification discarded'));
     }
   }
   if (persist)
@@ -91,11 +94,15 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
       const send = async () => {
         if (disposed || pending.get(id) !== entry) return;
         const now = Date.now();
+        // The message is part of the digest. Two different ones in a row are both news.
+        const message = JSON.stringify([id, entry.doc]);
         // Only short-lived digests and timestamps are shared between tabs.
         const hash = crypto.subtle
-          ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id)))).join('-')
+          ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(message)))).join(
+              '-',
+            )
           : null;
-        const token = hash ?? id;
+        const token = hash ?? message;
         if (hash)
           try {
             const stored = JSON.parse(localStorage.getItem(key) ?? 'null');

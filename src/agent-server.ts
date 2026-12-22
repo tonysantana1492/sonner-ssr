@@ -1,8 +1,10 @@
 import { parseAgent, agentFlow, validateAnswers, type Answers } from './agent.js';
 import { parseNotification } from './json.js';
 import { createJob } from './live-server.js';
+import { readCommand } from './body.js';
 import { type Frame, validName } from './flow.js';
 
+type Command = { id: string; seq: number; event: string; answers?: unknown };
 export interface AgentStore {
   load(id: string): Frame | undefined;
   // Synchronous compare-and-swap. Throw on stale writes. Use one writer per job.
@@ -20,10 +22,7 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
     snapshot: job.snapshot,
     stream: job.stream,
     subscribe: job.subscribe,
-    async respond(
-      command: { id: string; seq: number; event: string; answers?: unknown },
-      handle: (event: string, answers: Answers, frame: Frame) => Promise<void>,
-    ) {
+    async respond(command: Command, handle: (event: string, answers: Answers, frame: Frame) => Promise<void>) {
       if (!command || command.id !== id || !validName(command.event) || !Number.isSafeInteger(command.seq))
         throw TypeError('Invalid action');
       const fields = ['submit', 'approve'].includes(command.event) ? design.fields : [];
@@ -38,6 +37,8 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
       if (summary === undefined) return job.send('complete');
       if (typeof summary !== 'string' || !summary.trim() || summary.length > 2400) throw TypeError('Invalid result');
       if (job.snapshot().state !== 'running') throw Error('Not running');
+      // A block cannot be blank, so no 230 character piece may consist of whitespace alone.
+      const text = summary.trimEnd().replace(/\s{100,}/g, (space) => space.slice(0, 99));
       return job.send(
         'complete',
         parseNotification({
@@ -45,7 +46,7 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
           type: 'success',
           content: [
             { kind: 'title', text: design.success },
-            ...(summary.match(/[\s\S]{1,230}/gu) ?? []).map((text) => ({ kind: 'description', text })),
+            ...(text.match(/[\s\S]{1,230}/gu) ?? []).map((text) => ({ kind: 'description', text })),
           ],
           appearance: { accent: design.accent, radius: design.radius },
         }),
@@ -71,24 +72,12 @@ export function agentRoutes(options: {
         return new Response(null, { status: 415 });
       const job = await options.resolve(request);
       if (!job) return new Response(null, { status: 404 });
-      const reader = request.body?.getReader();
-      if (!reader) return new Response(null, { status: 400 });
-      const decoder = new TextDecoder();
-      let body = '',
-        size = 0;
+      const body = await readCommand(request);
+      if (body instanceof Response) return body;
       try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          size += value.length;
-          if (size > 65536) {
-            await reader.cancel();
-            return new Response(null, { status: 413 });
-          }
-          body += decoder.decode(value, { stream: true });
-        }
-        const command = JSON.parse(body + decoder.decode());
-        await job.respond(command, (event, answers, frame) => options.handle(request, event, answers, frame));
+        await job.respond(body.command as Command, (event, answers, frame) =>
+          options.handle(request, event, answers, frame),
+        );
         return new Response(null, { status: 204 });
       } catch (error) {
         return new Response(null, { status: error instanceof TypeError || error instanceof SyntaxError ? 400 : 409 });

@@ -1,3 +1,33 @@
+# Unreleased
+
+Live jobs and server
+
+- A button on a live card works while progress ticks arrive. It expires only when the state or the document changes.
+- Worker updates published while an action is handled wait for it instead of throwing.
+- A burst of updates no longer closes the stream. A slow reader skips to the latest snapshot.
+- `job.progress` rounds fractions. Values outside 0–100 are still rejected.
+- Job IDs can be UUIDs or numbers. `complete(summary)` accepts any spacing.
+- `liveRoutes` limits the body of a command to 64 KiB, as `agentRoutes` did.
+- `toast.promise` on the server keeps `toasterId`, `duration`, `description` and `metadata` when the operation fails.
+- Slack text is escaped. `createNotifier(adapters, { base })` turns relative links into absolute ones.
+
+Cards
+
+- JSON cards and plain toasts share one stack per position, whatever their theme, limit or mobile position. They no longer cover each other.
+- The `id` of a document names its card in React too, so sending it again updates the card.
+- A live card that someone closes stays closed until the next state or the result.
+- A tick keeps the Web Component card in place, with its focus, its clicks and its open section.
+- An updated card gets its own reading time. Cards wait while the tab is hidden, and the whole stack waits while the pointer is on it.
+- An action that updates its own card no longer closes the new one.
+- Live streams recover after a 502 or 503.
+- Cards work on plain HTTP pages.
+
+Queue, Inbox and performance
+
+- The smart queue delivers different messages of one group that arrive close together, keeps critical ones when it is full and reports each discarded message through `onError`.
+- A progress tick keeps an Inbox item read and is stored at most once a second. `NotificationInbox` keeps its search when the parent renders.
+- The renderer no longer searches the page for dialogs on every DOM change.
+
 # 2.4.0
 
 - `appearance.glow` lights a notification as it arrives. Threads of light run round the outline from the side that faces the page, a halo swells where they meet, and the card comes into focus inside. It uses the color of the type or your `accent`, works in React and in the Web Component, and runs once per card. An update that arrives in the middle keeps the light on the new card.

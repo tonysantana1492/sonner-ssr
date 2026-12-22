@@ -35,7 +35,8 @@
   left: 50%;
   transform: translateX(-50%);
 }
-.ssr-native[data-sonner-theme='dark'] {
+.ssr-native[data-sonner-theme='dark'],
+.ssr-native [data-sonner-theme='dark'] {
   color-scheme: dark;
 }
 .ssr-native > li {

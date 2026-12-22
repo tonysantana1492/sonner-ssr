@@ -76,6 +76,7 @@ export interface ToastT extends ToastOptions {
   delete?: boolean;
   promise?: PromiseLike<unknown> | (() => PromiseLike<unknown>);
 }
+export type Arrangement = { position?: Position; theme?: 'light' | 'dark'; limit?: number };
 type Item = ToastT & { removed?: boolean; type: Kind; version: number };
 export interface ToasterProps {
   ref?: Ref<HTMLElement>;
@@ -91,6 +92,8 @@ export interface ToasterProps {
   direction?: 'top' | 'bottom';
   popover?: boolean;
   durations?: Partial<Record<Kind, number>>;
+  /** Place cards individually. All of them still share one stack per position. */
+  arrange?: (toast: ToastT) => Arrangement | undefined;
 
   id?: string;
   theme?: 'system' | 'light' | 'dark';
@@ -118,6 +121,8 @@ function subscribe(fn: () => void) {
   };
 }
 function publish(next: Item[]) {
+  // CSS can open a dialog without a DOM change, so look again when a card arrives.
+  if (next.length > items.length) scan();
   items = next;
   for (const fn of listeners) fn();
 }
@@ -266,9 +271,20 @@ function classes(...names: (string | undefined)[]) {
   return names.filter(Boolean).join(' ');
 }
 const interactive = 'button,a,input,textarea,select,summary,[contenteditable]';
-function Notice({ item, options, index }: { index: number; item: Item; options: ToasterProps }) {
+function Notice({
+  item,
+  options,
+  index,
+  theme,
+}: {
+  index: number;
+  item: Item;
+  options: ToasterProps;
+  theme: string | undefined;
+}) {
   const ref = useRef<HTMLLIElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
+  const resume = useRef<(() => void) | undefined>(undefined);
   function reset(node: HTMLElement) {
     drag.current = null;
     node.style.translate = '';
@@ -303,7 +319,9 @@ function Notice({ item, options, index }: { index: number; item: Item; options: 
   useEffect(() => {
     const node = ref.current;
     if (item.removed || !node || !Number.isFinite(ms) || item.type === 'loading') return;
-    let hover = node.matches(':hover') && matchMedia('(hover:hover)').matches,
+    // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
+    const stack = node.parentElement ?? node;
+    let hover = stack.matches(':hover') && matchMedia('(hover:hover)').matches,
       pressed = false;
     let left = ms,
       start = 0,
@@ -317,16 +335,17 @@ function Notice({ item, options, index }: { index: number; item: Item; options: 
     }
     function sync() {
       stop();
-      if (document.hidden || node?.matches(':focus-within') || hover || pressed) return;
+      if (document.hidden || stack.querySelector('li:not([inert]):focus-within') || hover || pressed) return;
       start = performance.now();
       timer = window.setTimeout(() => expire(item, true), left);
     }
     sync();
+    resume.current = sync;
     const controller = new AbortController();
     const { signal } = controller;
     document.addEventListener('visibilitychange', sync, { signal });
-    node.addEventListener('focusin', stop, { signal });
-    node.addEventListener('focusout', sync, { signal });
+    stack.addEventListener('focusin', sync, { signal });
+    stack.addEventListener('focusout', sync, { signal });
     const enter = (e: PointerEvent) => {
       if (e.pointerType === 'mouse') {
         hover = true;
@@ -347,17 +366,20 @@ function Notice({ item, options, index }: { index: number; item: Item; options: 
         sync();
       }
     };
-    node.addEventListener('pointerenter', enter, { signal });
-    node.addEventListener('pointerleave', leave, { signal });
+    stack.addEventListener('pointerenter', enter, { signal });
+    stack.addEventListener('pointerleave', leave, { signal });
     node.addEventListener('pointerdown', down, { signal });
     window.addEventListener('pointerup', up, { signal, capture: true });
     window.addEventListener('pointercancel', up, { signal, capture: true });
     window.addEventListener('blur', up, { signal });
     return () => {
       stop();
+      resume.current = undefined;
       controller.abort();
     };
   }, [item, ms]);
+  // A card that leaves while focused reports no blur. Look again whenever the stack changes.
+  useEffect(() => resume.current?.());
   const icon =
     item.icon === undefined
       ? options.icons && item.type in options.icons
@@ -369,6 +391,7 @@ function Notice({ item, options, index }: { index: number; item: Item; options: 
       ref={ref}
       data-sonner-toast=""
       data-styled={!data.unstyled}
+      data-sonner-theme={theme}
       data-testid={item.testId}
       data-invert={data.invert ?? options.invert}
       data-back={index > 0}
@@ -474,25 +497,38 @@ function Notice({ item, options, index }: { index: number; item: Item; options: 
   );
 }
 // A modal can make every sibling of its portal inert, including a global live region.
-function useModalHost(scoped: boolean) {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [host, setHost] = useState<Element | null>(null);
-  useEffect(() => {
-    if (scoped) return;
-    const update = () => {
-      const dialogs = document.querySelectorAll(
-        'dialog[open],[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]',
-      );
-      const active = Array.from(dialogs)
-        .reverse()
-        .find(
-          (el) =>
-            !el.closest('[hidden],[inert],[aria-hidden="true"],[data-sonner-toaster]') && el.getClientRects().length,
-        );
-      setHost(active && !active.contains(anchor.current) ? active : null);
-    };
-    const observer = new MutationObserver((records) => {
-      if (records.some((r) => !(r.target instanceof Element && r.target.closest('[data-sonner-toaster]')))) update();
+const dialogs = 'dialog[open],[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
+const hosts = new Set<() => void>();
+let modal: Element | undefined, frame: number | undefined, observer: MutationObserver | undefined;
+function scan() {
+  if (!hosts.size) return;
+  const next = Array.from(document.querySelectorAll(dialogs))
+    .reverse()
+    .find(
+      (el) => !el.closest('[hidden],[inert],[aria-hidden="true"],[data-sonner-toaster]') && el.getClientRects().length,
+    );
+  if (next === modal) return;
+  modal = next;
+  for (const fn of hosts) fn();
+}
+const opens = (n: Node) => n instanceof Element && (n.matches(dialogs) || n.querySelector(dialogs));
+// One observer serves every viewport. Only a change that involves a dialog searches the page, once per frame.
+function watch(fn: () => void) {
+  if (!hosts.size) {
+    observer = new MutationObserver((records) => {
+      if (
+        frame === undefined &&
+        ((modal && !modal.isConnected) ||
+          records.some((r) =>
+            r.type === 'attributes'
+              ? !(r.target as Element).closest('[data-sonner-toaster]')
+              : Array.from(r.addedNodes).some(opens),
+          ))
+      )
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          scan();
+        });
     });
     observer.observe(document.body, {
       childList: true,
@@ -500,14 +536,31 @@ function useModalHost(scoped: boolean) {
       attributes: true,
       attributeFilter: ['open', 'hidden', 'aria-modal', 'inert', 'aria-hidden'],
     });
+  }
+  hosts.add(fn);
+  scan();
+  return () => {
+    hosts.delete(fn);
+    if (hosts.size) return;
+    observer?.disconnect();
+    modal = undefined;
+  };
+}
+function useModalHost(scoped: boolean) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [host, setHost] = useState<Element | null>(null);
+  useEffect(() => {
+    if (scoped) return;
+    const update = () => setHost(modal && !modal.contains(anchor.current) ? modal : null);
+    const stop = watch(update);
     update();
-    return () => observer.disconnect();
+    return stop;
   }, [scoped]);
   return { anchor, host: scoped ? null : host };
 }
 
 export function Toaster(props: ToasterProps) {
-  const { anchor, host } = useModalHost(props.id !== undefined && !props.id.startsWith('json:'));
+  const { anchor, host } = useModalHost(props.id !== undefined);
   const { toasts } = useSonner();
   const position = props.position ?? 'bottom-right';
   const edge = (offset: Insets | undefined, fallback: number, side: string) => {
@@ -572,13 +625,15 @@ export function Toaster(props: ToasterProps) {
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [opened]);
   const scoped = toasts.filter((item) => item.toasterId === props.id);
-  const positions = new Set([position, ...scoped.map((item) => item.position ?? position)]);
+  const places = new Map(scoped.map((item) => [item, props.arrange?.(item)]));
+  const where = (item: Item) => places.get(item)?.position ?? item.position ?? position;
+  const positions = new Set([position, ...scoped.map(where)]);
   const view = Array.from(positions, (place) => {
     const [y = 'bottom', x = 'right'] = place.split('-');
     let depth = 0;
     const visible = scoped
-      .filter((item) => (item.position ?? position) === place)
-      .slice(0, Math.max(1, props.visibleToasts ?? 3));
+      .filter((item) => where(item) === place)
+      .filter((item, i) => i < Math.max(1, places.get(item)?.limit ?? props.visibleToasts ?? 3));
     return (
       <ol
         key={place}
@@ -664,6 +719,7 @@ export function Toaster(props: ToasterProps) {
             key={typeof item.id + ':' + item.id}
             item={item}
             options={props}
+            theme={places.get(item)?.theme}
           />
         ))}
       </ol>

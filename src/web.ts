@@ -6,7 +6,8 @@ import {
   type IconSource,
   type JsonAction,
 } from './json.js';
-import { parseFlow, parseFrame, transition, progress, type Flow } from './flow.js';
+import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
+import { openStream } from './stream.js';
 import { mediaURL, view } from './json-view.js';
 import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
@@ -148,21 +149,25 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
   }
 }
 type Route = { flow: Flow; state: string };
-type Live = { seq: number; url: string | undefined };
+type Live = { seq: number; url: string | undefined; state: string };
 type Card = {
   doc: NotificationJSON;
   el: HTMLElement;
   panel: HTMLElement;
   pause: (key: string, value: boolean) => void;
+  renew: () => void;
   destroy: () => void;
   route?: Route;
   live?: Live;
   light?: Light | undefined;
 };
+// Everything except words and percentages. When it matches, an update can keep the card, its focus and its clicks.
+const shape = (doc: NotificationJSON) =>
+  JSON.stringify(doc, (key, value) => (key === 'text' || (key === 'value' && value === +value) ? 0 : value));
 function makeCard(
   id: string,
   doc: NotificationJSON,
-  close: (x?: number) => void,
+  close: (x?: number, expired?: boolean) => void,
   act: (action: JsonAction) => Promise<string | undefined>,
 ) {
   const settings = doc.behavior ?? {},
@@ -213,7 +218,7 @@ function makeCard(
     if (bar) bar.style.animationPlayState = paused.size ? 'paused' : 'running';
     if (!paused.size && timer === undefined) {
       start = performance.now();
-      timer = window.setTimeout(() => close(), remaining);
+      timer = window.setTimeout(() => close(0, true), remaining);
     }
   }
   const run: Run = async (action, key) => {
@@ -277,8 +282,6 @@ function makeCard(
   el.onkeydown = (e) => {
     if (e.key === 'Escape') close();
   };
-  el.onmouseenter = () => pause('hover', true);
-  el.onmouseleave = () => pause('hover', false);
   el.addEventListener('focusin', () => pause('focus', true));
   el.addEventListener('focusout', (e) => {
     if (!el.contains(e.relatedTarget as Node | null)) pause('focus', false);
@@ -320,6 +323,14 @@ function makeCard(
     panel,
     doc,
     pause,
+    // New words get their own reading time.
+    renew() {
+      clearTimeout(timer);
+      timer = undefined;
+      remaining = settings.duration ?? 4000;
+      for (const a of bar?.getAnimations() ?? []) a.currentTime = 0;
+      pause('', false);
+    },
     destroy() {
       disposed = true;
       clearTimeout(timer);
@@ -333,11 +344,14 @@ function register() {
     static observedAttributes = ['src', 'notification'] as const;
     #root = this.attachShadow({ mode: 'open' });
     #items = new Map<string, Card>();
-    #seen = new Map<string, number>();
+    // The last sequence of each job, and the state in which someone closed its card.
+    #seen = new Map<string, { seq: number; closed?: string }>();
+    #hover: HTMLElement | undefined;
+    #update = () => this.#layout();
 
     #mobile = matchMedia('(max-width: 600px)');
     #dark = matchMedia('(prefers-color-scheme: dark)');
-    #stream: EventSource | undefined;
+    #stream: (() => void) | undefined;
     #bound: string | undefined;
     #value: NotificationJSON | null = null;
     constructor() {
@@ -352,13 +366,15 @@ function register() {
           Reflect.deleteProperty(this, key);
           Reflect.set(this, key, value);
         }
-      this.#mobile.onchange = this.#dark.onchange = () => this.#layout();
+      this.#mobile.onchange = this.#dark.onchange = this.#update;
+      document.addEventListener('visibilitychange', this.#update);
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
       if (!this.#stream) this.#connect();
     }
     disconnectedCallback() {
       this.#mobile.onchange = this.#dark.onchange = null;
+      document.removeEventListener('visibilitychange', this.#update);
       this.#disconnect();
       this.dismiss();
       for (const el of this.#root.querySelectorAll('.entry')) el.remove();
@@ -405,7 +421,7 @@ function register() {
       }
       return tops;
     }
-    #layout(before = this.#where(), shot?: Shot) {
+    #layout(before = this.#where(), shot?: Shot, updated?: HTMLElement) {
       const counts: Record<string, number> = {};
       const shown: [Card, string][] = [];
       for (const card of [...this.#items.values()].reverse()) {
@@ -413,8 +429,14 @@ function register() {
         const place = (this.#mobile.matches && a.mobile) || a.position || 'bottom-right';
         let group = this.#root.querySelector<HTMLElement>('[data-place="' + place + '"]');
         if (!group) {
-          group = node('div', 'stack');
+          const stack = node('div', 'stack');
+          group = stack;
           group.dataset.place = place;
+          // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
+          group.onpointerenter = group.onpointerleave = (e) => {
+            this.#hover = e.type === 'pointerenter' && e.pointerType === 'mouse' ? stack : undefined;
+            for (const c of this.#items.values()) c.pause('hover', c.el.parentElement === this.#hover);
+          };
           group.part.add('stack');
           this.#root.append(group);
         }
@@ -423,12 +445,13 @@ function register() {
         const sibling = group.querySelectorAll(':scope>:not([inert])').item(index);
         if (sibling !== card.el) group.insertBefore(card.el, sibling);
         card.el.hidden = index >= (a.limit ?? 3);
-        card.pause('hidden', card.el.hidden || !this.isConnected);
+        card.pause('hidden', card.el.hidden || !this.isConnected || document.hidden);
+        card.pause('hover', group === this.#hover);
         counts[place] = index + 1;
         if (!card.el.hidden && this.isConnected && !calm(card.panel)) shown.push([card, place]);
       }
-      // The updated card is the most recent one. Its height starts at the old value, so siblings do not jump.
-      if (shot) morph([...this.#items.values()].at(-1)?.panel as HTMLElement, shot);
+      // The height of an updated card starts at the old value, so siblings do not jump.
+      if (shot && updated) morph(updated, shot);
       for (const [{ el }] of shown) halt(el);
       const moves = shown.map(
         ([card, place]) =>
@@ -478,12 +501,31 @@ function register() {
       ).onfinish = () => el.remove();
     }
     #put(id: string, doc: NotificationJSON, route?: Route, live?: Live) {
+      const old = this.#items.get(id),
+        state = (live ?? route)?.state;
+      if (old && state && state === (old.live ?? old.route)?.state && shape(doc) === shape(old.doc)) {
+        const before = this.#where(),
+          shot = shoot(old.panel),
+          parts = old.el.querySelectorAll('.json-block');
+        let i = 0;
+        walk(doc, (b) => {
+          const part = parts[i++]?.firstElementChild;
+          if ('text' in b && part) part.textContent = b.text;
+          else if (b.kind === 'progress') (part as HTMLProgressElement).value = b.value;
+        });
+        old.doc = doc;
+        if (live) old.live = live;
+        old.renew();
+        this.#layout(before, shot, old.panel);
+        return id;
+      }
       const card: Card = makeCard(
         id,
         doc,
-        (x) => this.#close(id, x),
+        (x, expired) => this.#close(id, x, expired),
         async (action) => {
-          const event = action.type === 'custom' && action.value;
+          const event = action.type === 'custom' && action.value,
+            live = card.live;
           const command = live && event ? { id, seq: live.seq, event } : undefined;
           const detail: WebAction = structuredClone({ id, action, ...(command && { command }) });
           if (!this.#emit('action', detail, true)) {
@@ -518,7 +560,6 @@ function register() {
       if (route) card.route = route;
       if (live) card.live = live;
       const before = this.#where(),
-        old = this.#items.get(id),
         shot = old && shoot(old.panel);
       // An update continues the arrival light where the previous card left it.
       card.light = old?.light;
@@ -527,8 +568,8 @@ function register() {
       old?.el.remove();
       this.#items.delete(id);
       this.#items.set(id, card);
-      if (this.#items.size > 100) this.dismiss(this.#items.keys().next().value as string);
-      this.#layout(before, shot);
+      if (this.#items.size > 100) this.#close(this.#items.keys().next().value as string, 0, true);
+      this.#layout(before, shot, card.panel);
       if (doc.behavior?.vibrate) navigator.vibrate?.(25);
       return id;
     }
@@ -538,10 +579,12 @@ function register() {
     dismiss(id?: string) {
       this.#close(id);
     }
-    #close(id?: string, x = 0) {
+    #close(id?: string, x = 0, expired = false) {
       const before = this.#where();
       for (const [key, c] of this.#items)
         if (id === undefined || key === id) {
+          const last = this.#seen.get(key);
+          if (last && c.live && !expired) last.closed = c.live.state;
           c.destroy();
           this.#leave(c, x);
           this.#items.delete(key);
@@ -585,17 +628,21 @@ function register() {
       }
       const frame = parseFrame(data);
 
-      const { id, seq, notification } = frame;
-      if (seq <= (this.#seen.get(id) ?? 0)) return false;
-      if (notification) this.#put(id, notification, undefined, { seq, url });
+      const { id, seq, notification, state } = frame,
+        last = this.#seen.get(id),
+        entry: { seq: number; closed?: string } = { seq };
+      if (last && seq <= last.seq) return false;
+      // A closed card returns with the next state or the result, not with the next tick.
+      if (notification && !frame.done && last?.closed === state) entry.closed = state;
+      else if (notification) this.#put(id, notification, undefined, { seq, url, state });
       else this.dismiss(id);
-      if (url && frame.done) this.#stream?.close();
-      this.#seen.set(id, seq);
+      if (url && frame.done) this.#stream?.();
+      this.#seen.set(id, entry);
       if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
       return true;
     }
     #disconnect() {
-      this.#stream?.close();
+      this.#stream?.();
       this.#stream = undefined;
       this.#seen.clear();
     }
@@ -606,19 +653,16 @@ function register() {
       const url = new URL(this.src, location.href);
       if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
         throw Error('Expected same-origin live URL');
-      const stream = new EventSource(url);
-      this.#stream = stream;
-      stream.onmessage = (e) => {
-        if (stream !== this.#stream || !this.isConnected) return;
-        try {
-          this.#receive(e.data, url.href);
-        } catch (error) {
-          this.#emit('error', error);
-        }
-      };
-      stream.onerror = () => {
-        if (stream === this.#stream) this.#emit('error', Error('Live stream disconnected'));
-      };
+      this.#stream = openStream(url, {
+        message: (data) => {
+          try {
+            this.#receive(data, url.href);
+          } catch (error) {
+            this.#emit('error', error);
+          }
+        },
+        error: () => this.#emit('error', Error('Live stream disconnected')),
+      });
     }
   }
   customElements.define(tag, Host);

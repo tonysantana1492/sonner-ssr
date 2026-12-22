@@ -1,0 +1,539 @@
+// Each case reproduced a bug in 2.4.0. Run after npm run build.
+import { chromium, firefox, webkit } from 'playwright';
+import { build } from 'esbuild';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+
+const jar =
+  'const jar=(globalThis.jar=[]);export const cookies=async()=>({getAll:()=>jar,set:(name,value)=>jar.push({name,value})});';
+const next = {
+  name: 'next',
+  setup(b) {
+    b.onResolve({ filter: /^next\// }, ({ path }) => ({ path, namespace: 'next' }));
+    b.onLoad({ filter: /.*/, namespace: 'next' }, () => ({
+      contents: jar + 'export const redirect=()=>{};export const unstable_rethrow=()=>{};',
+    }));
+  },
+};
+const { outputFiles } = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    contents: `
+import 'sonner-ssr/web';
+import { createElement as h, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JsonHost, showNotification } from 'sonner-ssr/json/client';
+import { toast, Toaster } from 'sonner-ssr/sonner';
+import { toast as actions, registerActions } from 'sonner-ssr/actions';
+import { LiveNotifications, createLiveReceiver } from 'sonner-ssr/live/client';
+import { createJob, live } from 'sonner-ssr/live/server';
+import { createServer } from 'sonner-ssr/server';
+import { createSmart } from 'sonner-ssr/smart';
+import { mountInbox } from 'sonner-ssr/inbox';
+import { NotificationInbox } from 'sonner-ssr/inbox/react';
+import { defaultInbox } from 'sonner-ssr/agent';
+import { template } from 'sonner-ssr/designer';
+function App() {
+  const [n, setN] = useState(0);
+  window.rerender = () => setN(n + 1);
+  return h(NotificationInbox, { scope: 'v', settings: { ...defaultInbox }, onOpen: (item) => window.opened.push(item.id + n) });
+}
+Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
+  createLiveReceiver, createJob, live, createServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
+  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+  render: (node) => createRoot(document.querySelector('main')).render(node),
+  card: (text, more = {}, blocks = []) => ({ version: 1, type: 'info', content: [{ kind: 'title', text }, ...blocks], ...more }),
+  cards: (root = document) => [...root.querySelectorAll('[data-sonner-toast]')].filter((el) => !el.inert),
+  host() { const el = document.createElement('sonner-notifications'); document.body.append(el); return el; },
+});`,
+  },
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  plugins: [next],
+  define: { 'process.env.NODE_ENV': '"production"', 'process.env.SONNER_SSR_SECRET': '"' + 'x'.repeat(32) + '"' },
+});
+const css = await build({ entryPoints: ['dist/presets.css'], bundle: true, minify: true, write: false });
+const html = `<!doctype html><style>${css.outputFiles[0].text}</style><main></main><div id="x"></div>`;
+const requests = new Map();
+const server = createServer((req, res) => {
+  if (!req.url.startsWith('/job')) return res.setHeader('content-type', 'text/html').end(html);
+  const n = (requests.get(req.url) ?? 0) + 1;
+  requests.set(req.url, n);
+  if (n === 2) return res.writeHead(502).end();
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const progress = { kind: 'progress', value: n === 1 ? 38 : 90 };
+  const notification = {
+    version: 1,
+    type: 'info',
+    behavior: { sticky: true },
+    content: [{ kind: 'title', text: 'Uploading' }, progress],
+  };
+  res.write('retry: 100\n');
+  res.write('data: ' + JSON.stringify({ id: 'j', seq: n, state: 'a', sentAt: 1, done: false, notification }) + '\n\n');
+  if (n === 1) res.end();
+}).listen(0, '127.0.0.1');
+await once(server, 'listening');
+const origin = 'http://127.0.0.1:' + server.address().port + '/';
+
+const tests = {
+  async 'one stack per position, whatever the theme and limit'(page) {
+    const rects = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      const sticky = { behavior: { sticky: true } };
+      showNotification(card('Light', { ...sticky, appearance: { theme: 'light' } }));
+      showNotification(card('Dark', { ...sticky, appearance: { theme: 'dark', limit: 5 } }));
+      toast.success('Plain', { duration: Infinity });
+      await sleep(700);
+      cards()[0].querySelector('button')?.focus();
+      await sleep(700);
+      return {
+        stacks: document.querySelectorAll('ol').length,
+        cards: cards().map((el) => {
+          const { top, bottom } = el.getBoundingClientRect();
+          return {
+            top,
+            bottom,
+            dark: getComputedStyle(el).colorScheme === 'dark',
+            text: getComputedStyle(el).getPropertyValue('--toast-text'),
+          };
+        }),
+      };
+    });
+    assert.equal(rects.stacks, 1);
+    assert.deepEqual(
+      rects.cards.map((c) => c.dark),
+      [false, true, false],
+    );
+    assert.notEqual(rects.cards[1].text, rects.cards[2].text);
+    const sorted = rects.cards.toSorted((a, b) => a.top - b.top);
+    for (const [i, c] of sorted.slice(1).entries()) assert.ok(c.top >= sorted[i].bottom, JSON.stringify(sorted));
+  },
+  async 'a phone uses the mobile position'(page) {
+    await page.setViewportSize({ width: 380, height: 700 });
+    const top = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      showNotification(
+        card('Hi', { behavior: { sticky: true }, appearance: { position: 'bottom-right', mobile: 'top-center' } }),
+      );
+      await sleep(700);
+      return cards()[0].getBoundingClientRect().top;
+    });
+    assert.ok(top < 100);
+  },
+  async 'the document id names the card'(page) {
+    const found = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      const el = host();
+      for (const text of ['v1', 'v2']) {
+        showNotification(card(text, { id: 'order.1', behavior: { sticky: true } }));
+        el.show(card(text, { id: 'order.1', behavior: { sticky: true } }));
+        await sleep(100);
+      }
+      const texts = [cards(), cards(el.shadowRoot)].map((list) =>
+        list.map((c) => c.querySelector('.json-block-title:not(.qa-ghost *)').textContent),
+      );
+      cards()[0].querySelector('[data-close-button]').click();
+      await sleep(600);
+      return { texts, left: cards().length };
+    });
+    assert.deepEqual(found, { texts: [['v2'], ['v2']], left: 0 });
+  },
+  async 'a closed live card stays closed until the next state'(page) {
+    const counts = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      const el = host(),
+        receive = createLiveReceiver(),
+        job = createJob(template());
+      job.subscribe((f) => {
+        receive(f);
+        el.receive(f);
+      });
+      await sleep(300);
+      const count = () => [cards().length, cards(el.shadowRoot).length];
+      cards()[0].querySelector('[data-close-button]').click();
+      cards(el.shadowRoot)[0].querySelector('[data-close-button]').click();
+      await sleep(500);
+      const out = [count()];
+      job.progress(5);
+      await sleep(100);
+      job.progress(6);
+      await sleep(100);
+      out.push(count());
+      job.send('fail');
+      await sleep(100);
+      return [...out, count()];
+    });
+    assert.deepEqual(counts, [
+      [0, 0],
+      [0, 0],
+      [1, 1],
+    ]);
+  },
+  async 'a tick keeps the Web Component card, its click, focus and expansion'(page) {
+    await page.evaluate(async () => {
+      window.el = host();
+      window.job = createJob(template());
+      window.clicks = 0;
+      el.addEventListener('sonner-action', (e) => {
+        e.preventDefault();
+        clicks++;
+      });
+      job.subscribe((f) => el.receive(f));
+      const doc = (value) =>
+        card('Log', { expanded: [{ kind: 'text', text: 'Line ' + value }], behavior: { sticky: true } }, [
+          { kind: 'progress', value },
+        ]);
+      window.tick = (seq) => el.receive({ id: 'log', seq, state: 'a', sentAt: 1, done: false, notification: doc(seq) });
+      tick(1);
+      await sleep(900);
+    });
+    const button = page.locator('sonner-notifications').getByRole('button', { name: 'Cancel' });
+    await button.hover();
+    await page.mouse.down();
+    await page.evaluate(() => job.progress(20));
+    await page.mouse.up();
+    await page.waitForFunction(() => clicks === 1);
+    const state = await page.evaluate(async () => {
+      const root = el.shadowRoot,
+        cancel = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Cancel');
+      await sleep(100);
+      cancel.focus();
+      job.progress(30);
+      const toggle = root.querySelector('.qa-toggle');
+      toggle.click();
+      tick(2);
+      await sleep(700);
+      return {
+        focus: root.activeElement === cancel,
+        open: root.querySelector('.qa-toggle').ariaExpanded,
+        text: root.querySelector('.json-expanded').textContent,
+        values: [...root.querySelectorAll('progress')].map((p) => p.value).sort(),
+      };
+    });
+    assert.deepEqual(state, { focus: true, open: 'true', text: 'Line 2', values: [2, 30] });
+  },
+  async 'an update gets its own reading time'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      const el = host(),
+        receive = createLiveReceiver(),
+        job = live('Working');
+      job.subscribe((f) => {
+        receive(f);
+        el.receive(f);
+      });
+      const frame = (seq, text) => ({
+        id: 'short',
+        seq,
+        state: 'a',
+        sentAt: 1,
+        done: false,
+        notification: card(text, { behavior: { duration: 1000 } }),
+      });
+      const both = (f) => {
+        receive(f);
+        el.receive(f);
+      };
+      both(frame(1, 'one'));
+      await sleep(700);
+      both(frame(2, 'two'));
+      await sleep(700);
+      const short = [cards().length, cards(el.shadowRoot).length];
+      job.success('Ready', { behavior: { duration: 7000 } });
+      await sleep(4600);
+      return [short, [cards().length, cards(el.shadowRoot).length]];
+    });
+    assert.deepEqual(left, [
+      [2, 2],
+      [1, 1],
+    ]);
+  },
+  async 'a hidden tab pauses every card'(page) {
+    const counts = await page.evaluate(async () => {
+      render(h(JsonHost));
+      const el = host();
+      await sleep(50);
+      const hide = (value) => {
+        Object.defineProperty(document, 'hidden', { value, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      hide(true);
+      const doc = card('Ready', { behavior: { duration: 600 } });
+      showNotification(doc);
+      el.show(doc);
+      await sleep(1300);
+      const away = [cards().length, cards(el.shadowRoot).length];
+      hide(false);
+      await sleep(1300);
+      return [away, [cards().length, cards(el.shadowRoot).length]];
+    });
+    assert.deepEqual(counts, [
+      [1, 1],
+      [0, 0],
+    ]);
+  },
+  async 'reading one card holds the whole stack'(page) {
+    await page.evaluate(async () => {
+      render(h(JsonHost));
+      window.el = host();
+      await sleep(50);
+      for (const text of ['one', 'two', 'three']) {
+        toast(text, { duration: 1500 });
+        el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
+      }
+      showNotification(
+        card('json', { behavior: { duration: 1500 }, appearance: { position: 'bottom-right', limit: 4 } }),
+      );
+      await sleep(600);
+    });
+    const count = () => page.evaluate(() => [cards().length, cards(el.shadowRoot).length]);
+    await page.locator('ol [data-sonner-toast]').first().hover();
+    await page.waitForTimeout(2200);
+    assert.deepEqual(await count(), [3, 0]);
+    await page.evaluate(async () => {
+      for (const text of ['one', 'two', 'three'])
+        el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
+      await sleep(600);
+    });
+    await page.locator('sonner-notifications [data-sonner-toast]').first().hover();
+    // The fourth React card waited behind the limit, so it starts its time later.
+    await page.waitForTimeout(3800);
+    assert.deepEqual(await count(), [0, 3]);
+    await page.mouse.move(500, 400);
+    await page.waitForTimeout(1900);
+    assert.deepEqual(await count(), [0, 0]);
+  },
+  async 'closing a focused card does not hold the others'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      toast('stays', { duration: 1200 });
+      toast('closes', { duration: 1200 });
+      await sleep(300);
+      const button = cards()[0].querySelector('[data-close-button]');
+      button.focus();
+      button.click();
+      await sleep(2600);
+      return cards().length;
+    });
+    assert.equal(left, 0);
+  },
+  async 'an action that updates its card keeps the new one'(page) {
+    const text = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      registerActions({
+        retry: async (event) => {
+          await sleep(50);
+          actions.update(event.id, { type: 'success', title: 'Retried', duration: 20000 });
+        },
+        undo: async () => {},
+      });
+      const press = async (value) => {
+        actions.update(value, {
+          type: 'error',
+          title: 'Failed',
+          duration: 20000,
+          actions: [{ type: 'custom', label: value, value }],
+        });
+        await sleep(300);
+        [...document.querySelectorAll('button')].find((b) => b.textContent.includes(value)).click();
+        await sleep(700);
+      };
+      await press('retry');
+      await press('undo');
+      return toast.getToasts().map((t) => t.id);
+    });
+    assert.deepEqual(text, ['retry']);
+  },
+  async 'a stream survives a 502'(page) {
+    const values = await page.evaluate(async () => {
+      render(h('div', null, h(JsonHost), h(LiveNotifications, { url: '/job/react' })));
+      const el = host();
+      el.src = '/job/web';
+      await sleep(3000);
+      return [document, el.shadowRoot].map((root) => root.querySelector('progress')?.value);
+    });
+    assert.deepEqual(values, [90, 90]);
+  },
+  async 'the queue delivers different messages of one group and protects critical ones'(page) {
+    const got = await page.evaluate(async () => {
+      const got = [],
+        errors = [];
+      const queue = createSmart({ scope: 'a', delay: 50, deliver: (d) => got.push(d.content[0].text) });
+      queue.send(card('Ana: hi'), { group: 'chat' });
+      await sleep(200);
+      queue.send(card('Ana: urgent'), { group: 'chat' });
+      await sleep(200);
+      queue.send(card('Ana: urgent'), { group: 'chat' });
+      await sleep(200);
+      for (const n of [1, 2]) await queue.send(card('Payment ' + n), { group: 'pay', critical: true });
+      queue.dispose();
+      const online = (value) => {
+        Object.defineProperty(navigator, 'onLine', { value, configurable: true });
+        if (value) window.dispatchEvent(new Event('online'));
+      };
+      online(false);
+      const many = [];
+      const full = createSmart({
+        scope: 'b',
+        deliver: (d) => many.push(d.content[0].text),
+        onError: (e) => errors.push(e),
+      });
+      full.send(card('Critical'), { critical: true, group: 'c' });
+      for (let i = 0; i < 100; i++) full.send(card('m' + i), { group: 'g' + i });
+      online(true);
+      await sleep(1200);
+      return { got, many: many.length, critical: many.includes('Critical'), errors: errors.length };
+    });
+    assert.deepEqual(got, {
+      got: ['Ana: hi', 'Ana: urgent', 'Payment 1', 'Payment 2'],
+      many: 100,
+      critical: true,
+      errors: 1,
+    });
+  },
+  async 'a tick keeps an inbox item read, and a parent render keeps the search'(page) {
+    const state = await page.evaluate(async () => {
+      let writes = 0;
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (...args) {
+        writes++;
+        return set.apply(this, args);
+      };
+      const x = document.querySelector('#x'),
+        stop = mountInbox(x, defaultInbox, { scope: 'u' });
+      const badge = () => x.shadowRoot.querySelector('header span').textContent;
+      const job = createJob(template());
+      job.subscribe((f) => window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail: f })));
+      const out = [badge()];
+      [...x.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Mark all read').click();
+      out.push(badge());
+      writes = 0;
+      for (let i = 1; i < 99; i++) job.progress(i);
+      out.push(badge(), writes);
+      stop();
+      const stored = JSON.parse(localStorage.getItem('sonner-ssr:inbox:u'))[0];
+      out.push(stored.read, stored.seq === job.snapshot().seq);
+      window.opened = [];
+      render(h(App));
+      await sleep(100);
+      const root = document.querySelector('main div').shadowRoot;
+      window.dispatchEvent(
+        new CustomEvent('sonner-ssr:inbox', { detail: { scope: 'v', item: { id: 'a', title: 'Invoice' } } }),
+      );
+      root.querySelector('input').value = 'inv';
+      rerender();
+      await sleep(100);
+      root.querySelector('article button').click();
+      return { out, search: root.querySelector('input').value, opened };
+    });
+    assert.deepEqual(state, { out: ['1', '0', '0', 0, true, true], search: 'inv', opened: ['a1'] });
+  },
+  async 'page changes do not search the whole document, and dialogs still take the toasts'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(100);
+      let searches = 0;
+      const query = Document.prototype.querySelectorAll;
+      Document.prototype.querySelectorAll = function (s) {
+        if (s.includes('dialog')) searches++;
+        return query.call(this, s);
+      };
+      for (let i = 0; i < 200; i++) {
+        document.querySelector('#x').append(document.createElement('i'));
+        await null;
+        await null;
+      }
+      await sleep(50);
+      const idle = searches;
+      const inside = () => !!document.querySelector('ol').closest('[role=dialog],dialog');
+      const box = document.createElement('div');
+      box.innerHTML = '<div role="dialog" aria-modal="true">Hi</div>';
+      document.body.append(box);
+      await sleep(80);
+      const out = [inside()];
+      box.remove();
+      await sleep(80);
+      out.push(inside());
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+      await sleep(80);
+      out.push(inside());
+      dialog.close();
+      await sleep(80);
+      return { idle, out: [...out, inside()] };
+    });
+    assert.deepEqual(state, { idle: 0, out: [true, false, true, false] });
+  },
+  async 'a failed server promise keeps its settings'(page) {
+    const events = await page.evaluate(async () => {
+      const server = createServer({ secure: false });
+      const settings = { success: 'ok', error: 'bad', toasterId: 'panel', duration: 9000 };
+      await server.toast.promise(Promise.resolve(), settings);
+      await server.toast.promise(Promise.reject(Error('x')), { ...settings, redirect: '/done' }).catch(() => {});
+      return (await server.read()).map(({ event }) => [event.title, event.toasterId, event.duration]);
+    });
+    assert.deepEqual(events, [
+      ['ok', 'panel', 9000],
+      ['bad', 'panel', 9000],
+    ]);
+  },
+  async 'cards work on a plain HTTP page'(page) {
+    await page.route('http://intranet.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<main></main>' }));
+    await page.goto('http://intranet.test/');
+    await page.evaluate(outputFiles[0].text);
+    const state = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      showNotification(card('Hi'));
+      actions.loading('Loading');
+      await sleep(100);
+      return [isSecureContext, cards().length];
+    });
+    assert.deepEqual(state, [false, 2]);
+  },
+};
+const name = process.env.BROWSER ?? 'chromium';
+const browser = await { chromium, firefox, webkit }[name].launch();
+let failed = 0;
+const only = process.argv[2];
+const queue = Object.entries(tests).filter(([title]) => !only || title.includes(only));
+try {
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const [title, run] = next;
+        const context = await browser.newContext({ viewport: { width: 1000, height: 800 }, colorScheme: 'light' });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        try {
+          await page.goto(origin);
+          await page.evaluate(outputFiles[0].text);
+          await run(page);
+          assert.deepEqual(errors, []);
+          console.log('✔', title);
+        } catch (error) {
+          failed++;
+          console.error('✖', title, '\n', error.message, errors);
+        }
+        await context.close();
+      }
+    }),
+  );
+} finally {
+  await browser.close();
+  server.closeAllConnections();
+  server.close();
+}
+assert.equal(failed, 0, failed + ' regressions');
+console.log(name + ': all regressions stay fixed');

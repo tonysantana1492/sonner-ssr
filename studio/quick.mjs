@@ -13,19 +13,43 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
   const [holding, hold] = useState(false);
   const [hover, setHover] = useState(false),
     [focus, setFocus] = useState(false);
-  const gesture = useRef({}),
-    remaining = useRef(event.duration ?? 4000);
+  const [away, setAway] = useState(false);
+  const root = useRef(null),
+    gesture = useRef({}),
+    shown = useRef(null),
+    alive = useRef(false);
+  // An update gets its own reading time, even inside the same state.
+  if (shown.current?.event !== event)
+    shown.current = { event, left: event.duration ?? 4000, count: (shown.current?.count ?? 0) + 1 };
   const fold = (quick.layout ?? 'expandable') === 'expandable',
-    paused = holding || hover || focus || busy || (fold && expanded && quick.pause !== false);
+    paused = away || holding || hover || focus || busy || (fold && expanded && quick.pause !== false);
   useEffect(() => {
     if (preview || paused || quick.sticky) return;
-    const start = Date.now(),
-      timer = setTimeout(close, remaining.current);
+    const card = shown.current,
+      start = Date.now(),
+      timer = setTimeout(close, card.left, true);
     return () => {
       clearTimeout(timer);
-      remaining.current -= Date.now() - start;
+      card.left -= Date.now() - start;
     };
-  }, [paused, preview, quick.sticky]);
+  }, [paused, preview, quick.sticky, event]);
+  useEffect(() => {
+    // Hold every card of the stack while the pointer is on one of them or the tab is hidden.
+    const stack = root.current?.closest('[data-sonner-toaster]') ?? root.current,
+      stop = new AbortController(),
+      on = (target, name, fn) => target?.addEventListener(name, fn, { signal: stop.signal }),
+      check = () => setAway(document.hidden);
+    alive.current = true;
+    check();
+    on(document, 'visibilitychange', check);
+    if (stack?.matches(':hover') && matchMedia('(hover:hover)').matches) setHover(true);
+    on(stack, 'pointerenter', (e) => setHover(e.pointerType === 'mouse'));
+    on(stack, 'pointerleave', () => setHover(false));
+    return () => {
+      alive.current = false;
+      stop.abort();
+    };
+  }, []);
   useEffect(() => {
     if (!preview && quick.vibrate) navigator.vibrate?.(25);
     return () => clearTimeout(gesture.current.timer);
@@ -69,8 +93,10 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
     setNotice('');
     try {
       const message = await (simulate ? simulate(a) : execute(a, event));
-      if (a.close !== false || a.type === 'dismiss') close();
-      else {
+      if (a.close !== false || a.type === 'dismiss') {
+        // The action can replace this card. The new one stays.
+        if (alive.current && shown.current.event === event) close();
+      } else {
         setNotice(message || a.label + ' ✓');
         setDone(a.label);
       }
@@ -118,6 +144,7 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
   return h(
     'div',
     {
+      ref: root,
       className: 'qa-card qa-' + (quick.layout ?? 'expandable') + (quick.gestures ? ' qa-touch' : ''),
       onPointerDown: begin,
       onPointerUp: finish,
@@ -126,10 +153,8 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
         clearTimeout(gesture.current.timer);
       },
       onPointerLeave: (e) => {
-        setHover(false);
         if (!quick.gestures || e.target.closest('button')) hold(false);
       },
-      onPointerEnter: (e) => setHover(e.pointerType === 'mouse'),
       onFocus: (e) => setFocus(e.target.matches(':focus-visible')),
       onBlur: (e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false);
@@ -144,6 +169,7 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
     quick.progress &&
       !quick.sticky &&
       h('div', {
+        key: 'countdown' + shown.current.count,
         className: 'qa-progress',
         style: {
           animationDuration: (event.duration ?? 4000) + 'ms',

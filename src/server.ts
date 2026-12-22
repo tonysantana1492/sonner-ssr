@@ -50,7 +50,8 @@ export function createServer(options: Partial<Config> = {}) {
         value = await operation;
       } catch (reason) {
         unstable_rethrow(reason);
-        await error(failure);
+        const { redirect: _, ...rest } = settings;
+        await error(failure, rest);
         throw reason;
       }
       await success(title, settings);

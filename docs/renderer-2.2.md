@@ -92,7 +92,7 @@ This table tracks the 50 reports from the original survey. It distinguishes our 
 | Client adapter and viewport | 11,244 B | 7,132 B | 36.6% |
 | Studio client with presets | 17,631 B | 14,413 B | 18.3% |
 
-The renderer alone is 5,903 bytes gzip. Its styles are part of that figure. These are individual esbuild entries, not a whole Next.js application. The original 4 KiB guard excluded the third-party renderer. Core modules still have a 4 KiB ceiling. The expanded client API has budgets of 5,950 bytes for the renderer, 7,200 for the adapter, 8,650 for the Next entry and 16,900 for Studio with CSS. The standalone Sonner 2.0.8 npm entry measured 9,859 bytes with the same esbuild settings.
+The renderer alone is 6,159 bytes gzip. Its styles are part of that figure. These are individual esbuild entries, not a whole Next.js application. The original 4 KiB guard excluded the third-party renderer. Core modules still have a 4 KiB ceiling. The expanded client API has budgets of 6,200 bytes for the renderer, 7,450 for the adapter, 9,000 for the Next entry and 17,350 for Studio with CSS. The standalone Sonner 2.0.8 npm entry measured 9,859 bytes with the same esbuild settings.
 
 A headless Chromium sample measured a median 0.30 ms and p95 0.50 ms to change an existing toast title. The historical Sonner run measured 1.20 ms and 1.80 ms respectively. These separate local runs measure DOM mutations only. They do not establish end-to-end rendering speed on other hardware.
 

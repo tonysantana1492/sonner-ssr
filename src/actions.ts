@@ -1,6 +1,7 @@
 'use client';
 import type { Flash, Kind } from './core.js';
 import { createFlash } from './core.js';
+import { uid } from './uid.js';
 import { toast as sonner } from './renderer.js';
 import { createPresetAdapter } from './presets.mjs';
 import type { Design } from './studio.js';
@@ -44,7 +45,7 @@ export const toast = {
     return id;
   },
   loading(title: string) {
-    const id = crypto.randomUUID();
+    const id = uid();
     sonner.loading(title, { id });
     return id;
   },

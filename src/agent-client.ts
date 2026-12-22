@@ -1,5 +1,6 @@
 import { agentFlow, parseAgent, validateAnswers, type Answers, type AgentDesign } from './agent.js';
-import { parseFrame, actions, type Frame, validName } from './flow.js';
+import { parseFrame, actions, type Frame, validId } from './flow.js';
+import { openStream } from './stream.js';
 import { notificationTitle } from './json.js';
 import { notifyInbox, mountInbox } from './inbox.js';
 import { panel, el, button } from './panel.js';
@@ -96,7 +97,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
   }
   const url = 'url' in options ? new URL(options.url, location.href) : null;
   if (url && url.origin !== location.origin) throw TypeError('Expected a same-origin endpoint');
-  const source = url ? new EventSource(url.href) : null;
+  let stop = () => {};
   async function send(cmd: Decision) {
     if ('respond' in options) return options.respond(cmd);
     if (!url) throw Error('Missing endpoint');
@@ -116,7 +117,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     const node = flow.states[f.state];
     if (!node) throw Error('Unknown step');
     current = f;
-    if (f.done) source?.close();
+    if (f.done && url) stop();
     box.replaceChildren();
     status.textContent = '';
     if (!f.notification) {
@@ -210,20 +211,21 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     options.onFrame?.(f);
   }
   box.append(el('p', 'Connecting…'), status);
-  if (source) {
-    source.onmessage = (e) => {
-      try {
-        receive(e.data);
-      } catch (e) {
-        error(e);
-      }
-    };
-    source.onerror = error;
-    source.onopen = () => {
-      status.textContent = '';
-    };
-  }
-  const stop = 'subscribe' in options ? options.subscribe(receive) : () => source?.close();
+  if (url)
+    stop = openStream(url.href, {
+      message(data) {
+        try {
+          receive(data);
+        } catch (e) {
+          error(e);
+        }
+      },
+      error,
+      open() {
+        status.textContent = '';
+      },
+    });
+  else if ('subscribe' in options) stop = options.subscribe(receive);
   return () => {
     closed = true;
     stop();
@@ -273,7 +275,7 @@ export function mountWorkspace(
   ];
   try {
     for (const task of jobs) {
-      if (!validName(task.id) || cards.has(task.id)) throw TypeError('Invalid task id');
+      if (!validId(task.id) || cards.has(task.id)) throw TypeError('Invalid task id');
       const card = el('div'),
         host = el('div'),
         close = button('Hide', () => {
