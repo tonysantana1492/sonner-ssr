@@ -28,7 +28,10 @@ const fonts = ["-variable/host-grotesk", "-variable/inter", "-variable/jetbrains
   .map((name) => "@fontsource" + name)
   .map((name) => name + "\n" + readFileSync("node_modules/" + name + "/LICENSE", "utf8"))
   .join("\n\n");
-writeFileSync("licenses.txt", licenses + "\n\n" + fonts + "\n\n" + photos);
+const logos = `Logos
+The marks of Claude Code, Codex and Cursor come from lobe-icons (MIT License, Copyright (c) 2023 LobeHub, https://github.com/lobehub/lobe-icons). The marks of Copilot and Gemini come from simple-icons (CC0 1.0, https://github.com/simple-icons/simple-icons). The names and logos belong to their owners, who do not endorse this project.
+`;
+writeFileSync("licenses.txt", licenses + "\n\n" + fonts + "\n\n" + photos + "\n" + logos);
 for (const file of ["web.js", "notification.schema.json", "flow.schema.json"])
   writeFileSync(file, readFileSync("node_modules/sonner-ssr/dist/" + file));
 // Ship the same renderer as the preview in the agent handoff. No private package imports.
