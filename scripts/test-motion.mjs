@@ -88,34 +88,47 @@ try {
     const start = await page.evaluate(
       async ([name, next]) => {
         const height = window.panels(name)[0].offsetHeight;
+        // Hold every animation as it is created and walk its timeline by hand.
+        // Software rendering can take longer than the whole change to paint one frame.
+        const animate = Element.prototype.animate;
+        const held = [];
+        const made = new Promise((resolve) => {
+          Element.prototype.animate = function (frames, options) {
+            const a = animate.call(this, frames, options);
+            if (options?.id === 'ssr-motion') {
+              a.pause();
+              held.push(a);
+              queueMicrotask(resolve);
+            }
+            return a;
+          };
+        });
         window.api[name].show(next);
-        await new Promise(requestAnimationFrame);
+        await made;
+        Element.prototype.animate = animate;
         const panel = window.panels(name)[0];
         const ghost = panel.querySelector('.qa-ghost');
-        // Rewind instead of racing the clock. A slow machine can miss the first frames.
-        for (const x of panel.getAnimations({ subtree: true })) if (x.id === 'ssr-motion') x.currentTime = 0;
-        const first = panel.offsetHeight;
         const samples = [];
-        const until = performance.now() + 700;
-        while (performance.now() < until) {
+        for (let time = 0; time < 520; time += 40) {
+          for (const a of held) a.currentTime = time;
           samples.push(panel.offsetHeight);
-          await new Promise(requestAnimationFrame);
         }
-        return {
-          height,
-          first,
-          samples,
+        const copy = {
           hidden: ghost?.getAttribute('aria-hidden'),
           inert: ghost?.inert,
           text: ghost?.textContent,
-          left: panel.querySelectorAll('.qa-ghost').length,
         };
+        for (const a of held) a.finish();
+        await Promise.all(held.map((a) => a.finished));
+        await new Promise((r) => setTimeout(r));
+        samples.push(panel.offsetHeight);
+        return { height, samples, ...copy, left: panel.querySelectorAll('.qa-ghost').length };
       },
       [name, doc('order', 'info', 'Your table is ready', [long, actions])],
     );
     const end = start.samples.at(-1);
     assert.ok(end > start.height + 30, name + ' grows ' + JSON.stringify(start));
-    assert.ok(Math.abs(start.first - start.height) <= 1, name + ' starts at the old height ' + JSON.stringify(start));
+    assert.ok(Math.abs(start.samples[0] - start.height) <= 1, name + ' starts at the old height ' + JSON.stringify(start));
     assert.ok(
       start.samples.every((h, i, all) => !i || h >= all[i - 1] - 1),
       name + ' grows without jumping',
