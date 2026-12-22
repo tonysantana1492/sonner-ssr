@@ -55,8 +55,14 @@ const control = async () => {
   ok("a stopped bar rests", (await runs()) === 0, await runs());
   await line("job.send('complete')");
   ok("server completes", (await phone()).includes("Ready to watch"));
-  await line("job.progress(38)", 500);
-  ok("server rewinds", /\d+%/.test(await phone()) && !(await phone()).includes("Ready to watch"));
+  await line("job.progress(38)", 0);
+  let words = "";
+  for (let i = 0; i < 20; i++) {
+    await wait(p, 150);
+    words = await phone();
+    if (/\d+%/.test(words) && !words.includes("Ready to watch")) break;
+  }
+  ok("server rewinds", /\d+%/.test(words) && !words.includes("Ready to watch"), words.slice(0, 200));
   await signal.click();
   await line("job.send('complete')");
   ok("no signal: frozen", (await phone()).includes("No signal") && !(await phone()).includes("Ready to watch"));

@@ -19,6 +19,9 @@ await build({
 const { render, pages } = await import(pathToFileURL(server).href + "?t=" + Date.now());
 rmSync(server);
 
+// The address of a file changes with its content, so a browser never mixes a new page with an old script.
+const asset = (name) => `assets/${name}?v=${createHash("sha256").update(readFileSync("assets/" + name)).digest("hex").slice(0, 10)}`;
+
 // Fonts come from the same site, so opening a page asks nobody else for anything.
 const fonts = [
   ["Host Grotesk", "@fontsource-variable/host-grotesk/index.css", "host-grotesk-latin-wght-normal"],
@@ -161,7 +164,7 @@ const icons = (root) => `<meta name="theme-color" content="#f5f5f7">
 <link rel="apple-touch-icon" href="${root}apple-touch-icon.png">
 <link rel="manifest" href="${root}site.webmanifest">`;
 const styles = (root) => `<link rel="preload" href="${root}fonts/${fonts[0][2]}.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="${root}assets/site.css">`;
+<link rel="stylesheet" href="${root}${asset("site.css")}">`;
 
 for (const entry of pages) {
   const { file, view, page, title, description, picture, card } = entry;
@@ -195,7 +198,7 @@ ${icons(root)}
 <script type="application/ld+json">${facts(entry, url, date)}</script>
 <script>${view === "home" ? forward : ""}${own}${wait}</script>
 ${styles(root)}
-<script type="module" src="${root}assets/${view}.js"></script>
+<script type="module" src="${root}${asset(view + ".js")}"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
