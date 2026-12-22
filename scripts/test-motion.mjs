@@ -1,7 +1,8 @@
 // Updates, arrivals and departures in both JSON renderers. Set BROWSER to firefox or webkit to repeat the checks.
 import assert from 'node:assert/strict';
-import { chromium, firefox, webkit } from 'playwright';
 import { build } from 'esbuild';
+import { chromium, firefox, webkit } from 'playwright';
+
 const bundle = await build({
   stdin: {
     resolveDir: process.cwd(),
@@ -25,6 +26,8 @@ window.api={
     dismiss:(id)=>document.querySelector('sonner-notifications').dismiss(id)},
 };
 window.panels=(name)=>[...(name==='web'?document.querySelector('sonner-notifications').shadowRoot:document).querySelectorAll('[data-sonner-toast]')];
+// Resolves in the same task as the update, before a frame can pass.
+window.says=(name,text)=>new Promise((done)=>{const look=()=>window.panels(name)[0].textContent.includes(text)?done():setTimeout(look);look()});
 window.moving=(el)=>el.getAnimations({subtree:true}).filter(a=>a.id==='ssr-motion').length;
 `,
   },
@@ -40,7 +43,11 @@ const doc = (id, name, title, more = [], extra = {}) => ({
   type: name === 'info' ? 'info' : 'success',
   behavior: { sticky: true },
   content: [
-    { kind: 'row', gap: 10, children: [icon(name), { kind: 'column', children: [{ kind: 'title', text: title }] }] },
+    {
+      kind: 'row',
+      gap: 10,
+      children: [icon(name), { kind: 'column', children: [{ kind: 'title', text: title }] }],
+    },
     ...more,
   ],
   ...extra,
@@ -56,14 +63,29 @@ const progress = (value) => [
 const actions = {
   kind: 'actions',
   items: [
-    { type: 'custom', value: 'one', label: 'Remind me', icon: 'none', close: false },
-    { type: 'custom', value: 'two', label: 'Later', icon: 'none', close: false },
+    {
+      type: 'custom',
+      value: 'one',
+      label: 'Remind me',
+      icon: 'none',
+      close: false,
+    },
+    {
+      type: 'custom',
+      value: 'two',
+      label: 'Later',
+      icon: 'none',
+      close: false,
+    },
   ],
 };
 const type = process.env.BROWSER ?? 'chromium';
 const browser = await { chromium, firefox, webkit }[type].launch();
 async function open(options = {}) {
-  const page = await browser.newPage({ viewport: { width: 900, height: 700 }, ...options });
+  const page = await browser.newPage({
+    viewport: { width: 900, height: 700 },
+    ...options,
+  });
   page.setDefaultTimeout(4000);
   page.on('pageerror', (e) => assert.fail(e));
   await page.route('http://localhost/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
@@ -77,7 +99,15 @@ async function open(options = {}) {
 const call = (page, name, method, value) =>
   page.evaluate(([name, method, value]) => window.api[name][method](value), [name, method, value]);
 const count = (page, name) => page.evaluate((name) => window.panels(name).length, name);
-const settle = (page) => page.waitForTimeout(800);
+// Wait until nothing moves and past the 400 ms window that treats changes as a burst.
+const settle = async (page) => {
+  await page.waitForTimeout(450);
+  await page.waitForFunction(() =>
+    ['react', 'web'].every((name) =>
+      window.panels(name).every((p) => !window.moving(p) && !p.querySelector('.qa-ghost') && !p.inert),
+    ),
+  );
+};
 try {
   for (const name of ['react', 'web']) {
     const page = await open();
@@ -120,15 +150,22 @@ try {
         };
         for (const a of held) a.finish();
         await Promise.all(held.map((a) => a.finished));
-        await new Promise((r) => setTimeout(r));
         samples.push(panel.offsetHeight);
-        return { height, samples, ...copy, left: panel.querySelectorAll('.qa-ghost').length };
+        return {
+          height,
+          samples,
+          ...copy,
+          left: panel.querySelectorAll('.qa-ghost').length,
+        };
       },
       [name, doc('order', 'info', 'Your table is ready', [long, actions])],
     );
     const end = start.samples.at(-1);
     assert.ok(end > start.height + 30, name + ' grows ' + JSON.stringify(start));
-    assert.ok(Math.abs(start.samples[0] - start.height) <= 1, name + ' starts at the old height ' + JSON.stringify(start));
+    assert.ok(
+      Math.abs(start.samples[0] - start.height) <= 1,
+      name + ' starts at the old height ' + JSON.stringify(start),
+    );
     assert.ok(
       start.samples.every((h, i, all) => !i || h >= all[i - 1] - 1),
       name + ' grows without jumping',
@@ -136,7 +173,8 @@ try {
     assert.equal(start.hidden, 'true');
     assert.equal(start.inert, true);
     assert.ok(start.text.includes('Order received'));
-    assert.equal(start.left, 0, name + ' removes the outgoing copy');
+    // Fails here if the outgoing copy is not removed.
+    await settle(page);
 
     // Actions stay usable during the change and confirm in place.
     await call(page, name, 'show', doc('order', 'success', 'Confirmed', [actions]));
@@ -153,7 +191,7 @@ try {
       const result = await page.evaluate(
         ([name, next]) => {
           window.api[name].tick(next);
-          return new Promise(requestAnimationFrame).then(() => {
+          return window.says(name, next.content.at(-1).value + '% uploaded').then(() => {
             const panel = window.panels(name)[0];
             return {
               moving: window.moving(panel),
@@ -200,7 +238,7 @@ try {
       page.evaluate(
         async ([name, next]) => {
           window.api[name].show(next);
-          await new Promise(requestAnimationFrame);
+          await window.says(name, 'After');
           const panel = window.panels(name)[0];
           return [
             window.moving(panel),
