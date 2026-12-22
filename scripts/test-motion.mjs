@@ -231,8 +231,34 @@ try {
     await settle(page);
     assert.equal(await count(page, name), 0);
 
+    // The arrival light runs once. An update with the same ID does not start it again.
+    const lights = (page) =>
+      page.evaluate((name) => {
+        const panel = window.panels(name).at(-1);
+        return panel.getAnimations({ subtree: true }).filter((a) => a.animationName === 'ssr-glow').length;
+      }, name);
+    const lit = { appearance: { glow: true } };
+    await call(page, name, 'show', doc('lit', 'info', 'Look here', [], lit));
+    await page.waitForFunction((name) => window.panels(name).length === 1, name);
+    assert.equal(await lights(page), 1, name + ' lights the border');
+    await page.waitForFunction(
+      (name) =>
+        !window
+          .panels(name)[0]
+          .getAnimations({ subtree: true })
+          .some((a) => a.animationName === 'ssr-glow'),
+      name,
+    );
+    await call(page, name, 'show', doc('lit', 'info', 'Still here', [], lit));
+    await page.evaluate((name) => window.says(name, 'Still here'), name);
+    assert.equal(await lights(page), 0, name + ' lights once');
+    assert.equal(await page.evaluate((name) => getComputedStyle(window.panels(name)[0], ':after').opacity, name), '0');
+    await settle(page);
+    await call(page, name, 'dismiss', 'lit');
+    await settle(page);
+
     // still and reduced motion change instantly.
-    const still = { appearance: { still: true } };
+    const still = { appearance: { still: true, glow: true } };
     await call(page, name, 'show', doc('still', 'info', 'Before', [], still));
     const instant = (page, id, extra) =>
       page.evaluate(
@@ -249,10 +275,12 @@ try {
         [name, doc(id, 'info', 'After', [long], extra)],
       );
     assert.deepEqual(await instant(page, 'still', still), [0, 0, true]);
+    assert.equal(await lights(page), 0);
     await page.close();
     const quiet = await open({ reducedMotion: 'reduce' });
-    await call(quiet, name, 'show', doc('quiet', 'info', 'Before'));
-    assert.deepEqual(await instant(quiet, 'quiet', {}), [0, 0, true]);
+    await call(quiet, name, 'show', doc('quiet', 'info', 'Before', [], lit));
+    assert.deepEqual(await instant(quiet, 'quiet', lit), [0, 0, true]);
+    assert.equal(await lights(quiet), 0);
     await call(quiet, name, 'dismiss');
     await quiet.waitForTimeout(50);
     assert.equal(await count(quiet, name), 0);

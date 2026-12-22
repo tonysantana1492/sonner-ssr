@@ -91,6 +91,7 @@ const schema = {
         flat: bool,
         border: bool,
         still: bool,
+        glow: bool,
         noIcon: bool,
         limit: number(10, 1),
         motion: choice('slide fade pop'),

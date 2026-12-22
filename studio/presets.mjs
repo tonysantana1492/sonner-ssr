@@ -29,7 +29,7 @@ export function disclosure(variant, event) {
     return { layout:"expandable", gestures:true, actions:[], progress:variant==="progress" };
 }
 export function createPresetAdapter(variant = "glass", {onAction, design = {}, simulate} = {}) {
-  if (!presets.includes(variant) || variant === "native" && !design.quick && !Object.keys(designStyle(design)).length && !design.noIcon && !design.still) return sonnerAdapter();
+  if (!presets.includes(variant) || variant === "native" && !design.quick && !Object.keys(designStyle(design)).length && !design.noIcon && !design.still && !design.glow) return sonnerAdapter();
   return event => {
     const quick=design.quick && design.quick.id && event.metadata?.studio===design.quick.id ? design.quick : null;
     const actions=quick || disclosure(variant, event);
@@ -41,7 +41,7 @@ export function createPresetAdapter(variant = "glass", {onAction, design = {}, s
       {id:event.id, ...(event.toasterId && {toasterId:event.toasterId}),
         description:actions ? undefined : event.description,
         duration:actions ? Infinity : event.duration,
-        className:"demo-toast demo-toast--"+variant+(design.noIcon?" studio-no-icon":"")+(design.still?" studio-still":""),
+        className:"demo-toast demo-toast--"+variant+(design.noIcon?" studio-no-icon":"")+(design.still?" studio-still":design.glow?" studio-glow":""),
         icon:design.noIcon ? null : statusIcon(event.type), style:{...designStyle(design),"--demo-duration": (event.duration ?? 4000)+"ms"},
         richColors:false}
     );

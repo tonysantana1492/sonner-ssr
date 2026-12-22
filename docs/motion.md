@@ -27,6 +27,21 @@ In React, pass an event with a stable ID to `showNotification`. Live flows alrea
 
 Web Component cards arrive from the edge where they are placed. Set `appearance.motion` to `slide`, `fade` or `pop` to choose another entrance. A dismissed card fades for 260 ms while the stack closes the gap. In React, the existing stack handles arrivals and departures.
 
+## Light the border
+
+Set `appearance.glow` to `true` for a notification that should not go unnoticed. Light touches the edge that faces the page, runs round both sides of the card and fades after 1.6 seconds.
+
+```ts
+await toast.send({
+  version: 1,
+  type: 'success',
+  appearance: { glow: true },
+  content: [{ kind: 'title', text: 'Payment received' }],
+});
+```
+
+The light uses the color of the type, or `appearance.accent` if you set one. It runs once per card. Updating the same ID does not repeat it. In the Studio presets, pass `glow: true` in `design`. Browsers without `mask-clip: no-clip` light the whole border at once.
+
 ## Turn it off
 
 Set `appearance.still` to `true` for one notification. The reduced motion preference of the operating system disables these animations for every notification. Both keep the final content and the timers. Browsers and test environments without the Web Animations API update instantly.

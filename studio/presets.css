@@ -232,6 +232,18 @@
 .demo-toast.studio-fade{animation:ssr-fade .25s ease-out}
 .demo-toast.studio-pop{animation:ssr-pop .3s cubic-bezier(.2,1.4,.4,1)}
 .demo-toast.studio-slide{animation:ssr-slide .28s ease-out}
+/* Light touches the edge that faces the page, runs round both sides and fades. */
+.studio-glow:after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:var(--demo-radius);opacity:0;color:var(--tone);filter:saturate(1.7) brightness(1.4);
+  box-shadow:0 0 0 1.5px,0 0 8px,0 0 34px;mask:radial-gradient(closest-side,#000 70%,transparent) no-repeat no-clip;
+  animation:ssr-glow 1.6s calc(.12s - var(--glow-age,0ms))
+}
+:is([data-y-position=bottom],[data-place^=bottom]) .studio-glow{--glow-from:top}
+}
+@keyframes ssr-glow{
+  0%{opacity:1;mask-size:0 0;mask-position:left 50% var(--glow-from,bottom) 0;animation-timing-function:cubic-bezier(.4,.1,.5,1)}
+  42%{opacity:1;animation-timing-function:ease-out}
+  42%,to{mask-size:1400px 1400px;mask-position:left 50% var(--glow-from,bottom) -700px}
 }
 .demo-toast .qa-card,.demo-toast .qa-card button{font-family:var(--json-font,system-ui)}
 /* react-only */

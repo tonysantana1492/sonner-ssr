@@ -156,6 +156,7 @@ type Card = {
   destroy: () => void;
   route?: Route;
   live?: Live;
+  lit?: number;
 };
 function makeCard(
   id: string,
@@ -511,7 +512,11 @@ function register() {
       if (live) card.live = live;
       const before = this.#where(),
         old = this.#items.get(id),
-        shot = old && shoot(old.panel);
+        shot = old && shoot(old.panel),
+        now = performance.now();
+      // An update continues the arrival light where the previous card left it.
+      card.lit = (old?.doc.appearance?.glow && old.lit) || now;
+      card.panel.style.setProperty('--glow-age', now - card.lit + 'ms');
       old?.destroy();
       old?.el.remove();
       this.#items.delete(id);

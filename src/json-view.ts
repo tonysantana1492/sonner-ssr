@@ -16,7 +16,7 @@ export function view(doc: NotificationJSON) {
     className:
       'demo-toast demo-toast--' +
       (a.preset ?? 'glass') +
-      (a.still ? ' studio-still' : a.motion ? ' studio-' + a.motion : ''),
+      (a.still ? ' studio-still' : (a.motion ? ' studio-' + a.motion : '') + (a.glow ? ' studio-glow' : '')),
     style: {
       ...designStyle(a),
       ...(a.padding !== undefined && { padding: a.padding, minHeight: 0 }),

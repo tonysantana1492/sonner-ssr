@@ -1,3 +1,8 @@
+# Unreleased
+
+- `appearance.glow` lights the border when a notification arrives. Light touches the card, runs round both sides in the color of the type and fades. It works in React and in the Web Component, and stays off with `appearance.still` or reduced motion.
+- The coding agent prompt no longer names an old package version.
+
 # 2.3.0
 
 - JSON notifications now move between states. When an update arrives with the same ID, the card grows from its previous height, unchanged parts glide to their new place and only changed content crossfades. This applies to React and to the Web Component, including flows, SSE and WebSocket updates.

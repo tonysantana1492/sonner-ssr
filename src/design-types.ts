@@ -61,6 +61,8 @@ export interface Design {
   radius?: number;
   flat?: boolean;
   border?: boolean;
+  /** Light the border once when the notification arrives. */
+  glow?: boolean;
   still?: boolean;
   noIcon?: boolean;
 }
