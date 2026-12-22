@@ -26,8 +26,8 @@ window.api={
     dismiss:(id)=>document.querySelector('sonner-notifications').dismiss(id)},
 };
 window.panels=(name)=>[...(name==='web'?document.querySelector('sonner-notifications').shadowRoot:document).querySelectorAll('[data-sonner-toast]')];
-// Resolves in the same task as the update, before a frame can pass.
-window.says=(name,text)=>new Promise((done)=>{const look=()=>window.panels(name)[0].textContent.includes(text)?done():setTimeout(look);look()});
+// Resolves in the same task as the update, before a frame can pass. The first card may not be there yet.
+window.says=(name,text)=>new Promise((done)=>{const look=()=>window.panels(name)[0]?.textContent.includes(text)?done():setTimeout(look);look()});
 window.moving=(el)=>el.getAnimations({subtree:true}).filter(a=>a.id==='ssr-motion').length;
 `,
   },
@@ -238,27 +238,35 @@ try {
         return root.querySelectorAll('canvas[data-light]').length;
       }, name);
     const lit = { appearance: { glow: true } };
-    await call(page, name, 'show', doc('lit', 'info', 'Look here', [], lit));
-    await page.waitForFunction((name) => window.panels(name).length === 1, name);
-    assert.equal(await lights(page), 1, name + ' lights the border');
-    // The light is there before the card, and sits exactly around it.
-    const [offset, hidden] = await page.evaluate(async (name) => {
-      const panel = window.panels(name)[0],
-        root = name === 'web' ? document.querySelector('sonner-notifications').shadowRoot : document,
-        own = panel.getAnimations().find((a) => a.id === 'ssr-motion');
-      own.pause();
-      own.currentTime = 100;
-      const opacity = getComputedStyle(panel).opacity,
-        c = root.querySelector('canvas[data-light]');
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      const b = c.getBoundingClientRect();
-      own.finish();
-      const a = panel.getBoundingClientRect();
-      return [
-        Math.abs(a.left - b.left - 48) + Math.abs(a.top - b.top - 48) + Math.abs(a.width - b.width + 96),
-        opacity,
-      ];
-    }, name);
+    // The light is there before the card, and sits exactly around it. Its clock stands still while it is
+    // measured, because it lasts under a second and a busy machine can take longer than that.
+    const [drawn, offset, hidden] = await page.evaluate(
+      async ([name, next]) => {
+        const root = name === 'web' ? document.querySelector('sonner-notifications').shadowRoot : document,
+          now = performance.now();
+        performance.now = () => now;
+        window.api[name].show(next);
+        await window.says(name, 'Look here');
+        const panel = window.panels(name)[0],
+          canvases = root.querySelectorAll('canvas[data-light]'),
+          own = panel.getAnimations().find((a) => a.id === 'ssr-motion');
+        own.pause();
+        own.currentTime = 100;
+        const opacity = getComputedStyle(panel).opacity;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const b = canvases[0].getBoundingClientRect();
+        own.finish();
+        const a = panel.getBoundingClientRect();
+        delete performance.now;
+        return [
+          canvases.length,
+          Math.abs(a.left - b.left - 48) + Math.abs(a.top - b.top - 48) + Math.abs(a.width - b.width + 96),
+          opacity,
+        ];
+      },
+      [name, doc('lit', 'info', 'Look here', [], lit)],
+    );
+    assert.equal(drawn, 1, name + ' lights the border');
     assert.ok(offset < 1.5, name + ' light is off by ' + offset);
     assert.equal(hidden, '0');
     await call(page, name, 'show', doc('lit', 'info', 'Still here', [], lit));
