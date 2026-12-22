@@ -212,9 +212,9 @@
   border:0;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--tone) 25%,transparent);
 }
 .json-block progress::-webkit-progress-bar{background:none}
-.json-block progress::-webkit-progress-value{background:var(--tone);border-radius:4px;transition:width .4s}
-.json-block progress::-moz-progress-bar{background:var(--tone);border-radius:4px}
-@media(prefers-reduced-motion:reduce){.json-block progress::-webkit-progress-value{transition:none}}
+.json-block progress::-webkit-progress-value{background:var(--tone);border-radius:4px;transition:width .6s cubic-bezier(.22,1,.36,1)}
+.json-block progress::-moz-progress-bar{background:var(--tone);border-radius:4px;transition:width .6s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:reduce){.json-block progress::-webkit-progress-value{transition:none}.json-block progress::-moz-progress-bar{transition:none}}
 @media(forced-colors:active){.json-block progress{appearance:auto;height:10px}}
 /* Leave the touch target intact, trimming only the spare space around it. */
 .json-block-actions>.qa-buttons{margin-top:3px}
@@ -249,9 +249,20 @@
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:1lh;--wrap-delay:.32s
 }
 @media(prefers-reduced-motion:no-preference){
- .fold{transition:grid-template-rows .32s cubic-bezier(.22,.75,.25,1),opacity .22s,visibility .32s}
+ .fold{transition:grid-template-rows .46s cubic-bezier(.22,1,.36,1),opacity .28s,visibility .46s}
+ /* Sections settle one after another while the card opens. */
+ .fold>*>*{transition:opacity .4s,translate .46s cubic-bezier(.22,1,.36,1)}
+ .fold:not([inert])>*>:nth-child(2){transition-delay:50ms}
+ .fold:not([inert])>*>:nth-child(n+3){transition-delay:.1s}
+ .fold[inert]>*>*{opacity:0;translate:0 -8px}
+ .qa-buttons [data-done]:after{animation:ssr-pop .3s cubic-bezier(.2,1.4,.4,1)}
  .qa-expandable .qa-summary :is(.json-block-title,.json-block-description,.json-block-text,strong,small){
   interpolate-size:allow-keywords;overflow:hidden;transition:height .32s cubic-bezier(.22,.75,.25,1),white-space 0s var(--wrap-delay,0s) allow-discrete
  }
 }
-.studio-still .fold,.studio-still .qa-summary *{transition:none!important}
+.studio-still :is(.fold,.fold *,.qa-summary *){transition:none!important}
+/* The pressed action confirms in place. Its text stays in the status for screen readers. */
+.qa-buttons [data-done]{position:relative;color:#0000}
+.qa-buttons [data-done]:after{content:'✓';position:absolute;inset:0;display:grid;place-items:center;color:var(--qa-color);font-size:16px}
+.qa-buttons .qa-solid[data-done]:after{color:#fff}
+.qa-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

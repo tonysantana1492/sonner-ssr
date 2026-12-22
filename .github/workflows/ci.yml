@@ -51,9 +51,11 @@ jobs:
           node scripts/test-heap.mjs
           node scripts/test-smart.mjs
           node scripts/test-reconnect.mjs
+          node scripts/test-motion.mjs
           (cd tests/web && npm ci --ignore-scripts)
           npm run test:web
           pnpm exec playwright install --with-deps webkit
+          BROWSER=webkit node scripts/test-motion.mjs
           (cd tests/integrations && npm ci --ignore-scripts && npm test && WEBKIT=1 npm test)
           pnpm exec next build demo --webpack
       - name: Test installed tarball

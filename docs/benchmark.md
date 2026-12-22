@@ -1,10 +1,10 @@
-# Bundle comparison · 2.2.5
+# Bundle comparison · 2.3.0
 
 Run `npm run build && npm run bench:compare` to repeat this test. The script installs pinned reference versions into a temporary directory, bundles named public exports individually and removes the temporary directory. No reference library ships with Sonner SSR.
 
 | Browser entry | Exports | Minified bytes | gzip bytes |
 | --- | --- | ---: | ---: |
-| Sonner SSR 2.2.5 | toast, Toaster | 14,628 | 5,905 |
+| Sonner SSR 2.3.0 | toast, Toaster | 14,628 | 5,905 |
 | Sonner 2.0.8 | toast, Toaster | 34,339 | 9,754 |
 | React Toastify 11.0.5 | toast, ToastContainer | 31,097 | 9,547 |
 | Sonner SSR agent client | mountAgent | 18,667 | 7,169 |

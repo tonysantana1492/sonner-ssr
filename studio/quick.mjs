@@ -8,7 +8,8 @@ export { symbols, safeUrl, execute } from './primitives.mjs';
 export function Quick({ event, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon }) {
   const [expanded, setExpanded] = useState(!!quick.startExpanded),
     [notice, setNotice] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [done, setDone] = useState('');
   const [holding, hold] = useState(false);
   const [hover, setHover] = useState(false),
     [focus, setFocus] = useState(false);
@@ -57,6 +58,11 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
       setExpanded(dy > 0);
     }
   }
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(setDone, 1700, '');
+    return () => clearTimeout(timer);
+  }, [done]);
   async function run(a) {
     if (busy || (a.confirm && !window.confirm(a.label + '?'))) return;
     setBusy(true);
@@ -64,7 +70,10 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
     try {
       const message = await (simulate ? simulate(a) : execute(a, event));
       if (a.close !== false || a.type === 'dismiss') close();
-      else setNotice(message || a.label + ' ✓');
+      else {
+        setNotice(message || a.label + ' ✓');
+        setDone(a.label);
+      }
     } catch (err) {
       if (err.name !== 'AbortError') setNotice(err.message || 'Action unavailable');
     } finally {
@@ -84,6 +93,7 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
             title: a.label,
             'aria-label': a.label,
             disabled: busy,
+            'data-done': done === a.label ? '' : undefined,
             className: 'qa-' + (a.variant || 'plain'),
             style: { '--qa-color': a.color || undefined },
             onPointerUp: (e) => {
@@ -172,6 +182,6 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
         ),
     ),
     fold ? h('div', { className:'fold', inert:!expanded }, details) : details,
-    notice && h('small', { role: 'status' }, notice),
+    notice && h('small', { role: 'status', className: notice.endsWith(' ✓') ? 'qa-said' : undefined }, notice),
   );
 }
