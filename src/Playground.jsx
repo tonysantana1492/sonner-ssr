@@ -5,6 +5,7 @@ import { buzz, canBuzz } from "./buzz.js";
 import { Flow, arrange } from "./Flow.jsx";
 import { Icon } from "./Icon.jsx";
 import { Live } from "./Live.jsx";
+import { write } from "./copy.js";
 
 const base = (id, type, pic, title, text, more) => ({ id, type, pic, title, text, bar: null, buttons: [], ...more });
 const SHOWS = {
@@ -106,8 +107,8 @@ const used = this.reach(steps), sends = (pad) => used.flatMap((x) => { const n =
 const code = heard.length ? "import { createJob, liveRoutes } from 'sonner-ssr/live/server';\nimport " + key + " from './" + key + ".json';\n\nexport const start = () => createJob(" + key + ");\n\nexport const { GET, POST } = liveRoutes({\n  origin: process.env.APP_ORIGIN,\n  resolve: findOwnedJob,\n  async handle(request, event) {\n    // event is " + names + '. Do the work here\n  },\n});' + (sends('') ? '\n\n// When each thing happens\nexport function move(job: ReturnType<typeof start>) {\n' + sends('  ') + '\n}' : '') : "import { createJob } from 'sonner-ssr/live/server';\nimport " + key + " from './" + key + ".json';\n\nconst job = createJob(" + key + ');\n\n// When each thing happens\n' + sends('');
 return [[key + '.ts', code], [key + '.json', this.pretty(this.flow(steps), room)]];
 }
-const top = "'use server';\nimport { toast } from 'sonner-ssr/json/server';\n\n", plain = s.pic === 'sign' && ink === 'Light' && s.bar === null && this.state.spot === HOME && !this.state.glow && !this.state.vibrate && this.state.closer;
-return [['actions.ts', top + (plain ? 'await toast.' + s.type + '(' + this.js(title) + (text ? ', {\n  description: ' + this.js(text) + ',\n}' : '') + ');' : 'await toast.send(' + this.pretty(this.doc(s), room, true) + ');')]];
+const top = "'use server';\nimport { toast } from 'sonner-ssr/json/server';\n\nexport async function notify() {\n  ", plain = s.pic === 'sign' && ink === 'Light' && s.bar === null && this.state.spot === HOME && !this.state.glow && !this.state.vibrate && this.state.closer;
+return [['actions.ts', top + (plain ? 'await toast.' + s.type + '(' + this.js(title) + (text ? ', {\n    description: ' + this.js(text) + ',\n  }' : '') + ');' : 'await toast.send(' + this.pretty(this.doc(s), room, true, '  ') + ');') + '\n}']];
 }
 show(key) { this.stamp = 0; this.setState((x) => ({ key, at: 0, file: 0, tool: null, note: '', live: null, fit: x.fit + 1, taps: x.taps + 1 })); }
 go(at) { this.setState({ at, tool: null }); }
@@ -168,7 +169,7 @@ tools: [word('Picture', () => this.setState({ tool: 'picture' })), ...(s.buttons
 pics: PICS.map(([id, label]) => ({ id, label, on: (s.pic === 'sign' ? SIGN[s.type] : s.pic) === id, ring: (s.pic === 'sign' ? SIGN[s.type] : s.pic) === id ? '0 0 0 2px #ffffff' : 'none', pick: () => this.patch(() => TYPE[id] ? { pic: 'sign', type: TYPE[id] } : { pic: id }) })), noPic: () => this.patch(() => ({ pic: 'none' })), noRing: s.pic === 'none' ? '0 0 0 2px #ffffff' : 'none', done: () => this.setState({ tool: null }),
 pressed: pressed ? '“' + (pressed.label.trim() || 'Button') + '” leads to' : '', leads: pressed ? [...steps.map((x, i) => [x, i]).filter(([x]) => x !== s).map(([x, i]) => word('Step ' + (i + 1), () => this.lead(x.id), pressed.to === x.id)), ...(steps.length < 8 ? [word('A new step', () => this.lead('new'))] : []), word('Nothing, it closes', () => this.lead(null), !pressed.to)] : [],
 inks: Object.entries(INKS).map(([label, [color]]) => ({ label, color, on: label === st.ink, ring: label === st.ink ? '0 0 0 2.500px #f5f5f7, 0 0 0 4.500px #14171c' : label === 'Light' ? '0 0 0 1px #b4bac5' : 'none', pick: () => this.setState({ ink: label }) })),
-files: files.map(([label], i) => ({ label, on: i === file, fg: i === file ? '#ffffff' : '#aeb5c1', pick: () => this.setState({ file: i }) })), code: this.paint(source), copyLabel: st.copied ? 'Copied' : 'Copy', copy: () => { navigator.clipboard?.writeText(source).catch(() => {}); clearTimeout(this.timer); this.setState({ copied: true }); this.timer = setTimeout(() => this.setState({ copied: false }), 1500); },
+files: files.map(([label], i) => ({ label, on: i === file, fg: i === file ? '#ffffff' : '#aeb5c1', pick: () => this.setState({ file: i }) })), code: this.paint(source), copyLabel: st.copied || 'Copy', copy: () => { write(source).then(() => 'Copied', () => 'Blocked').then((copied) => { clearTimeout(this.timer); this.setState({ copied }); this.timer = setTimeout(() => this.setState({ copied: '' }), 1500); }); },
 noteH: st.width < 360 ? '72px' : both ? '24px' : '48px', note: used.some((x) => this.buttons(x).length) ? 'The answer goes back to your server, and your server decides what comes next.' : job ? 'Your server keeps changing the same card until the work is done.' : 'Your server sends it. The page only shows it.'
 };
 }

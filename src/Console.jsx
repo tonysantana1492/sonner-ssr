@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { buzz } from "./buzz.js";
 import { LOGOS } from "./logos.js";
+import { write } from "./copy.js";
 
 const LATEST = "https://raw.githubusercontent.com/tonysantana1492/sonner-ssr/main/skills/sonner-ssr/SKILL.md";
 // The skill lives in the repository, so nobody ever gets an old copy from this page.
@@ -20,23 +21,10 @@ const JOBS = [
 const INK = { ">": ["#ffffff", "#c9a6ff"], $: ["#dfe3ea", "#8fbcff"], "": ["#a3acba", "#a3acba"], "+": ["#a5e3b0", "#7fe3a3"], "✓": ["#7fe3a3", "#7fe3a3"] };
 const TICK = "m4 10.500 4 4 8-9", CROSS = "M5 5l10 10M15 5 5 15", PROMPT = "M4 5l5 5-5 5M11 15h6";
 const SHEETS = "M7.500 7.500V5a1.800 1.800 0 0 1 1.800-1.800H15A1.800 1.800 0 0 1 16.800 5v5.700a1.800 1.800 0 0 1-1.800 1.800h-2.500M5 7.500h5.700a1.800 1.800 0 0 1 1.800 1.800V15a1.800 1.800 0 0 1-1.800 1.800H5A1.800 1.800 0 0 1 3.200 15V9.300A1.800 1.800 0 0 1 5 7.500Z";
-// The old way, for browsers and frames that keep the clipboard to themselves.
-function byHand(text) {
-  const area = document.createElement("textarea"), back = document.activeElement;
-  area.value = text;
-  area.style.cssText = "position:fixed;opacity:0";
-  document.body.append(area);
-  area.select();
-  const done = document.execCommand("copy");
-  area.remove();
-  back?.focus({ preventScroll: true });
-  if (!done) throw Error("blocked");
-}
-const write = (text) => (navigator.clipboard ? navigator.clipboard.writeText(text).catch(() => byHand(text)) : byHand(text));
 // Safari only lets a page copy text that arrives later when it is handed over as a promise.
-async function copy(what) {
+async function copy(what, wanted) {
   if (typeof what === "string") return write(what);
-  const text = what().catch(() => `Read ${LATEST} and follow it to add Sonner SSR notifications to my project.`);
+  const text = what().catch(() => `Read ${LATEST} and follow it to add Sonner SSR notifications to my project.`).then((t) => { if (!wanted()) throw Error("late"); return t; });
   if (globalThis.ClipboardItem && navigator.clipboard?.write)
     try { return await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]); } catch {}
   await write(await text);
@@ -76,7 +64,7 @@ export function Console() {
     buzz("tick"); setJob(i); setDone(""); play(i);
     // Only the last press speaks: the skill may still be on its way when another one is chosen.
     const say = (how) => { if (mine !== pressed.current) return; setDone(how); if (how === "yes") setBeat((n) => n + 1); };
-    copy(JOBS[i][1]).then(() => say("yes"), () => say("no"));
+    copy(JOBS[i][1], () => mine === pressed.current).then(() => say("yes"), () => say("no"));
   };
   const all = JOBS[job][2], last = Math.min(now.line, all.length - 1);
   return (

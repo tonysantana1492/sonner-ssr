@@ -116,6 +116,31 @@ const gallery = async () => {
   await wait(p, 4500);
   ok("page keeps at most six", (await cards(p).count()) <= 6, await cards(p).count());
 };
+// Light flies when someone presses a card. A card that moves on to its next step only changes.
+const updates = async () => {
+  const p = await open("Main", 1440, 1000), g = p.locator(".gal");
+  await g.evaluate((e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 200));
+  await wait(p, 1200);
+  const seen = await g.locator(".hit").evaluateAll(async (hits) => {
+    const sky = [...document.querySelectorAll("canvas")].find((c) => c.style.position === "fixed"), pen = sky.getContext("2d");
+    const lit = () => pen.getImageData(0, 0, sky.width, sky.height).data.some((v) => v);
+    const list = () => [...document.querySelectorAll('section[aria-label^="Notifications"] > div:not([inert])')].map((c) => c.innerText).join();
+    const hit = hits.find((b) => /tests/i.test(b.getAttribute("aria-label"))), at = performance.now();
+    hit.click();
+    let flew = false, last = "", changes = [];
+    while (performance.now() - at < 5200) {
+      await new Promise(requestAnimationFrame);
+      const now = performance.now() - at, on = lit(), text = list();
+      if (now < 1000) flew ||= on;
+      else if (text !== last) changes.push([Math.round(now), text.slice(0, 30)]);
+      if (now > 1900 && on) return { flew, late: Math.round(now), changes };
+      last = text;
+    }
+    return { flew, late: 0, changes };
+  });
+  ok("a press sends light", seen.flew, JSON.stringify(seen));
+  ok("an update sends none", !seen.late && seen.changes.length > 0, JSON.stringify(seen));
+};
 const stage = '[style*="#dde6f0"],[style*="rgb(221, 230, 240)"]';
 const moments = [["Turns", "× 5", 5000], ["Holds", "Back online", 5000], ["Shows once", "Only", 3000], ["Keeps", "Dinner at eight?", 4800], ["Goes further", "Slack or Discord", 1500], ["Dresses", "You’re on the list", 1800], ["Speaks", "Ajustes", 2600], ["Waits", "I found a flat by the river", 5200]];
 const scenes = async () => {
@@ -292,5 +317,95 @@ const haptics = async () => {
     ok(name + " switched on", (await p.evaluate(() => felt.length)) === (on ? 1 : 0));
   }
 };
-await run({ gallery, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+// Every icon of the dock shows its card, the one with a bar that never stops moving included.
+const upload = async () => {
+  const p = await open("Main", 1440, 900);
+  const r = await press(p, "Upload", "product-film.mp4");
+  ok("hero upload is seen", r.seen < 2500, JSON.stringify(r));
+};
+const place = async (options, width = 1440) => {
+  const p = await open("Main", width, 900, options);
+  await to(p, /Put it where/, 90);
+  await wait(p, 900);
+  return p;
+};
+const clear = async () => {
+  const p = await place();
+  await p.getByRole("button", { name: /Send ten/ }).click();
+  await wait(p, 200);
+  await p.getByRole("button", { name: "Clear", exact: true }).click();
+  await wait(p, 2600);
+  ok("clear stops the ones on their way", (await cards(p).count()) === 0, await cards(p).count());
+};
+const tap = async () => {
+  const p = await place({ hasTouch: true, isMobile: true }, 390);
+  await p.getByRole("button", { name: "Send it", exact: true }).tap();
+  await wait(p, 1500);
+  const r = await cards(p).first().boundingBox();
+  await p.touchscreen.tap(r.x + 120, r.y + 24);
+  await wait(p, 1000);
+  ok("a tap keeps the card", (await cards(p).count()) === 1);
+  await wait(p, 11500);
+  ok("a tapped card leaves", (await cards(p).count()) === 0, await cards(p).count());
+};
+// The clipboard keeps the last choice, also when the skill arrives after it.
+const late = async () => {
+  const p = await open("Main", 1440, 900, { permissions: ["clipboard-read", "clipboard-write"] });
+  await p.route(/SKILL\.md/, async (r) => { await wait(p, 1200); await r.fulfill({ body: "# The skill", headers: { "access-control-allow-origin": "*" } }); });
+  await to(p, /Skip the docs/);
+  const menu = p.getByRole("group", { name: "What should your AI do?" });
+  await menu.getByRole("button", { name: /Teach the skill/ }).click();
+  await wait(p, 150);
+  await menu.getByRole("button").first().click();
+  await wait(p, 300);
+  const read = () => p.evaluate(() => navigator.clipboard.readText()), first = await read();
+  await wait(p, 2200);
+  ok("the last choice stays copied", first.length > 40 && (await read()) === first, (await read()).slice(0, 60));
+};
+const refused = async () => {
+  const p = await open("Main", 1440, 900);
+  await p.evaluate(() => { document.execCommand = () => false; Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw Error("no"); } }, configurable: true }); });
+  const copy = p.getByRole("button", { name: /npm install sonner-ssr/ }).first();
+  const seen = await copy.evaluate(async (b) => { b.click(); await new Promise((r) => setTimeout(r, 200)); return b.innerText; });
+  ok("a refused copy says so", seen.includes("Blocked"), seen);
+};
+const editor = async () => {
+  const p = await open("Main", 1440, 900);
+  await to(p, /designs it too/);
+  const box = p.locator("textarea").first(), good = { version: 1, type: "info", content: [{ kind: "title", text: "Hello" }] };
+  const say = async (doc) => { await box.fill(JSON.stringify(doc)); await wait(p, 250); return box.evaluate((e) => { let n = e; while (!n.querySelector("[role=status]")) n = n.parentElement; return n.querySelector("[role=status]").innerText; }); };
+  ok("the editor takes a good design", (await say(good)) === "Your version", await say(good));
+  for (const [name, doc] of [["short colour", { ...good, appearance: { accent: "#f00" } }], ["unknown field", { ...good, colour: "red" }], ["blank title", { ...good, content: [{ kind: "title", text: "  " }] }], ["link without url", { ...good, content: [{ kind: "actions", items: [{ type: "link", label: "Go" }] }] }]])
+    ok("the editor refuses a " + name, (await say(doc)) !== "Your version", await say(doc));
+};
+// Someone on a keyboard goes on from the same place when the control they pressed goes away.
+const focus = async () => {
+  const p = await open("Main", 1440, 900), at = () => p.evaluate(() => document.activeElement.tagName + " " + (document.activeElement.getAttribute("aria-label") ?? document.activeElement.innerText));
+  await press(p, "Message", "Maya Chen");
+  await wait(p, 1200);
+  await p.getByRole("button", { name: "Reply", exact: true }).first().focus();
+  await p.keyboard.press("Enter");
+  await wait(p, 300);
+  ok("reply opens the field", (await at()) === "INPUT Reply", await at());
+  await p.keyboard.type("On my way");
+  await p.keyboard.press("Enter");
+  await wait(p, 500);
+  ok("the reply is sent", (await p.locator("body").innerText()).includes("You: On my way"));
+  const wall = p.locator("section").filter({ has: p.getByRole("heading", { name: "The answer goes" }) }).getByRole("button", { name: "Like", exact: true });
+  await wall.scrollIntoViewIfNeeded();
+  await wall.focus();
+  await p.keyboard.press("Enter");
+  await wait(p, 500);
+  ok("an answer keeps the keyboard there", (await at()) === "BUTTON Undo", await at());
+};
+const pages = async () => {
+  const p = await open("Main", 1440, 900);
+  await to(p, /page changes/);
+  await p.getByRole("button", { name: "From your server" }).click();
+  await wait(p, 1500);
+  await p.getByRole("button", { name: "From the browser" }).click();
+  const wrong = await p.evaluate(async () => { let bad = 0; const from = performance.now(); while (performance.now() - from < 600) { await new Promise(requestAnimationFrame); if (document.body.innerText.includes("the message is gone")) bad++; } return bad; });
+  ok("no verdict before the page moves", !wrong, wrong);
+};
+await run({ gallery, updates, upload, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();

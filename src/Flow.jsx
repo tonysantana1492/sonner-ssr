@@ -96,6 +96,15 @@ export function Flow({ blocks, kinds, at, live, fit, room, undo, redo, pick, mov
     if (dx || dy) { setSoft(true); setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy })); }
   }, [chosen.id, fit]);
 
+  // What was pressed is gone, so the keyboard goes back to the chosen block.
+  const lost = useRef(false);
+  useEffect(() => {
+    if (!lost.current) return;
+    lost.current = false;
+    box.current.querySelector(`[data-block="${chosen.id}"] .fl-head`)?.focus({ preventScroll: true });
+  });
+  const after = (change) => { lost.current = true; change(); };
+
   const spot = (e) => { const r = box.current.getBoundingClientRect(); return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k }; };
   const under = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-block]")?.dataset.block;
   const inside = (e) => { const r = box.current.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
@@ -136,7 +145,7 @@ export function Flow({ blocks, kinds, at, live, fit, room, undo, redo, pick, mov
   const keys = (e, b) => {
     const step = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[e.key], p = places.get(b.id);
     if (step) { e.preventDefault(); pick(b.id); move(b.id, { x: p.x + step[0], y: p.y + step[1] }); }
-    else if ((e.key === "Delete" || e.key === "Backspace") && blocks.length > 1) { e.preventDefault(); drop(b.id); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && blocks.length > 1) { e.preventDefault(); after(() => drop(b.id)); }
     else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!joined(b.id)) pick(b.id); }
   };
   // A new block goes beside the chosen one, in the first free place.
@@ -197,15 +206,15 @@ export function Flow({ blocks, kinds, at, live, fit, room, undo, redo, pick, mov
               ))}
               {b === chosen && blocks.length > 1 && !drag?.to && (
                 <div className="fl-acts">
-                  {n > 0 && <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => first(b.id)}>Start here</button>}
-                  <button type="button" aria-label={"Delete " + b.title} title="Delete" onPointerDown={(e) => e.stopPropagation()} onClick={() => drop(b.id)}><Glyph size={15} d="M4 5.5h12M8 5.500V3.800h4v1.700M5.500 5.500l.7 11h7.600l.7-11" /></button>
+                  {n > 0 && <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => after(() => first(b.id))}>Start here</button>}
+                  <button type="button" aria-label={"Delete " + b.title} title="Delete" onPointerDown={(e) => e.stopPropagation()} onClick={() => after(() => drop(b.id))}><Glyph size={15} d="M4 5.5h12M8 5.500V3.800h4v1.700M5.500 5.500l.7 11h7.600l.7-11" /></button>
                 </div>
               )}
             </div>
           );
         })}
         {!wire && lines.map(({ b, i, p, mid }) => (
-          <button key={b.id + i} type="button" className="fl-cut" aria-label={`Disconnect “${p.label}” of ${b.title}`} title="Disconnect" style={{ left: mid.x, top: mid.y }} onPointerDown={(e) => e.stopPropagation()} onClick={() => link(b.id, i, null)}><Glyph size={12} d="M5 5l10 10M15 5 5 15" /></button>
+          <button key={b.id + i} type="button" className="fl-cut" aria-label={`Disconnect “${p.label}” of ${b.title}`} title="Disconnect" style={{ left: mid.x, top: mid.y }} onPointerDown={(e) => e.stopPropagation()} onClick={() => after(() => link(b.id, i, null))}><Glyph size={12} d="M5 5l10 10M15 5 5 15" /></button>
         ))}
       </div>
       <div className="fl-kinds" role="group" aria-label="Blocks" onPointerDown={(e) => e.stopPropagation()}>

@@ -24,6 +24,7 @@ const at = (e) => { const r = track.getBoundingClientRect(); set((e.clientX - r.
 bar.onkeydown = (e) => { const d = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key]; if (d) { e.preventDefault(); set(+fill.dataset.bar + d); } }; }
 }
 componentWillUnmount() { clearTimeout(this.t); this.note?.stop(); }
+deaf() { return this.props.deaf?.(); }
 acted(note, x) { this.props.onAct?.(x, note.card.getBoundingClientRect()); }
 place(a) {
 const [v, h] = (a.position ?? 'middle-center').split('-');

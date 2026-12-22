@@ -17,7 +17,7 @@ const start = async (width, height, options) => {
   const copied = async () => { await p.getByRole("button", { name: /^Cop/ }).click(); await wait(80); return p.evaluate(() => globalThis.took); };
   // Everything the page writes must pass the checks of the published package.
   const flow = async () => { await group("File").getByRole("button").nth(1).click(); const t = await copied(); await group("File").getByRole("button").first().click(); return parseFlow(JSON.parse(t)); };
-  const single = async () => parseNotification(Function("return (" + (await copied()).match(/toast\.send\(([\s\S]*)\);$/)[1] + ")")());
+  const single = async () => parseNotification(Function("return (" + (await copied()).match(/toast\.send\(([\s\S]*)\);\n}$/)[1] + ")")());
   return { p, group, wait, pick, box, write, flow, single, code: () => p.locator("pre").innerText(), toasts: p.locator('section[aria-label^="Notifications"]'), steps: group("Steps").locator("[data-step]"), send: async () => { await p.getByRole("button", { name: "Send it" }).click(); await wait(1200); } };
 };
 const make = (width, height, options) => async () => {
@@ -191,5 +191,31 @@ const vibrate = async () => {
     ok(name + ": explains itself", (await p.getByRole("note").filter({ hasText: "Android" }).count()) === (on ? 0 : 1));
   }
 };
-await run({ vibrate, canvas: canvas(1440, 1000), phoneCanvas: canvas(390, 844, { hasTouch: true }), options, wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
+const twice = async () => {
+  const k = await start(1440, 900), at = () => k.p.evaluate(() => document.activeElement.getAttribute("aria-label") ?? document.activeElement.innerText.trim().slice(0, 30));
+  await k.pick("Start from", "Approval");
+  await k.send();
+  const answer = (name) => k.toasts.getByRole("button", { name, exact: true });
+  await answer("Approve").click();
+  await answer("Reject").click({ timeout: 500 }).catch(() => {});
+  const seen = [];
+  for (let i = 0; i < 12; i++) { await k.wait(300); seen.push(await k.toasts.innerText()); }
+  ok("only the first answer counts", !seen.some((t) => t.includes("Deploy stopped")), seen.at(-1));
+  await k.pick("Start from", "Blank");
+  const code = await k.code();
+  ok("the action is a function", /export async function \w+\(\) \{\n {2}await toast[\s\S]*\n\}$/.test(code.trim()), code);
+  await k.group("Add to this step").getByRole("button", { name: "Picture", exact: true }).focus();
+  await k.p.keyboard.press("Enter");
+  await k.wait(300);
+  ok("the keyboard moves to the pictures", (await at()) === "No picture", await at());
+  await k.pick("Mode", "Flow");
+  await k.pick("Start from", "Approval");
+  const block = k.p.locator("[data-block]").nth(1).locator(".fl-head");
+  await block.focus();
+  await k.p.keyboard.press("Enter");
+  await k.p.keyboard.press("Delete");
+  await k.wait(300);
+  ok("deleting a block keeps the keyboard", await k.p.evaluate(() => !!document.activeElement.closest("[data-block]")), await at());
+};
+await run({ twice, vibrate, canvas: canvas(1440, 1000), phoneCanvas: canvas(390, 844, { hasTouch: true }), options, wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
 await end();

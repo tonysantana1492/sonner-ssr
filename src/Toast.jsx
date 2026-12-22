@@ -13,7 +13,7 @@ const row = body.children[0], same = old.face === this.props.item?.face; if (sam
 [...(same ? [] : [row.children[0]]), row.children[1], ...[...body.children].slice(1)].forEach((x) => x.animate([{ opacity: 0, filter: 'blur(5px)', transform: 'translateY(5px)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: 420, delay: 90, easing: 'ease-out', fill: 'backwards' }));
 this.size?.cancel(); if (h !== old.h) this.size = this.card.animate([{ height: old.h + 'px' }, { height: h + 'px' }], { duration: 520, easing: ease });
 }
-componentDidUpdate(prev) { this.settle(); if (prev.item?.key !== this.props.item?.key && this.state.writing) this.setState({ writing: false, draft: '' }); }
+componentDidUpdate(prev, was) { this.settle(); if (this.state.writing && !was.writing) this.card.querySelector('input')?.focus({ preventScroll: true }); if (prev.item?.key !== this.props.item?.key && this.state.writing) this.setState({ writing: false, draft: '' }); }
 renderVals() {
 const dark = (this.props.look ?? 'light') === 'dark';
 const it = this.props.item ?? { face: 'maya', badge: 'message', title: 'Maya Chen', text: 'Can we ship the new icons today?', time: 'now', actions: [{ label: 'Reply', reply: () => {} }, { label: 'Like' }, { label: 'Mark as read' }] };

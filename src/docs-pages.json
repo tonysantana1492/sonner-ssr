@@ -887,7 +887,7 @@
         ],
         [
          "`icon`, `avatar`, `image`",
-         "Pictures, from a `url` or an `svg`"
+         "Pictures, from a `url`. An `icon` also takes an `svg`"
         ],
         [
          "`progress`",
@@ -2400,7 +2400,7 @@
     "Nobody likes to be interrupted.",
     [
      {
-      "p": "Your server sends whenever it likes. A small queue in the page decides when to show it. Mount this one in place of the usual Toaster."
+      "p": "For messages your page sends itself, with `notify()`. A small queue decides when to show them. Mount this one for them, and keep the usual Toaster for what your server sends."
      },
      {
       "code": [
@@ -2409,7 +2409,7 @@
         "'use client';\nimport 'sonner-ssr/presets.css';\nimport { Toaster } from 'sonner-ssr/smart';\n\nexport function Notifications({ session }: { session: string }) {\n  return <Toaster smart scope={session} />;\n}"
        ],
        [
-        "When a message arrives",
+        "When your page has something to say",
         "import { notify } from 'sonner-ssr/smart';\n\nnotify(message, { scope: session });"
        ]
       ],
@@ -3488,7 +3488,7 @@
       "code": [
        [
         "lib/trash.ts",
-        "import { createJob, type LiveJob } from 'sonner-ssr/live/server';\nimport trash from './trash.json';\n\nexport const jobs = new Map<string, LiveJob>();\nexport const hidden = new Map<string, string>();\n\nexport async function remove(owner: string, project: string) {\n  await projects.hide(project);\n  const job = createJob(trash);\n  jobs.set(owner, job);\n  hidden.set(job.snapshot().id, project);\n\n  setTimeout(async () => {\n    if (job.snapshot().done) return;\n    job.send('expire');\n    await projects.delete(project);\n  }, 8000);\n}",
+        "import { createJob, type LiveJob } from 'sonner-ssr/live/server';\nimport trash from './trash.json';\n\nexport const jobs = new Map<string, LiveJob>();\nexport const hidden = new Map<string, string>();\n\nexport async function remove(owner: string, project: string) {\n  await projects.hide(project);\n  const job = createJob(trash);\n  jobs.set(owner, job);\n  hidden.set(job.snapshot().id, project);\n\n  setTimeout(async () => {\n    if (job.snapshot().done) return;\n    // An answer that is on its way wins\n    try { job.send('expire'); } catch { return; }\n    await projects.delete(project);\n  }, 8000);\n}",
         {
          "code": "const job = createJob(trash)",
          "doc": {
