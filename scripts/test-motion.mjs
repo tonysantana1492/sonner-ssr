@@ -231,8 +231,55 @@ try {
     await settle(page);
     assert.equal(await count(page, name), 0);
 
+    // The arrival light runs once and cleans up. An update with the same ID keeps it going on the new card.
+    const lights = (page) =>
+      page.evaluate((name) => {
+        const root = name === 'web' ? document.querySelector('sonner-notifications').shadowRoot : document;
+        return root.querySelectorAll('canvas[data-light]').length;
+      }, name);
+    const lit = { appearance: { glow: true } };
+    await call(page, name, 'show', doc('lit', 'info', 'Look here', [], lit));
+    await page.waitForFunction((name) => window.panels(name).length === 1, name);
+    assert.equal(await lights(page), 1, name + ' lights the border');
+    // The light is there before the card, and sits exactly around it.
+    const [offset, hidden] = await page.evaluate(async (name) => {
+      const panel = window.panels(name)[0],
+        root = name === 'web' ? document.querySelector('sonner-notifications').shadowRoot : document,
+        own = panel.getAnimations().find((a) => a.id === 'ssr-motion');
+      own.pause();
+      own.currentTime = 100;
+      const opacity = getComputedStyle(panel).opacity,
+        c = root.querySelector('canvas[data-light]');
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const b = c.getBoundingClientRect();
+      own.finish();
+      const a = panel.getBoundingClientRect();
+      return [
+        Math.abs(a.left - b.left - 48) + Math.abs(a.top - b.top - 48) + Math.abs(a.width - b.width + 96),
+        opacity,
+      ];
+    }, name);
+    assert.ok(offset < 1.5, name + ' light is off by ' + offset);
+    assert.equal(hidden, '0');
+    await call(page, name, 'show', doc('lit', 'info', 'Still here', [], lit));
+    await page.evaluate((name) => window.says(name, 'Still here'), name);
+    assert.ok((await lights(page)) <= 1, name + ' lights once');
+    await page.waitForFunction(
+      (name) =>
+        !(name === 'web' ? document.querySelector('sonner-notifications').shadowRoot : document).querySelector(
+          'canvas[data-light]',
+        ),
+      name,
+    );
+    await call(page, name, 'show', doc('lit', 'info', 'And again', [], lit));
+    await page.evaluate((name) => window.says(name, 'And again'), name);
+    assert.equal(await lights(page), 0, name + ' does not light an update');
+    await settle(page);
+    await call(page, name, 'dismiss', 'lit');
+    await settle(page);
+
     // still and reduced motion change instantly.
-    const still = { appearance: { still: true } };
+    const still = { appearance: { still: true, glow: true } };
     await call(page, name, 'show', doc('still', 'info', 'Before', [], still));
     const instant = (page, id, extra) =>
       page.evaluate(
@@ -249,10 +296,12 @@ try {
         [name, doc(id, 'info', 'After', [long], extra)],
       );
     assert.deepEqual(await instant(page, 'still', still), [0, 0, true]);
+    assert.equal(await lights(page), 0);
     await page.close();
     const quiet = await open({ reducedMotion: 'reduce' });
-    await call(quiet, name, 'show', doc('quiet', 'info', 'Before'));
-    assert.deepEqual(await instant(quiet, 'quiet', {}), [0, 0, true]);
+    await call(quiet, name, 'show', doc('quiet', 'info', 'Before', [], lit));
+    assert.deepEqual(await instant(quiet, 'quiet', lit), [0, 0, true]);
+    assert.equal(await lights(quiet), 0);
     await call(quiet, name, 'dismiss');
     await quiet.waitForTimeout(50);
     assert.equal(await count(quiet, name), 0);

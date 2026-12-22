@@ -10,7 +10,13 @@ export type Block =
   | { kind: 'row' | 'column' | 'expandable'; children: Block[]; gap?: number; label?: string }
   | { kind: 'progress'; value: number; label?: string }
   | { kind: 'divider' | 'spacer'; size?: number }
-  | { kind: 'actions'; items: JsonAction[]; layout?: 'inline' | 'icons' | 'bottom'; labels?: boolean };
+  | {
+      kind: 'actions';
+      items: JsonAction[];
+      layout?: 'inline' | 'icons' | 'bottom';
+      labels?: boolean;
+      /** Draw a line above the row. */ divider?: boolean;
+    };
 export interface NotificationJSON {
   version: 1;
   id?: string;

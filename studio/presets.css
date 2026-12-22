@@ -225,6 +225,7 @@
 .json-block summary{cursor:pointer}
 
 .qa-buttons.qa-inline{display:inline-flex;margin:0}
+.json-body .json-block .qa-buttons.qa-line{margin-top:10px;border-top:1px solid #8884;padding-top:3px}
 @keyframes ssr-fade {from{opacity:0}}
 @keyframes ssr-pop {from{opacity:0;scale:.88}}
 @keyframes ssr-slide {from{opacity:0;translate:0 var(--entry,12px)}}

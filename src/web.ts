@@ -10,6 +10,7 @@ import { parseFlow, parseFrame, transition, progress, type Flow } from './flow.j
 import { mediaURL, view } from './json-view.js';
 import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
+import { glow, type Light } from './glow.js';
 import css from './web-css.js';
 
 export interface WebAction {
@@ -125,7 +126,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
         break;
       }
       case 'actions': {
-        const group = node('div', 'qa-buttons qa-' + (b.layout ?? 'bottom'));
+        const group = node('div', 'qa-buttons qa-' + (b.layout ?? 'bottom') + (b.divider ? ' qa-line' : ''));
         for (const a of b.items) {
           const key = button(a.label, 'qa-' + (a.variant ?? 'plain'), '');
           key.title = a.label;
@@ -156,6 +157,7 @@ type Card = {
   destroy: () => void;
   route?: Route;
   live?: Live;
+  light?: Light | undefined;
 };
 function makeCard(
   id: string,
@@ -432,10 +434,16 @@ function register() {
         ([card, place]) =>
           [card, place, before.get(card.el.dataset.id + place), card.el.getBoundingClientRect().top] as const,
       );
-      for (const [{ el, panel, doc }, place, old, top] of moves) {
+      for (const [card, place, old, top] of moves) {
+        const { el, panel, doc } = card,
+          a = doc.appearance;
         if (old === undefined) {
+          if (a?.glow && !card.light) {
+            card.light = glow(panel, doc.type, a.accent, el.parentElement);
+            if (card.light) continue;
+          }
           // An explicit appearance.motion keeps its own entrance.
-          if (!doc.appearance?.motion)
+          if (!a?.motion)
             play(panel, {
               opacity: [0, 1],
               filter: ['blur(7px)', 'blur(0)'],
@@ -512,6 +520,9 @@ function register() {
       const before = this.#where(),
         old = this.#items.get(id),
         shot = old && shoot(old.panel);
+      // An update continues the arrival light where the previous card left it.
+      card.light = old?.light;
+      card.light?.follow(card.panel);
       old?.destroy();
       old?.el.remove();
       this.#items.delete(id);

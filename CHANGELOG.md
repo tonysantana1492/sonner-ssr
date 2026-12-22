@@ -1,3 +1,12 @@
+# 2.4.0
+
+- `appearance.glow` lights a notification as it arrives. Threads of light run round the outline from the side that faces the page, a halo swells where they meet, and the card comes into focus inside. It uses the color of the type or your `accent`, works in React and in the Web Component, and runs once per card. An update that arrives in the middle keeps the light on the new card.
+- The light adds no dependency. It is a canvas that removes itself after 920 ms, is hidden from assistive technology and never takes a click. `appearance.still` and the reduced motion preference turn it off.
+- `divider: true` on an `actions` block draws a line between the content and the buttons. Without it there is no line, as before.
+- The coding agent prompt no longer names an old package version.
+
+[Motion guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/motion.md) · [Website](https://tonysantana1492.github.io/sonner-ssr/) · [npm](https://www.npmjs.com/package/sonner-ssr/v/2.4.0)
+
 # 2.3.0
 
 - JSON notifications now move between states. When an update arrives with the same ID, the card grows from its previous height, unchanged parts glide to their new place and only changed content crossfades. This applies to React and to the Web Component, including flows, SSE and WebSocket updates.
