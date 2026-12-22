@@ -643,7 +643,7 @@ export class Home extends Component {
       mid = note.el("div", "flex:1;min-width:0"),
       wave = note.el("div", "display:flex;align-items:center;gap:2.500px;height:22px;margin-top:5px");
     box.dataset.ground = light ? "#ffe9d8" : "#2a1c1a";
-    art.src = note.files["/photos/river.webp"][0];
+    art.src = asset(note.files["/photos/river.webp"][0]);
     art.alt = "";
     mid.append(
       note.el("div", "font-size:15.500px;line-height:1.3;font-weight:600", "Evening on the river"),

@@ -1,4 +1,5 @@
 import { Component } from "react";
+import { asset } from "./asset.js";
 import { EASE, Note } from "./note.js";
 
 export class Scene extends Component {
@@ -457,7 +458,7 @@ export class Scene extends Component {
             "display:flex;align-items:center;gap:11px;padding:9px 0;border-top:1px solid #eceef2;font-size:15px",
           ),
           pic = this.n.el("img", "width:30px;height:30px");
-        pic.src = this.n.files["/icons/" + icon + ".webp"][0];
+        pic.src = asset(this.n.files["/icons/" + icon + ".webp"][0]);
         pic.alt = "";
         r.append(
           pic,
