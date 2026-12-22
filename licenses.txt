@@ -635,6 +635,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Photos
 The photographs in img/ come from Unsplash under the Unsplash License (https://unsplash.com/license):
+lobe-icons and simple-icons
+Marks of Claude Code, Codex and Cursor from lobe-icons (MIT License, Copyright (c) 2023 LobeHub). Marks of Copilot and Gemini from simple-icons (CC0 1.0). The names and logos belong to their owners, who do not endorse this project.
+
 photo-1494790108377-be9c29b29330
 photo-1539571696357-5a69c17a67c6
 photo-1507003211169-0a1dd7228f2d

@@ -1,4 +1,5 @@
 import { Component } from "react";
+import { buzz } from "./buzz.js";
 import { EASE, Note } from "./note.js";
 import { Ink } from "./ink.js";
 
@@ -37,7 +38,7 @@ back(rect, code) {
 const land = () => this.speak(code, 'Received', '#ffd08a'); if (this.pen.calm() || !this.seenBar() || document.hidden) return land(); const m = this.mouth(), to = [m[12][0], m[0][1]], y = this.docked && rect.y > to[1] ? rect.y + 10 : rect.y + rect.h - 10, starts = Array.from({ length: 16 }, (_, i) => [rect.x + 20 + (rect.w - 40) * i / 15, y]), cx = rect.x + rect.w / 2, gap = to[1] - y;
 this.sky.launch({ starts, route: [[cx + (to[0] - cx) * 0.1, y + gap * 0.3], [cx + (to[0] - cx) * 0.7, y + gap * 0.7], to], hue: this.hues.info, count: 16, time: 520, wide: 24, letters: [], reveal: 0.75 }); this.later(380, land);
 }
-walk(n, id, wait) { this.later(wait, () => { if (n.gone) return; if (id === '$dismiss') return this.leave(n); const { docs, next } = n.life; n.life.at = id; n.life.seen?.(id); n.draw(docs[id], true); if (this.notes[n.at].open) n.timer?.pause(); if (next[id]) this.walk(n, next[id], 1900); }); }
+walk(n, id, wait) { this.later(wait, () => { if (n.gone) return; if (id === '$dismiss') return this.leave(n); const { docs, next } = n.life; n.life.at = id; n.life.seen?.(id); this.feel(docs[id], n.doc); n.draw(docs[id], true); if (this.notes[n.at].open) n.timer?.pause(); if (next[id]) this.walk(n, next[id], 1900); }); }
 acted(n, x) { const to = n.life?.on[n.life.at]?.[x.value]; if (n.life) return to && this.walk(n, to, 700); this.back(this.flat(n.card.getBoundingClientRect()), 'POST /events  { event: "' + (x.value ?? x.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) + '" }'); }
 componentDidMount() { this.berth(); this.onSize = () => { this.slim(); Object.keys(this.notes).forEach((p) => { this.anchor(p); this.lay(p); }); }; addEventListener('resize', this.onSize); }
 componentDidUpdate(prev) { this.berth(); if (prev && prev.hello !== this.props.hello && this.word) { this.word.replaceChildren(this.inkText(this.props.hello)); this.state2.textContent = "Ready"; this.state2.style.color = "#9ddcb4"; }
@@ -52,6 +53,8 @@ if (shot.items.length > 1) this.batch = shot.items.length; shot.items.forEach((i
 if (!shot.items.length && shot.list !== undefined) Object.keys(this.notes).forEach((p) => { this.notes[p].flat = shot.list; this.most = shot.most ?? this.most; this.lay(p); });
 }
 waits = new Set();
+// A phone feels a new card, and a card that turns into something else. A number that moves is not news.
+feel(doc, was) { const v = doc.behavior?.vibrate, title = (d) => d.type + JSON.stringify(d.content).match(/"kind":"title","text":"([^"]*)/)?.[1]; if (this.board || v === false || (this.props.quiet && !v) || (was && title(was) === title(doc))) return; buzz(doc.type); }
 later(ms, fn) { const t = setTimeout(() => { this.waits.delete(t); fn(); }, ms); this.waits.add(t); }
 componentWillUnmount() { this.waits.forEach(clearTimeout); clearTimeout(this.t0); this.sky?.stop(); removeEventListener('resize', this.onSize); Object.values(this.notes).forEach((x) => x.list.forEach((n) => n.stop())); }
 column(p) {
@@ -70,10 +73,10 @@ n.draw(doc, false, it.custom); const card = n.card, s = card.style; s.width = '1
 card.setAttribute('role', ['error', 'warning'].includes(doc.type) ? 'alert' : 'status'); s.position = 'absolute'; s.left = 0; s[c.top ? 'top' : 'bottom'] = 0; s.touchAction = 'pan-y'; s.visibility = 'hidden'; s.zIndex = 51;
 c.el.append(card); n.h = card.firstChild.offsetHeight; const r = c.el.getBoundingClientRect(), rect = { x: r.left, y: c.top ? r.top : r.bottom - n.h, w: r.width, h: n.h };
 const era = this.era, show = () => {
-if (era !== this.era) { n.gone = true; n.stop(); return card.remove(); } s.visibility = ''; card.querySelectorAll('[data-fly]').forEach((e) => n.fly(e)); c.list.unshift(n); this.swipe(n); if (!c.open) n.timer?.play();
+if (era !== this.era) { n.gone = true; n.stop(); return card.remove(); } s.visibility = ''; this.feel(doc); card.querySelectorAll('[data-fly]').forEach((e) => n.fly(e)); c.list.unshift(n); this.swipe(n); if (!c.open) n.timer?.play();
 if (!n.calm()) { const glow = doc.appearance?.glow && !this.board, lit = glow || (this.up && !this.board); s.height = n.h + 'px'; if (lit) { card.animate([{ opacity: 0, filter: 'blur(5px)', scale: 0.965, translate: '0 ' + (c.top ? -14 : 14) + 'px' }, { opacity: 1, filter: 'blur(0)', scale: 1, translate: '0 0' }], { duration: 460, easing: EASE }); n.fuse?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, {}], { duration: 1300, easing: 'ease-out' }); } else { s.transform = 'translateY(' + (c.top ? -1 : 1) * (n.h + 40) + 'px) scale(0.96)'; s.opacity = 0; } card.getBoundingClientRect(); s.transition = 'transform 560ms ' + EASE + ',opacity 340ms ease,height 520ms ' + EASE + ',background-color 420ms'; }
 if (c.list.filter((x) => !x.gone).length > Math.max(6, this.most, this.batch ?? 0)) this.leave(c.list.filter((x) => !x.gone).at(-1));
-this.lay(p); if (n.life?.next[n.life.at]) this.walk(n, n.life.next[n.life.at], 1900); const chain = it.chain ?? (it.next ? [[it.next, it.nextCode]] : []), go = (k) => chain[k] && this.later(it.pace ?? 2300, () => { if (n.gone) return; const [doc, code] = chain[k]; this.speak(code, 'Changed'); const turn = () => { if (!n.gone) { n.draw(doc, true); if (c.open) n.timer?.pause(); } go(k + 1); }; this.up && !n.calm() ? this.throwTo(this.flat(card.getBoundingClientRect()), doc.type, code ?? '', turn, 20) : turn(); }); go(0);
+this.lay(p); if (n.life?.next[n.life.at]) this.walk(n, n.life.next[n.life.at], 1900); const chain = it.chain ?? (it.next ? [[it.next, it.nextCode]] : []), go = (k) => chain[k] && this.later(it.pace ?? 2300, () => { if (n.gone) return; const [doc, code] = chain[k]; this.speak(code, 'Changed'); const turn = () => { if (!n.gone) { this.feel(doc, n.doc); n.draw(doc, true); if (c.open) n.timer?.pause(); } go(k + 1); }; this.up && !n.calm() ? this.throwTo(this.flat(card.getBoundingClientRect()), doc.type, code ?? '', turn, 20) : turn(); }); go(0);
 };
 this.board ? show() : this.throwTo(rect, doc.type, it.code ?? '', show, count, doc.appearance?.glow);
 }

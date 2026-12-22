@@ -39,6 +39,8 @@ const make = (width, height, options) => async () => {
   await k.write("Title", "Holding your table");
   await k.pick("Add to this step", "Progress");
   const slider = p.getByRole("slider", { name: "Progress" });
+  const runs = () => p.evaluate(() => document.getAnimations().filter((x) => x.animationName === "run").map((x) => x.startTime));
+  ok(width + ": the bar keeps moving", (await runs()).length >= 2 && (await runs()).every((t) => t === 0), JSON.stringify(await runs()));
   await k.wait(700); // The card is still growing to make room for it.
   const r = await slider.boundingBox();
   await p.mouse.move(r.x + r.width * 0.4, r.y + r.height / 2);
@@ -174,5 +176,20 @@ const options = async () => {
   const box = await k.toasts.locator("> div").first().boundingBox();
   ok("options in the toast", box.x < 200 && box.y < 200 && !(await k.toasts.getByRole("button", { name: /close|dismiss/i }).count()), JSON.stringify(box));
 };
-await run({ canvas: canvas(1440, 1000), phoneCanvas: canvas(390, 844, { hasTouch: true }), options, wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
+// On a phone Vibrate starts on, reaches the code and is felt. A computer says why nothing happens.
+const vibrate = async () => {
+  for (const [name, options, on] of [["phone", { hasTouch: true, isMobile: true }, true], ["computer", {}, false]]) {
+    const p = await open("Playground", 390, 844, options), chip = p.getByRole("button", { name: "Vibrate", exact: true });
+    await p.evaluate(() => { globalThis.felt = []; Object.defineProperty(Navigator.prototype, "vibrate", { value: (beats) => felt.push(beats.length) && true, configurable: true, writable: true }); });
+    const send = async () => { await p.evaluate(() => { felt.length = 0; }); await p.getByRole("button", { name: "Send it" }).click(); await p.waitForTimeout(1600); return p.evaluate(() => felt.length); };
+    const code = async () => (await p.locator("body").innerText()).replace(/["\s]/g, "").includes("vibrate:true");
+    ok(name + ": starts " + (on ? "on" : "off"), (await chip.getAttribute("aria-pressed")) === String(on) && (await code()) === on);
+    ok(name + ": sends", (await send()) === (on ? 1 : 0));
+    await chip.click();
+    ok(name + ": the code follows", (await code()) === !on);
+    ok(name + ": switched", (await send()) === 0);
+    ok(name + ": explains itself", (await p.getByRole("note").filter({ hasText: "Android" }).count()) === (on ? 0 : 1));
+  }
+};
+await run({ vibrate, canvas: canvas(1440, 1000), phoneCanvas: canvas(390, 844, { hasTouch: true }), options, wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
 await end();

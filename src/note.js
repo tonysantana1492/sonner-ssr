@@ -44,7 +44,7 @@ if (/flight-fly/.test(b.url)) e.dataset.fly = b.url; return mark(e, wide ? 'phot
 }
 if (b.kind === 'progress') {
 const e = this.el('div', 'display:flex;align-items:center;gap:10px;min-height:20px'), track = this.el('div', 'flex:1;height:5px;border-radius:3px;overflow:hidden;background:' + look.hair), bar = this.el('div', 'height:100%;border-radius:3px;background:' + look.fill + ';width:' + b.value + '%');
-track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuenow', b.value); track.setAttribute('aria-label', b.label ?? 'Progress'); bar.dataset.bar = b.value; track.append(bar); e.append(track);
+track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuenow', b.value); track.setAttribute('aria-label', b.label ?? 'Progress'); bar.dataset.bar = b.value; if (b.value < 100 && doc.type !== 'error' && doc.type !== 'warning') track.className = 'run'; track.append(bar); e.append(track);
 if (b.label) e.append(this.el('span', 'font-size:13px;font-variant-numeric:tabular-nums;color:' + look.quiet, b.label)); return mark(e, 'progress', 'progress');
 }
 if (b.kind === 'divider') return mark(this.el('div', flow === 'row' ? 'flex:none;align-self:stretch;width:1px;background:' + look.hair : 'height:1px;margin:' + (b.size ?? 8) + 'px 0;background:' + look.hair), 'divider');
@@ -127,7 +127,7 @@ Object.assign(this.card.style, { width: this.wide, backgroundColor: look.bg, bor
 if (only) { inner.style.paddingLeft = inner.style.paddingRight = (a.padding ?? 14) + 8 + 'px'; inner.style.whiteSpace = 'nowrap'; }
 if (a.font) inner.querySelectorAll('button').forEach((b) => { b.style.fontFamily = 'inherit'; }); this.card.firstChild.replaceWith(inner);
 };
-move ? this.morph(change) : change(); if (this.owner.still) this.card.style.backdropFilter = this.card.style.webkitBackdropFilter = 'none'; this.count(doc, look);
+move ? this.morph(change) : change(); this.card.getAnimations({ subtree: true }).forEach((x) => { if (x.animationName === 'run') x.startTime = 0; }); if (this.owner.still) this.card.style.backdropFilter = this.card.style.webkitBackdropFilter = 'none'; this.count(doc, look);
 }
 count(doc, look) {
 this.timer?.cancel(); this.timer = null; this.fuse?.remove(); const b = doc.behavior ?? {}; const tone = doc.appearance?.accent ?? { success: '#1fa855', warning: '#f0940c', error: '#e5534b' }[doc.type] ?? '#1f7cf0'; const loop = !this.owner.sized || this.owner.still; if (b.sticky || (loop && !b.progress)) return;
