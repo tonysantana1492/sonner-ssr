@@ -122,7 +122,6 @@ function Body({
         startExpanded: b.startExpanded,
         sticky: b.sticky,
         gestures: b.gestures ?? true,
-        vibrate: b.vibrate,
         progress: b.progress ?? doc.appearance?.preset === 'progress',
       }}
       renderIcon={(icon) => (icon && typeof icon === 'object' ? media(icon) : null)}
@@ -219,6 +218,8 @@ export function showNotification(
     {
       ...view(doc),
       id: event.id,
+      hapticKey: notificationTitle(doc),
+      ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
       onDismiss: () => expired || options.onClose?.(),
       ...(doc.behavior?.closeButton !== undefined && { closeButton: doc.behavior.closeButton }),
       icon: null,
@@ -244,9 +245,12 @@ const useMobile = mediaQuery('(max-width: 600px)'),
 export function JsonHost({
   deliveries = [],
   documents = {},
+  haptics = false,
 }: {
   deliveries?: Delivery[];
   documents?: Record<string, NotificationJSON>;
+  /** Vibrate the phone when a card arrives or its news changes. `behavior.vibrate` decides for one card. */
+  haptics?: boolean;
 }) {
   const mobile = useMobile(),
     dark = useDark();
@@ -271,7 +275,7 @@ export function JsonHost({
   };
   return (
     <>
-      <FlashViewport closeButton arrange={arrange} />
+      <FlashViewport closeButton haptics={haptics} arrange={arrange} />
       <FlashReceiver deliveries={groups} dedupeMs={800} adapter={render} />
       <FlashReceiver deliveries={rest} adapter={render} />
     </>

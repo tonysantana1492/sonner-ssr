@@ -13,6 +13,7 @@ import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
 import { glow, type Light } from './glow.js';
 import css from './web-css.js';
+import { buzz, news } from './haptics.js';
 
 export interface WebAction {
   id: string;
@@ -571,7 +572,9 @@ function register() {
       this.#items.set(id, card);
       if (this.#items.size > 100) this.#close(this.#items.keys().next().value as string, 0, true);
       this.#layout(before, shot, card.panel);
-      if (doc.behavior?.vibrate) navigator.vibrate?.(25);
+      const cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
+      if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
+        buzz(doc.type);
       return id;
     }
     show(input: unknown) {

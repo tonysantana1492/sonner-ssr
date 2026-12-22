@@ -81,7 +81,19 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
  .stars label:has(~label input:checked) span,.stars input:checked+span{color:var(--tint);box-shadow:none;background:none}
  footer{margin:2px 0 -7px;gap:0}footer button{flex:1;position:relative;font-size:14px}footer button+button{color:var(--muted)}
  footer button+button:before{content:"";position:absolute;left:0;height:50%;top:25%;width:1px;background:var(--line)}
- progress{width:100%;height:6px;display:block;margin-top:14px}
+ progress{appearance:none;border:0;border-radius:6px;overflow:hidden;width:100%;height:6px;display:block;margin-top:14px;background:color-mix(in srgb,var(--accent) 22%,transparent)}
+ progress::-webkit-progress-bar{background:none}
+ progress::-webkit-progress-value{background-color:var(--accent);border-radius:6px;transition:width .6s cubic-bezier(.22,1,.36,1)}
+ progress::-moz-progress-bar{background-color:var(--accent);border-radius:6px}
+ progress:indeterminate::-moz-progress-bar{background:none}
+ @media(prefers-reduced-motion:reduce){progress::-webkit-progress-value{transition:none}}
+ @media(forced-colors:active){progress{appearance:auto}}
+ @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ progress:not([value="100"]){background-size:50% 100%;background-repeat:no-repeat;animation:flow 1.8s linear infinite}
+ progress::-webkit-progress-inner-element,progress::-webkit-progress-bar{background-size:inherit;background-position:inherit;background-repeat:inherit}
+ progress:not([value="100"])::-webkit-progress-value{background-image:linear-gradient(90deg,#0000,#ffffffa6,#0000);background-size:inherit;background-position:inherit;background-repeat:inherit}
+ progress:not([value="100"])::-moz-progress-bar{background-image:linear-gradient(90deg,#0000,#ffffffa6,#0000);background-size:inherit;background-position:inherit;background-repeat:inherit}}
+ @keyframes flow{from{background-position:-100% 0}to{background-position:200% 0}}
  [role=alert]:empty{display:none}
  `,
   );
@@ -118,6 +130,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     if (!node) throw Error('Unknown step');
     current = f;
     if (f.done && url) stop();
+    const pace = box.querySelector('progress')?.getAnimations?.()[0]?.startTime;
     box.replaceChildren();
     status.textContent = '';
     if (!f.notification) {
@@ -149,6 +162,9 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
         box.append(el('small', progress.value + '%'));
       }
       box.append(meter);
+      // Every frame draws the panel again. The light goes on where it was.
+      const flow = meter.getAnimations?.()[0];
+      if (flow && pace) flow.startTime = pace;
     }
     if (!f.done) {
       const form = el('form'),

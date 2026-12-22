@@ -347,6 +347,18 @@ Presets include native, glass, solid, minimal, compact, outline, monochrome, pro
 
 </details>
 
+## Vibrate the phone
+
+Add `haptics` and a phone vibrates when a card arrives and when its news changes. A progress number that ticks stays quiet. Good news is short, an error is three long beats.
+
+```tsx
+<Toaster haptics />
+```
+
+It is off by default and works with the `Toaster` of `sonner-ssr/next`, `sonner-ssr/json/next` and `sonner-ssr/sonner`. In plain HTML write `<sonner-notifications haptics>`. One card can decide for itself: `behavior: { vibrate: true }` in a document, or `toast.error('Payment declined', { haptics: false })` in the browser.
+
+It uses the [Vibration API](https://developer.mozilla.org/docs/Web/API/Navigator/vibrate), so it works in Chrome and other Chromium browsers on Android, once the person has touched the page. Safari does not offer vibration to web pages, so on an iPhone nothing happens. Never make it the only signal.
+
 ## Quick actions
 
 <details>

@@ -44,6 +44,7 @@ Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, acti
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   async until(check) { for (let i = 0; i < 100 && !check(); i++) await sleep(50); return check(); },
   render: (node) => createRoot(document.querySelector('main')).render(node),
+  mount(node) { const root = createRoot(document.querySelector('main')); root.render(node); return () => root.unmount(); },
   card: (text, more = {}, blocks = []) => ({ version: 1, type: 'info', content: [{ kind: 'title', text }, ...blocks], ...more }),
   cards: (root = document) => [...root.querySelectorAll('[data-sonner-toast]')].filter((el) => !el.inert),
   host() { const el = document.createElement('sonner-notifications'); document.body.append(el); return el; },
@@ -570,6 +571,68 @@ const tests = {
       ['ok', 'panel', 9000],
       ['bad', 'panel', 9000],
     ]);
+  },
+  async 'a phone buzzes for news, never for a tick'(page) {
+    const run = (haptics, touched = true) =>
+      page.evaluate(
+        async ([haptics, touched]) => {
+          const calls = [];
+          Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: touched }, configurable: true });
+          navigator.vibrate = (beats) => calls.push(beats.length);
+          const el = host();
+          el.toggleAttribute('haptics', haptics);
+          const unmount = mount(h(JsonHost, { haptics }));
+          await sleep(50);
+          const seen = {};
+          for (const [name, show] of [
+            ['web', (doc) => el.show(doc)],
+            ['react', (doc) => showNotification(doc)],
+          ]) {
+            const id = name + haptics,
+              step = async (text, more, blocks) => {
+                calls.length = 0;
+                show(card(text, { id, ...more }, blocks));
+                await sleep(60);
+                return calls.join();
+              };
+            seen[name] = [
+              await step('Uploading 10%', {}, [{ kind: 'progress', value: 10 }]),
+              await step('Uploading 40%', {}, [{ kind: 'progress', value: 40 }]),
+              await step('Uploading 50%', {}, [
+                { kind: 'progress', value: 50 },
+                { kind: 'text', text: 'Nearly' },
+              ]),
+              await step('Uploaded', { type: 'success' }),
+              await step('Stopped', { type: 'error', behavior: { vibrate: false } }),
+              await step('Paused', { type: 'warning', behavior: { vibrate: true } }),
+            ];
+            el.dismiss();
+            toast.dismiss();
+          }
+          el.remove();
+          unmount();
+          return seen;
+        },
+        [haptics, touched],
+      );
+    // A browser refuses until the person has touched the page. Then nothing is asked of it.
+    assert.deepEqual((await run(true, false)).web, ['', '', '', '', '', '']);
+    const on = ['3', '', '', '3', '', '3'],
+      off = ['', '', '', '', '', '3'];
+    assert.deepEqual(await run(true), { web: on, react: on });
+    assert.deepEqual(await run(false), { web: off, react: off });
+    const plain = await page.evaluate(async () => {
+      const calls = [];
+      navigator.vibrate = (beats) => calls.push(beats.length);
+      render(h(Toaster, { haptics: true }));
+      await sleep(50);
+      toast.error('Payment declined');
+      await sleep(60);
+      toast('Quiet', { haptics: false });
+      await sleep(60);
+      return calls;
+    });
+    assert.deepEqual(plain, [5]);
   },
   async 'cards work on a plain HTTP page'(page) {
     await page.route('http://intranet.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<main></main>' }));
