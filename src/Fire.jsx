@@ -38,9 +38,11 @@ back(rect, code) {
 const land = () => this.speak(code, 'Received', '#ffd08a'); if (this.pen.calm() || !this.seenBar() || document.hidden) return land(); const m = this.mouth(), to = [m[12][0], m[0][1]], y = this.docked && rect.y > to[1] ? rect.y + 10 : rect.y + rect.h - 10, starts = Array.from({ length: 16 }, (_, i) => [rect.x + 20 + (rect.w - 40) * i / 15, y]), cx = rect.x + rect.w / 2, gap = to[1] - y;
 this.sky.launch({ starts, route: [[cx + (to[0] - cx) * 0.1, y + gap * 0.3], [cx + (to[0] - cx) * 0.7, y + gap * 0.7], to], hue: this.hues.info, count: 16, time: 520, wide: 24, letters: [], reveal: 0.75 }); this.later(380, land);
 }
-walk(n, id, wait) { this.later(wait, () => { if (n.gone) return; if (id === '$dismiss') return this.leave(n); const { docs, next } = n.life; n.life.at = id; n.life.seen?.(id); this.feel(docs[id], n.doc); n.draw(docs[id], true); if (this.notes[n.at].open) n.timer?.pause(); if (next[id]) this.walk(n, next[id], 1900); }); }
-acted(n, x) { const to = n.life?.on[n.life.at]?.[x.value]; if (n.life) return to && this.walk(n, to, 700); this.back(this.flat(n.card.getBoundingClientRect()), 'POST /events  { event: "' + (x.value ?? x.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) + '" }'); }
-componentDidMount() { this.berth(); this.onSize = () => { this.slim(); Object.keys(this.notes).forEach((p) => { this.anchor(p); this.lay(p); }); }; addEventListener('resize', this.onSize); }
+walk(n, id, wait) { this.later(wait, () => { if (n.gone) return; if (id === '$dismiss') return this.leave(n); const { docs, next } = n.life; n.life.at = id; n.busy = false; n.life.seen?.(id); this.feel(docs[id], n.doc); n.draw(docs[id], true); if (this.notes[n.at].open) n.timer?.pause(); if (next[id]) this.walk(n, next[id], 1900); }); }
+// One answer at a time: while the first is on its way the server would refuse another.
+deaf(n) { return n.busy; }
+acted(n, x) { const to = n.life?.on[n.life.at]?.[x.value]; if (n.life) { if (to) { n.busy = true; this.walk(n, to, 700); } return; } this.back(this.flat(n.card.getBoundingClientRect()), 'POST /events  { event: "' + (x.value ?? x.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) + '" }'); }
+componentDidMount() { this.berth(); this.onSize = () => { this.slim(); Object.keys(this.notes).forEach((p) => { this.anchor(p); this.lay(p); }); }; addEventListener('resize', this.onSize); this.onTap = (e) => Object.values(this.notes).forEach((c) => c.away(e)); addEventListener('pointerdown', this.onTap); }
 componentDidUpdate(prev) { this.berth(); if (prev && prev.hello !== this.props.hello && this.word) { this.word.replaceChildren(this.inkText(this.props.hello)); this.state2.textContent = "Ready"; this.state2.style.color = "#9ddcb4"; }
 this.rise(); const shot = this.props.shot, was = prev.shot; if (shot && shot.id !== was?.id && this.up && !this.docked && !prev.bar && !shot.held) { shot.held = true; this.later(220, () => this.take(shot)); return; } if (shot && shot.id !== was?.id) this.take(shot);
 }
@@ -49,21 +51,25 @@ if (shot.clear) { this.era = (this.era ?? 0) + 1; this.sky?.stop(); const pic = 
 if (Array.isArray(shot.to)) { this.speak(shot.say, 'Sent'); const top = this.docked ? innerHeight + 40 : this.bar.getBoundingClientRect().top, fit = shot.to.filter((r) => this.seenBar() && r.y + r.h < top - 24 && r.y >= 0); return fit.length ? fit.forEach((r, i) => this.later(110 * i, () => this.throwTo(r, shot.type, i ? '' : shot.say, i ? () => {} : shot.reveal, 20))) : shot.reveal(); }
 if (shot.to) { this.speak(shot.say, 'Sent'); const b = this.bar.getBoundingClientRect(); return !this.up || shot.to.y + shot.to.h > b.top - 24 || shot.to.y < 0 ? shot.reveal() : this.throwTo(shot.to, shot.type, shot.say, shot.reveal, 22); }
 if (shot.code) return shot.back ? this.back(shot.back, shot.code) : this.speak(shot.code, 'Received', '#ffd08a'); if (shot.say) return this.speak(shot.say, shot.state ?? 'Sent');
-if (shot.items.length > 1) this.batch = shot.items.length; shot.items.forEach((it, i) => { const run = () => { this.speak(it.code, it.custom ? 'Drawn by your page' : 'Sent'); this.most = shot.most ?? this.most; this.add(it.doc, it.doc.appearance?.position ?? 'top-right', shot.list, it, shot.items.length > 1 ? 18 : 34); }; i ? this.later(110 * i, run) : run(); });
+const era = this.era; if (shot.items.length > 1) this.batch = shot.items.length; shot.items.forEach((it, i) => { const run = () => { if (era !== this.era) return; this.speak(it.code, it.custom ? 'Drawn by your page' : 'Sent'); this.most = shot.most ?? this.most; this.add(it.doc, it.doc.appearance?.position ?? 'top-right', shot.list, it, shot.items.length > 1 ? 18 : 34); }; i ? this.later(110 * i, run) : run(); });
 if (!shot.items.length && shot.list !== undefined) Object.keys(this.notes).forEach((p) => { this.notes[p].flat = shot.list; this.most = shot.most ?? this.most; this.lay(p); });
 }
 waits = new Set();
 // A phone feels a new card, and a card that turns into something else. A number that moves is not news.
 feel(doc, was) { const v = doc.behavior?.vibrate, title = (d) => d.type + JSON.stringify(d.content).match(/"kind":"title","text":"([^"]*)/)?.[1]; if (this.board || v === false || (this.props.quiet && !v) || (was && title(was) === title(doc))) return; buzz(doc.type); }
 later(ms, fn) { const t = setTimeout(() => { this.waits.delete(t); fn(); }, ms); this.waits.add(t); }
-componentWillUnmount() { this.waits.forEach(clearTimeout); clearTimeout(this.t0); this.sky?.stop(); removeEventListener('resize', this.onSize); Object.values(this.notes).forEach((x) => x.list.forEach((n) => n.stop())); }
+componentWillUnmount() { this.waits.forEach(clearTimeout); clearTimeout(this.t0); this.sky?.stop(); removeEventListener('resize', this.onSize); removeEventListener('pointerdown', this.onTap); Object.values(this.notes).forEach((x) => clearTimeout(x.t) || x.list.forEach((n) => n.stop())); }
 column(p) {
 if (this.notes[p]) return this.notes[p]; const [v, h] = p.split('-'), el = document.createElement('section'); el.setAttribute('aria-label', 'Notifications, ' + p.replace('-', ' '));
 const board = this.board;
 el.style.cssText = 'position:' + (board ? 'absolute' : 'fixed') + ';z-index:60;' + v + ':16px;width:min(372px,calc(100vw - 24px));height:0;' + (h === 'center' ? 'left:50%;margin-left:calc(min(372px,100vw - 24px) / -2)' : h + ':max(12px,min(20px,2vw))');
 this.layer.append(el); const c = { el, list: [], top: v === 'top', open: false, side: h };
 const open = (o) => { if (c.open === o) return; c.open = o; c.list.forEach((n) => o ? n.timer?.pause() : n.timer?.play()); this.lay(p); };
-el.addEventListener('pointerenter', () => { clearTimeout(c.t); open(true); }); el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !el.contains(document.activeElement?.matches('input') ? document.activeElement : null)) c.t = setTimeout(() => open(false), 160); });
+el.addEventListener('pointerenter', () => { clearTimeout(c.t); open(true); }); const writes = () => document.activeElement?.matches('input') && el.contains(document.activeElement);
+// A finger never leaves the way a mouse does: the cards go on a moment after the last tap, or with a tap elsewhere.
+const rest = () => { clearTimeout(c.t); c.t = setTimeout(() => writes() ? rest() : open(false), 4000); };
+c.away = (e) => { if (e.pointerType !== 'mouse' && c.open && !el.contains(e.target)) { clearTimeout(c.t); open(false); } };
+el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'mouse') rest(); else if (!writes()) c.t = setTimeout(() => open(false), 160); });
 el.addEventListener('focusin', () => open(true)); el.addEventListener('focusout', (e) => { if (!el.contains(e.relatedTarget) && !el.matches(':hover')) open(false); });
 this.notes[p] = c; this.anchor(p); return c;
 }
@@ -76,7 +82,7 @@ const era = this.era, show = () => {
 if (era !== this.era) { n.gone = true; n.stop(); return card.remove(); } s.visibility = ''; this.feel(doc); card.querySelectorAll('[data-fly]').forEach((e) => n.fly(e)); c.list.unshift(n); this.swipe(n); if (!c.open) n.timer?.play();
 if (!n.calm()) { const glow = doc.appearance?.glow && !this.board, lit = glow || (this.up && !this.board); s.height = n.h + 'px'; if (lit) { card.animate([{ opacity: 0, filter: 'blur(5px)', scale: 0.965, translate: '0 ' + (c.top ? -14 : 14) + 'px' }, { opacity: 1, filter: 'blur(0)', scale: 1, translate: '0 0' }], { duration: 460, easing: EASE }); n.fuse?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, {}], { duration: 1300, easing: 'ease-out' }); } else { s.transform = 'translateY(' + (c.top ? -1 : 1) * (n.h + 40) + 'px) scale(0.96)'; s.opacity = 0; } card.getBoundingClientRect(); s.transition = 'transform 560ms ' + EASE + ',opacity 340ms ease,height 520ms ' + EASE + ',background-color 420ms'; }
 if (c.list.filter((x) => !x.gone).length > Math.max(6, this.most, this.batch ?? 0)) this.leave(c.list.filter((x) => !x.gone).at(-1));
-this.lay(p); if (n.life?.next[n.life.at]) this.walk(n, n.life.next[n.life.at], 1900); const chain = it.chain ?? (it.next ? [[it.next, it.nextCode]] : []), go = (k) => chain[k] && this.later(it.pace ?? 2300, () => { if (n.gone) return; const [doc, code] = chain[k]; this.speak(code, 'Changed'); const turn = () => { if (!n.gone) { this.feel(doc, n.doc); n.draw(doc, true); if (c.open) n.timer?.pause(); } go(k + 1); }; this.up && !n.calm() ? this.throwTo(this.flat(card.getBoundingClientRect()), doc.type, code ?? '', turn, 20) : turn(); }); go(0);
+this.lay(p); if (n.life?.next[n.life.at]) this.walk(n, n.life.next[n.life.at], 1900); const chain = it.chain ?? (it.next ? [[it.next, it.nextCode]] : []), go = (k) => chain[k] && this.later(it.pace ?? 2300, () => { if (n.gone) return; const [doc, code] = chain[k]; this.speak(code, 'Changed'); this.feel(doc, n.doc); n.draw(doc, true); if (c.open) n.timer?.pause(); go(k + 1); }); go(0);
 };
 this.board ? show() : this.throwTo(rect, doc.type, it.code ?? '', show, count, doc.appearance?.glow);
 }

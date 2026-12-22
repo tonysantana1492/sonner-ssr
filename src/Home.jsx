@@ -9,6 +9,8 @@ import { Icon } from "./Icon.jsx";
 import { Live } from "./Live.jsx";
 import { Scene } from "./Scene.jsx";
 import { Toast } from "./Toast.jsx";
+import { write } from "./copy.js";
+import { parseNotification } from "sonner-ssr/json";
 
 
 export class Home extends Component {
@@ -41,7 +43,7 @@ clearInterval(this.tick); const calm = this.motion?.matches; if (!calm) this.hus
 this.setState((s) => ({ kind, up: 0, beat: s.beat + 1, ...(calm && { card: kind, result: null }) }));
 const route = { msg: 'POST /messages', stop: 'POST /checkout', ok: 'POST /orders/1042', file: 'POST /uploads', warn: 'POST /reports', info: 'POST /announce', deploy: 'POST /agent/deploys' }[kind];
 if (calm) this.note(4, [route, '303'], ['sent to browser', 'ok'], ['sent to phone', 'ok']);
-else { this.note(4, [route, '303']); this.q1 = this.later(76, () => this.setState({ card: kind, result: null })); this.q2 = this.later(92, () => { Object.values(this.slots ?? {}).forEach((e) => e?.getAnimations({ subtree: true }).forEach((x) => x.id !== 'out' && x.finish())); this.beam(this.hues[kind]); }); }
+else { this.note(4, [route, '303']); this.q1 = this.later(76, () => this.setState({ card: kind, result: null })); this.q2 = this.later(92, () => { Object.values(this.slots ?? {}).forEach((e) => e?.getAnimations({ subtree: true }).forEach((x) => x.id !== 'out' && x.effect.getComputedTiming().endTime !== Infinity && x.finish())); this.beam(this.hues[kind]); }); }
 if (kind === 'file') this.q4 = this.later(calm ? 300 : 800, () => { clearInterval(this.tick); this.tick = setInterval(() => this.setState((s) => { if (s.card !== 'file' || s.result) { clearInterval(this.tick); return null; } if (s.up >= 100) { clearInterval(this.tick); return { result: { face: 'file', title: 'product-film.mp4', text: 'Upload complete', actions: [] } }; } return { up: s.up + 5 }; }), 110); });
 }
 hear(event, rect, extra = '') { const r = rect ?? this.touched; this.setState({ shot: { id: ++this.shots, back: r && { x: r.left, y: r.top, w: r.width, h: r.height }, say: 1, code: 'POST /events  { event: "' + event + '"' + extra + ' }' } }); }
@@ -227,7 +229,9 @@ if (k === 'divider' || k === 'spacer') return ''; if (['row', 'column', 'expanda
 if (k === 'actions') return !Array.isArray(b.items) || !b.items.length || b.items.length > 6 ? 'Use between 1 and 6 actions' : b.items.every((x) => str(x?.label) && str(x?.type)) ? '' : 'Each action needs "type" and "label"';
 return k ? '"' + k + '" is not a kind of block' : 'Each block needs a "kind"';
 };
-return list(doc.content, 'content') || (doc.expanded === undefined ? '' : list(doc.expanded, 'expanded'));
+const said = list(doc.content, 'content') || (doc.expanded === undefined ? '' : list(doc.expanded, 'expanded')); if (said) return said;
+// The package has the last word, so nothing shown here fails on a server.
+try { parseNotification(doc); return ''; } catch (e) { return e.message.replace(/^notification\.?/, '').replace(' — ', ': '); }
 }
 typeJson = (e) => {
 const text = e.target.value; if (text === (this.state.edited ?? this.jsonNow)) return; clearTimeout(this.j1); let doc, fault = '';
@@ -330,17 +334,17 @@ fireDoc: () => { const d = s.custom ?? this.docs[s.v][1]; this.fire([{ code: 'aw
 lab: this.lab, sheet: this.sheet, page: this.page, codeH: isWide ? '580px' : '372px', stageH: isWide ? '580px' : '380px', codeSize: isWide ? '13px' : '12px', jsonLines, json: typed, typeJson: this.typeJson, shelves,
 liveDoc: s.custom ?? this.docs[s.shown][1], note: s.fault || (s.edited !== null ? 'Your version' : s.v + 1 + ' of ' + this.docs.length), noteColor: s.fault ? '#ff9d95' : '#aeb5c1', edited: s.edited !== null, resetJson: () => this.show(s.v),
 prevDoc: () => this.show(s.v - 1, true), nextDoc: () => this.show(s.v + 1, true), playDocs: () => s.auto ? this.setState({ auto: false }) : (this.show(s.v + 1), this.setState({ auto: true })), docsLabel: s.auto ? 'Pause the tour' : 'Play the tour', docsIcon: s.auto ? PAUSE : PLAY,
-holdDocs: () => this.setState({ hold: true }), freeDocs: () => this.setState({ hold: false }), copyJsonLabel: s.copiedJson ? 'Copied' : 'Copy', copyJson: () => { navigator.clipboard?.writeText(typed).catch(() => {}); this.setState({ copiedJson: true }); clearTimeout(this.c2); this.c2 = this.later(1500, () => this.setState({ copiedJson: false })); },
-copyBackLabel: s.took === 'copyBack' ? 'Copied' : 'Copy', copyBack: () => { navigator.clipboard?.writeText(servers[s.back]).catch(() => {}); this.setState({ took: 'copyBack' }); clearTimeout(this.c3); this.c3 = this.later(1500, () => this.setState({ took: '' })); },
-copyStackLabel: s.took === 'copyStack' ? 'Copied' : 'Copy', copyStack: () => { navigator.clipboard?.writeText(samples[s.stack]).catch(() => {}); this.setState({ took: 'copyStack' }); clearTimeout(this.c3); this.c3 = this.later(1500, () => this.setState({ took: '' })); },
+holdDocs: () => this.setState({ hold: true }), freeDocs: () => this.setState({ hold: false }), copyJsonLabel: s.copiedJson || 'Copy', copyJson: () => { write(typed).then(() => 'Copied', () => 'Blocked').then((copiedJson) => { this.setState({ copiedJson }); clearTimeout(this.c2); this.c2 = this.later(1500, () => this.setState({ copiedJson: '' })); }); },
+copyBackLabel: { copyBack: 'Copied', 'copyBack!': 'Blocked' }[s.took] ?? 'Copy', copyBack: () => { write(servers[s.back]).then(() => 'copyBack', () => 'copyBack!').then((took) => { this.setState({ took }); clearTimeout(this.c3); this.c3 = this.later(1500, () => this.setState({ took: '' })); }); },
+copyStackLabel: { copyStack: 'Copied', 'copyStack!': 'Blocked' }[s.took] ?? 'Copy', copyStack: () => { write(samples[s.stack]).then(() => 'copyStack', () => 'copyStack!').then((took) => { this.setState({ took }); clearTimeout(this.c3); this.c3 = this.later(1500, () => this.setState({ took: '' })); }); },
 capSize: Math.max(17, 15 / scale).toFixed(1) + 'px', scene: this.scene, wide: isWide, narrow: !isWide, fit: 'scale(' + scale.toFixed(4) + ')', sceneH: Math.round((isWide ? 540 : 480) * scale) + 'px', clock: '9:41',
 file, lines, log: s.log.map(([at, text, status]) => ({ at, text, status, tone: status === 'ok' ? '#9ddcb4' : '#ffd08a' })),
 hero: { ...(s.result ?? cards[s.card]), key: s.card + (s.result ? 'r' : '') }, world: this.world, ink: this.ink, codeBox: this.codeBox, slotA: this.slotA, slotB: this.slotB, handset: this.handset, fromslotA: () => { this.from = 'A'; }, fromslotB: () => { this.from = 'B'; },
 apps: this.order.map((id) => ({ name: names[id][1], short: names[id][2] ?? names[id][1], icon: names[id][0], on: s.kind === id, bg: s.kind === id ? '#14171c' : '#ffffff', fg: s.kind === id ? '#ffffff' : '#14171c', edge: s.kind === id ? 'none' : '0 0 0 0.5px rgba(16,24,40,0.14), 0 1px 2px rgba(16,24,40,0.05)', ping: s.kind === id && s.beat ? (s.beat % 2 ? 'hopA' : 'hopB') : 'none', send: () => { this.pause(); clearTimeout(this.hint); this.waving = false; this.send(id); clearTimeout(this.felt); this.felt = this.later(this.motion?.matches ? 0 : 420, () => buzz({ ok: 'success', stop: 'error', warn: 'warning' }[id])); } })),
 toggle: () => { if (s.playing) return this.pause(); this.setState({ playing: true }, () => this.next()); }, playLabel: s.playing ? 'Pause' : 'Play all', playIcon: s.playing ? PAUSE : PLAY,
-install: s.copied ? 'Copied' : 'npm install sonner-ssr',
-copy: () => { navigator.clipboard?.writeText('npm install sonner-ssr').catch(() => {}); this.setState({ copied: true }); clearTimeout(this.c1); this.c1 = this.later(1500, () => this.setState({ copied: false })); },
-modes: [['ssr', 'From your server'], ['plain', 'From the browser']].map(([id, label]) => ({ label, on: s.mode === id, bg: s.mode === id ? '#ffffff' : 'transparent', lift: s.mode === id ? '0 1px 3px rgba(16,24,40,0.2)' : 'none', pick: () => { this.setState({ mode: id, view: 'edit', savedAt: 0 }, () => { this.s0 && clearTimeout(this.s0); this.s0 = this.later(700, () => this.save()); }); } })),
+install: s.copied || 'npm install sonner-ssr',
+copy: () => { write('npm install sonner-ssr').then(() => 'Copied', () => 'Blocked').then((copied) => { this.setState({ copied }); clearTimeout(this.c1); this.c1 = this.later(1500, () => this.setState({ copied: '' })); }); },
+modes: [['ssr', 'From your server'], ['plain', 'From the browser']].map(([id, label]) => ({ label, on: s.mode === id, bg: s.mode === id ? '#ffffff' : 'transparent', lift: s.mode === id ? '0 1px 3px rgba(16,24,40,0.2)' : 'none', pick: () => { this.setState({ mode: id, view: 'edit', savedAt: 0 }, () => { [this.s0, this.s1, this.s2].forEach(clearTimeout); this.s0 = this.later(700, () => this.save()); }); } })),
 verdict: s.view === 'done' ? (ssr ? 'The new page loaded and the message is there.' : 'The new page loaded and the message is gone.') : s.view === 'edit' ? 'Press Save in the page.' : 'Saving, then moving to the profile page.',
 editing, viewing: s.view === 'done', busy: s.view === 'saving' || s.view === 'blank', calm: s.view === 'done' || s.view === 'edit', fade: s.view === 'blank' ? 0 : 1, saveLabel: s.view === 'saving' ? 'Saving' : 'Save', save: () => s.view === 'edit' && this.save(), edit: () => this.setState({ view: 'edit', savedAt: 0 }),
 saved: !!s.savedAt, savedLand: s.savedAt === 1 && s.view === 'done' ? 'none' : 'landA', savedCard: { face: 'maya', title: 'Profile saved', text: 'Sent before the page changed', actions: [] },
