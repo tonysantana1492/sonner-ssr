@@ -50,7 +50,7 @@ const control = async () => {
   // Light runs along the bar of a job that goes on, and rests when it stops.
   const runs = () => signal.evaluate((e) => document.getAnimations().filter((x) => x.animationName === "run" && x.playState === "running" && e.closest("section").contains(x.effect.target)).length);
   await line("job.progress(38)", 500);
-  ok("the bar keeps moving", (await runs()) === 2, await runs());
+  ok("the bar keeps moving", (await runs()) === 1, await runs());
   await line("job.send('fail')", 500);
   ok("a stopped bar rests", (await runs()) === 0, await runs());
   await line("job.send('complete')");
@@ -234,7 +234,7 @@ const scroll = async () => {
   const phone = await open("Main", 390, 844, { hasTouch: true, isMobile: true });
   ok("touch keeps its own", !(await phone.locator(".bar").count()));
 };
-// The assistant section: one press copies the whole message, and the logos say where it goes.
+// The assistant section is a terminal: one press copies the whole message, runs the commands and says where to paste.
 const skill = async () => {
   const p = await open("Main", 1440, 1000), box = p.locator("#ai"), asked = [];
   await p.evaluate(() => { globalThis.took = ""; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { globalThis.took = t; } }, configurable: true }); });
@@ -244,16 +244,28 @@ const skill = async () => {
   ok("the button leads to it", await box.evaluate((e) => Math.abs(e.getBoundingClientRect().top) < 90));
   ok("after what your server needs to say", await box.evaluate((e) => e.previousElementSibling.innerText.includes("Whatever your server needs to say")));
   const words = await box.innerText();
-  ok("shows no long message", words.length < 320 && !words.includes("llms.txt"), words);
+  ok("shows no long message", words.length < 600 && !words.includes("llms.txt"), words);
   for (const name of ["Claude Code", "Codex", "Cursor"]) ok("shows " + name, await box.getByRole("listitem").filter({ hasText: name }).locator("svg").isVisible());
   const took = async (name) => { await box.getByRole("button", { name: new RegExp("^" + name) }).click(); await wait(p, 500); return p.evaluate(() => globalThis.took); };
   ok("copies the setup", (await took("Set it up")).startsWith("Set up Sonner SSR in this project"));
-  ok("says where to paste", (await box.getByRole("status").innerText()) === "Copied. Now paste it here");
+  ok("says where to paste", (await box.getByRole("status").innerText()) .startsWith("Copied. Now paste it in your AI agent."));
+  await wait(p, 6000);
+  ok("runs the commands", (await box.locator(".con-run").innerText()).includes("npx sonner-ssr init --dry-run") && (await box.locator(".con-run").innerText()).includes("Your server can send notifications"));
   ok("copies the migration", (await took("Migrate")).includes("npx sonner-ssr migrate --dry-run"));
-  ok("copies the question", (await took("Ask first")).includes("tell me if it fits"));
+  ok("copies the question", (await took("Check if it fits")).includes("tell me if it fits"));
   ok("asks GitHub only when pressed", !asked.length);
-  ok("copies the newest skill", (await took("Teach it")).endsWith("# The newest skill"));
-  ok("without GitHub it copies the address", (await took("Teach it")).startsWith("Read https://raw.githubusercontent.com/"));
+  ok("copies the newest skill", (await took("Teach the skill")).endsWith("# The newest skill"));
+  ok("without GitHub it copies the address", (await took("Teach the skill")).startsWith("Read https://raw.githubusercontent.com/"));
+  await p.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error("no"); }; globalThis.byHand = ""; document.execCommand = () => { globalThis.byHand = document.activeElement.value; return true; }; });
+  await took("Migrate");
+  ok("copies another way when the clipboard is closed", (await p.evaluate(() => globalThis.byHand)).startsWith("Move this project") && (await box.getByRole("status").innerText()).startsWith("Copied"));
+  await p.evaluate(() => { document.execCommand = () => false; });
+  await took("Migrate");
+  ok("says when the copy is blocked", (await box.getByRole("status").innerText()).startsWith("Your browser blocked the copy"));
+  const still = await open("Main", 390, 844, { reducedMotion: "reduce" });
+  await still.locator("#ai").getByRole("button", { name: /^Migrate/ }).click();
+  await wait(still, 200);
+  ok("with reduced motion it is all there at once", (await still.locator(".con-run").innerText()).includes("Every toast moved"));
 };
 // A phone feels what it receives. The page never vibrates by itself, nor on a computer.
 const haptics = async () => {

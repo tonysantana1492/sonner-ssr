@@ -1,8 +1,4 @@
-/* The bar of a job that goes on, as the library paints it: light runs along it from end to end. */
-.run,.run>:first-child{position:relative}
-@media (prefers-reduced-motion:no-preference){
-.run:before,.run>:first-child:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(90deg,#0000 30%,var(--light) 65%,#0000 80%) 0 0/320px;animation:run 1.8s linear infinite}
-.run:before{--light:rgba(31,124,240,.5)}
-.run>:first-child:after{--light:rgba(255,255,255,.5)}
-}
-@keyframes run{to{background-position:320px 0}}
+/* The bar of a job that goes on, as the library paints it: light runs along the filled part, from its start to its end. */
+.run>:first-child{position:relative}
+@media (prefers-reduced-motion:no-preference){.run>:first-child:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(90deg,#0000,rgba(255,255,255,.65),#0000) -100% 0/50% 100% no-repeat;animation:run 1.8s linear infinite}}
+@keyframes run{from{background-position:-100% 0}to{background-position:200% 0}}

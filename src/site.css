@@ -1,7 +1,7 @@
 @import "./fonts.css";
 @import "./flow.css";
 @import "./scroll.css";
-@import "./ai.css";
+@import "./console.css";
 @import "./run.css";
 body{margin:0;background:#f5f5f7}
 pre{scrollbar-width:thin;scrollbar-color:#4a515d transparent}[role=group]{scrollbar-width:none}

@@ -40,7 +40,7 @@ const make = (width, height, options) => async () => {
   await k.pick("Add to this step", "Progress");
   const slider = p.getByRole("slider", { name: "Progress" });
   const runs = () => p.evaluate(() => document.getAnimations().filter((x) => x.animationName === "run").map((x) => x.startTime));
-  ok(width + ": the bar keeps moving", (await runs()).length >= 2 && (await runs()).every((t) => t === 0), JSON.stringify(await runs()));
+  ok(width + ": the bar keeps moving", (await runs()).length >= 1 && (await runs()).every((t) => t === 0), JSON.stringify(await runs()));
   await k.wait(700); // The card is still growing to make room for it.
   const r = await slider.boundingBox();
   await p.mouse.move(r.x + r.width * 0.4, r.y + r.height / 2);
