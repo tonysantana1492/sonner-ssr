@@ -186,7 +186,7 @@ try {
     if (m.type() === "error") console.log(m.text());
   });
   await Promise.all([page.waitForEvent("load"), send("reload")]);
-  await page.locator("#live").getByText("Live · 2.2.5").waitFor();
+  await page.locator("#live").getByText("Live · 2.3.0").waitFor();
   await page
     .locator("#result")
     .filter({ hasText: "Reloaded" })
