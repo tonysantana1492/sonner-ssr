@@ -217,7 +217,7 @@ try {
     await settle(page);
     const running = await flow(page);
     assert.deepEqual(running.slice(0, 2), ['running', true], name + ' keeps the bar alive while it waits');
-    // Held at two moments, the filled part and the rest must both look different: Firefox and WebKit draw them apart.
+    // Held at two moments, the light has moved in the filled part and never enters the rest, which is still to do.
     const bar = page.locator('progress');
     const strip = async (time) => {
       await bar.evaluate((el, time) => {
@@ -232,7 +232,7 @@ try {
     };
     const [early, late] = [await strip(200), await strip(1100)];
     assert.ok(!early[0].equals(late[0]), name + ' moves light over the filled part');
-    assert.ok(!early[1].equals(late[1]), name + ' moves light over the rest');
+    assert.ok(early[1].equals(late[1]), name + ' leaves the rest still');
     await bar.evaluate(async (el) => {
       const [run] = el.getAnimations();
       run.play();

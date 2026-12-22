@@ -216,17 +216,17 @@
 .json-block progress::-moz-progress-bar{background-color:var(--tone);border-radius:4px;transition:width .6s cubic-bezier(.22,1,.36,1)}
 @media(prefers-reduced-motion:reduce){.json-block progress::-webkit-progress-value{transition:none}.json-block progress::-moz-progress-bar{transition:none}}
 @media(forced-colors:active){.json-block progress{appearance:auto;height:10px}}
-/* Light keeps running along the bar while the work goes on, so a slow job never looks finished.
+/* Light keeps running along the filled part while the work goes on, so a slow job never looks finished. The rest stays still.
    The filled part inherits its position through the two boxes around it, because WebKit does not animate it by itself.
    It rests when the bar is full, and on a card that says something went wrong. */
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
-  .json-block progress:not([value="100"]){--light:color-mix(in srgb,var(--tone) 50%,transparent);background-image:linear-gradient(90deg,#0000 30%,var(--light) 65%,#0000 80%);background-size:320px;animation:demo-flow 1.8s linear infinite}
-  .json-block progress::-webkit-progress-inner-element,.json-block progress::-webkit-progress-bar{background-size:inherit;background-position:inherit}
-  .json-block progress:not([value="100"])::-webkit-progress-value{--light:#ffffff80;background-image:linear-gradient(90deg,#0000 30%,var(--light) 65%,#0000 80%);background-size:inherit;background-position:inherit}
-  .json-block progress:not([value="100"])::-moz-progress-bar{--light:#ffffff80;background-image:linear-gradient(90deg,#0000 30%,var(--light) 65%,#0000 80%);background-size:inherit;background-position:inherit}
+  .json-block progress:not([value="100"]){background-size:50% 100%;background-repeat:no-repeat;animation:demo-flow 1.8s linear infinite}
+  .json-block progress::-webkit-progress-inner-element,.json-block progress::-webkit-progress-bar{background-size:inherit;background-position:inherit;background-repeat:inherit}
+  .json-block progress:not([value="100"])::-webkit-progress-value{background-image:linear-gradient(90deg,#0000,#ffffffa6,#0000);background-size:inherit;background-position:inherit;background-repeat:inherit}
+  .json-block progress:not([value="100"])::-moz-progress-bar{background-image:linear-gradient(90deg,#0000,#ffffffa6,#0000);background-size:inherit;background-position:inherit;background-repeat:inherit}
   .demo-toast[data-type="error"] .json-block progress,.demo-toast[data-type="warning"] .json-block progress,.studio-still .json-block progress{animation:none;background-size:0}
 }
-@keyframes demo-flow{to{background-position:320px}}
+@keyframes demo-flow{from{background-position:-100% 0}to{background-position:200% 0}}
 /* Leave the touch target intact, trimming only the spare space around it. */
 .json-block-actions>.qa-buttons{margin-top:3px}
 .json-body>.json-block-actions:last-child>.qa-buttons{margin-top:10px}

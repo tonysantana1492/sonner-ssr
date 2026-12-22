@@ -89,11 +89,11 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
  @media(prefers-reduced-motion:reduce){progress::-webkit-progress-value{transition:none}}
  @media(forced-colors:active){progress{appearance:auto}}
  @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
- progress:not([value="100"]){background-image:linear-gradient(90deg,#0000 30%,color-mix(in srgb,var(--accent) 50%,transparent) 65%,#0000 80%);background-size:320px;animation:flow 1.8s linear infinite}
- progress::-webkit-progress-inner-element,progress::-webkit-progress-bar{background-size:inherit;background-position:inherit}
- progress:not([value="100"])::-webkit-progress-value{background-image:linear-gradient(90deg,#0000 30%,#ffffff80 65%,#0000 80%);background-size:inherit;background-position:inherit}
- progress:not([value="100"])::-moz-progress-bar{background-image:linear-gradient(90deg,#0000 30%,#ffffff80 65%,#0000 80%);background-size:inherit;background-position:inherit}}
- @keyframes flow{to{background-position:320px}}
+ progress:not([value="100"]){background-size:50% 100%;background-repeat:no-repeat;animation:flow 1.8s linear infinite}
+ progress::-webkit-progress-inner-element,progress::-webkit-progress-bar{background-size:inherit;background-position:inherit;background-repeat:inherit}
+ progress:not([value="100"])::-webkit-progress-value{background-image:linear-gradient(90deg,#0000,#ffffffa6,#0000);background-size:inherit;background-position:inherit;background-repeat:inherit}
+ progress:not([value="100"])::-moz-progress-bar{background-image:linear-gradient(90deg,#0000,#ffffffa6,#0000);background-size:inherit;background-position:inherit;background-repeat:inherit}}
+ @keyframes flow{from{background-position:-100% 0}to{background-position:200% 0}}
  [role=alert]:empty{display:none}
  `,
   );
