@@ -98,7 +98,7 @@ data: {"id":"receipt","seq":1,"state":"ready","sentAt":1797753600000,"done":fals
 
 ```
 
-The component sends the selected custom action as an application/json POST to the same URL with body `{"id":"receipt","seq":1,"event":"open"}`. Authenticate and authorize both requests. Validate the Origin, job ownership, sequence and permitted event before performing work. Publish a new frame after success. Use a single job per src. A terminal frame closes EventSource. A null notification in a terminal frame dismisses the card. If the server answers with an error such as 502, the component opens the stream again with a growing delay for about nine minutes. Remove src or unmount to disconnect. Use a separate host if multiple jobs need independent SSE connections.
+The component sends the selected custom action as an application/json POST to the same URL with body `{"id":"receipt","seq":1,"event":"open"}`. Authenticate and authorize both requests. Validate the Origin, job ownership, sequence and permitted event before performing work. Publish a new frame after success. Use a single job per src. A terminal frame closes EventSource. A null notification in a terminal frame dismisses the card. If the server answers with an error such as 502, the component opens the stream again with a growing delay for about nine minutes. An address that never opened gets four more tries in fifteen seconds. Remove src or unmount to disconnect. Use a separate host if multiple jobs need independent SSE connections.
 
 For WebSocket, let the app own its connection and use the same frames. The app must close the socket on teardown.
 

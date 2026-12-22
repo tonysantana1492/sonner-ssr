@@ -25,15 +25,17 @@ export function createJob(
   let pending = false;
   // Worker updates that arrive while an action is handled. They run in order when it settles.
   let waiting: { run: () => unknown; tick: boolean }[] = [];
+  function verify(state: string, doc: NotificationJSON, done: boolean) {
+    for (const button of actions(doc)) {
+      if (button.type === 'custom') {
+        if (done || !button.value || button.close !== false) throw TypeError('Invalid action for live state');
+        transition(flow, state, button.value);
+      }
+    }
+  }
   function publish(state: string, doc: NotificationJSON | null, done = false, tick = false) {
     if (latest.done) throw Error('Job closed');
-    if (doc)
-      for (const button of actions(doc)) {
-        if (button.type === 'custom') {
-          if (done || !button.value || button.close !== false) throw TypeError('Invalid action for live state');
-          transition(flow, state, button.value);
-        }
-      }
+    if (doc) verify(state, doc, done);
     const next = frame(state, doc, latest.seq + 1, done);
     persistence?.save(structuredClone(next), latest.seq);
     latest = next;
@@ -66,19 +68,22 @@ export function createJob(
     waiting.push({ run, tick });
     return structuredClone(latest);
   }
+  // Every waiting update gets its turn. Returns the first failure, such as a store that cannot save.
   function settle() {
     pending = false;
     const updates = waiting;
     waiting = [];
+    const failures: unknown[] = [];
     for (const { run } of updates) {
-      if (latest.done) return;
+      if (latest.done) break;
       try {
         run();
       } catch (error) {
         // The action moved the job to a state where this update no longer applies.
-        if (!(error instanceof TypeError)) throw error;
+        if (!(error instanceof TypeError)) failures.push(error);
       }
     }
+    return failures;
   }
   function subscribe(fn: (frame: Frame) => void) {
     if (!latest.done) listeners.add(fn);
@@ -182,14 +187,16 @@ export function createJob(
     async dispatch(event: string, seq: number, handle: (event: string, frame: Frame) => Promise<void>) {
       check(event, seq);
       pending = true;
+      let next: Frame;
       try {
         await handle(event, structuredClone(latest));
+        next = send(event);
       } catch (error) {
         settle();
         throw error;
       }
-      const next = send(event);
-      settle();
+      const failures = settle();
+      if (failures.length) throw failures[0];
       return next;
     },
     progress(value: number) {
@@ -201,11 +208,18 @@ export function createJob(
       );
     },
     update(input: unknown) {
-      const doc = parseNotification(input);
-      return whenIdle(() => publish(latest.state, doc));
+      const doc = parseNotification(input),
+        { state } = latest;
+      verify(state, doc, false);
+      return whenIdle(() => {
+        // Content written for one state must not replace the buttons of the next.
+        if (latest.state !== state) throw TypeError('State changed');
+        return publish(state, doc);
+      });
     },
     finish(input: unknown) {
       const doc = parseNotification(input);
+      verify(latest.state, doc, true);
       return whenIdle(() => publish(latest.state, doc, true));
     },
     dismiss() {

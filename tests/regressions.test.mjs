@@ -4,7 +4,7 @@ import { createJob, liveRoutes, toast as liveToast } from 'sonner-ssr/live/serve
 import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server';
 import { agentTemplate } from 'sonner-ssr/agent';
 import { template } from 'sonner-ssr/designer';
-import { parseFrame } from 'sonner-ssr/flow';
+import { parseFlow, parseFrame } from 'sonner-ssr/flow';
 import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
 import { createFlash } from 'sonner-ssr/core';
 
@@ -39,6 +39,71 @@ test('worker updates wait while an action is handled, whether it fails or succee
   });
   await done;
   assert.equal(cancelled.snapshot().notification, null);
+});
+
+const button = (value) => ({ kind: 'actions', items: [{ type: 'custom', label: value, value, close: false }] });
+const message = (text, ...blocks) => ({ version: 1, type: 'info', content: [{ kind: 'title', text }, ...blocks] });
+const pausable = () => ({
+  version: 1,
+  initial: 'working',
+  states: {
+    working: { notification: message('Working', button('pause')), on: { pause: 'paused' } },
+    paused: { notification: message('Paused', button('resume')), on: { resume: 'working' } },
+  },
+});
+
+test('a store that fails once does not lock the job or hide the first error', async () => {
+  let broken = false;
+  const saved = [];
+  const save = (frame) => {
+    if (broken) throw Error('disk');
+    saved.push(frame.seq);
+  };
+  const job = createJob(pausable(), 'job', { save });
+  await assert.rejects(
+    job.dispatch('pause', 1, async () => {
+      broken = true;
+    }),
+    /disk/,
+  );
+  broken = false;
+  assert.equal((await job.dispatch('pause', 1, async () => {})).state, 'paused');
+
+  await assert.rejects(
+    job.dispatch('resume', 2, async () => {
+      job.update(message('Still paused', button('resume')));
+      broken = true;
+      throw Error('declined');
+    }),
+    /declined/,
+  );
+  broken = false;
+  // One update that cannot be saved does not take the next one with it.
+  let left = 1;
+  const other = createJob(pausable(), 'other', {
+    save(frame) {
+      if (frame.seq > 2 && left-- > 0) throw Error('disk');
+    },
+  });
+  await assert.rejects(
+    other.dispatch('pause', 1, async () => {
+      other.send('resume');
+      other.finish(message('Done'));
+    }),
+    /disk/,
+  );
+  assert.ok(other.snapshot().done);
+});
+
+test('content waiting for one state never replaces the buttons of the next', async () => {
+  const job = createJob(pausable());
+  await job.dispatch('pause', 1, async () => {
+    job.update(message('Working, step 2'));
+    // A mistake is reported to the caller even while an action runs.
+    assert.throws(() => job.finish(message('Done', button('open'))), /Invalid action/);
+    assert.throws(() => job.update(message('Next', button('open'))), TypeError);
+  });
+  assert.deepEqual(job.snapshot().notification, parseFlow(pausable()).states.paused.notification);
 });
 
 test('a tick keeps the buttons on screen valid, a new state or document does not', async () => {

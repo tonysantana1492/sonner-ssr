@@ -26,7 +26,7 @@ import { createRoot } from 'react-dom/client';
 import { JsonHost, showNotification } from 'sonner-ssr/json/client';
 import { toast, Toaster } from 'sonner-ssr/sonner';
 import { toast as actions, registerActions } from 'sonner-ssr/actions';
-import { LiveNotifications, createLiveReceiver } from 'sonner-ssr/live/client';
+import { LiveNotifications, createLiveReceiver, connectLive } from 'sonner-ssr/live/client';
 import { createJob, live } from 'sonner-ssr/live/server';
 import { createServer } from 'sonner-ssr/server';
 import { createSmart } from 'sonner-ssr/smart';
@@ -40,8 +40,9 @@ function App() {
   return h(NotificationInbox, { scope: 'v', settings: { ...defaultInbox }, onOpen: (item) => window.opened.push(item.id + n) });
 }
 Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
-  createLiveReceiver, createJob, live, createServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
+  createLiveReceiver, connectLive, createJob, live, createServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+  async until(check) { for (let i = 0; i < 100 && !check(); i++) await sleep(50); return check(); },
   render: (node) => createRoot(document.querySelector('main')).render(node),
   card: (text, more = {}, blocks = []) => ({ version: 1, type: 'info', content: [{ kind: 'title', text }, ...blocks], ...more }),
   cards: (root = document) => [...root.querySelectorAll('[data-sonner-toast]')].filter((el) => !el.inert),
@@ -58,6 +59,10 @@ const css = await build({ entryPoints: ['dist/presets.css'], bundle: true, minif
 const html = `<!doctype html><style>${css.outputFiles[0].text}</style><main></main><div id="x"></div>`;
 const requests = new Map();
 const server = createServer((req, res) => {
+  if (req.url === '/gone') {
+    requests.set(req.url, (requests.get(req.url) ?? 0) + 1);
+    return res.writeHead(404).end();
+  }
   if (!req.url.startsWith('/job')) return res.setHeader('content-type', 'text/html').end(html);
   const n = (requests.get(req.url) ?? 0) + 1;
   requests.set(req.url, n);
@@ -454,25 +459,104 @@ const tests = {
       }
       await sleep(50);
       const idle = searches;
-      const inside = () => !!document.querySelector('ol').closest('[role=dialog],dialog');
+      const inside = () => !!document.querySelector('ol')?.closest('[role=dialog],dialog');
+      const outside = () => !!document.querySelector('ol') && !inside();
+      const out = [];
       const box = document.createElement('div');
       box.innerHTML = '<div role="dialog" aria-modal="true">Hi</div>';
       document.body.append(box);
-      await sleep(80);
-      const out = [inside()];
+      out.push(await until(inside));
       box.remove();
-      await sleep(80);
-      out.push(inside());
+      out.push(await until(outside));
       const dialog = document.createElement('dialog');
       document.body.append(dialog);
       dialog.showModal();
-      await sleep(80);
-      out.push(inside());
+      out.push(await until(inside));
       dialog.close();
-      await sleep(80);
-      return { idle, out: [...out, inside()] };
+      out.push(await until(outside));
+      // Closed with CSS alone. The next change of the page brings the toasts back.
+      document.body.append(box);
+      out.push(await until(inside));
+      box.style.display = 'none';
+      document.querySelector('#x').append(document.createElement('i'));
+      out.push(await until(outside));
+      return { idle, out };
     });
-    assert.deepEqual(state, { idle: 0, out: [true, false, true, false] });
+    assert.deepEqual(state, { idle: 0, out: Array(6).fill(true) });
+  },
+  async 'a clicked button does not hold the other toasts'(page) {
+    await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      const items = [{ type: 'custom', label: 'Pause', value: 'pause', close: false }];
+      showNotification(card('Upload', { behavior: { sticky: true } }, [{ kind: 'actions', items }]), {
+        simulate: () => 'Paused',
+      });
+      await sleep(500);
+    });
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await page.mouse.move(50, 50);
+    const left = await page.evaluate(async () => {
+      toast('Saved', { duration: 500 });
+      return until(() => cards().length === 1);
+    });
+    assert.ok(left);
+  },
+  async 'a card sent again starts clean'(page) {
+    const text = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      const items = [{ type: 'custom', label: 'Retry', value: 'retry', close: false }];
+      const order = (title) => card(title, { id: 'order', behavior: { sticky: true } }, [{ kind: 'actions', items }]);
+      const simulate = () => {
+        throw Error('Card declined');
+      };
+      showNotification(order('v1'), { simulate });
+      await sleep(400);
+      [...document.querySelectorAll('ol button')].find((b) => b.textContent.includes('Retry')).click();
+      const declined = await until(() => cards()[0].textContent.includes('declined'));
+      showNotification(order('v2'));
+      await sleep(400);
+      return [declined, cards().length, cards()[0].textContent.includes('declined')];
+    });
+    assert.deepEqual(text, [true, 1, false]);
+  },
+  async 'a mounted element forgets the pointer of its last visit'(page) {
+    await page.evaluate(async () => {
+      window.el = host();
+      el.show(card('One', { behavior: { duration: 9000 } }));
+      await sleep(600);
+    });
+    await page.locator('sonner-notifications [data-sonner-toast]').hover();
+    await page.evaluate(() => el.remove());
+    await page.mouse.move(50, 50);
+    const left = await page.evaluate(async () => {
+      document.body.append(el);
+      el.show(card('Two', { behavior: { duration: 400 } }));
+      return until(() => !cards(el.shadowRoot).length);
+    });
+    assert.ok(left);
+  },
+  async 'an address that never answers is reported once and given up'(page) {
+    const errors = await page.evaluate(async () => {
+      let errors = 0;
+      connectLive('/gone', { onError: () => errors++ });
+      await sleep(17500);
+      return errors;
+    });
+    assert.deepEqual([errors, requests.get('/gone')], [1, 5]);
+  },
+  async 'an erased inbox is not written back'(page) {
+    const stored = await page.evaluate(() => {
+      const stop = mountInbox(document.querySelector('#x'), defaultInbox, { scope: 'out' });
+      const job = createJob(template());
+      job.subscribe((f) => window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail: f })));
+      job.progress(5);
+      localStorage.clear();
+      stop();
+      return localStorage.length;
+    });
+    assert.equal(stored, 0);
   },
   async 'a failed server promise keeps its settings'(page) {
     const events = await page.evaluate(async () => {
@@ -509,7 +593,7 @@ const only = process.argv[2];
 const queue = Object.entries(tests).filter(([title]) => !only || title.includes(only));
 try {
   await Promise.all(
-    Array.from({ length: 3 }, async () => {
+    Array.from({ length: 4 }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const [title, run] = next;
         const context = await browser.newContext({ viewport: { width: 1000, height: 800 }, colorScheme: 'light' });

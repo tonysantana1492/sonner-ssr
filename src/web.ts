@@ -376,6 +376,7 @@ function register() {
       this.#mobile.onchange = this.#dark.onchange = null;
       document.removeEventListener('visibilitychange', this.#update);
       this.#disconnect();
+      this.#hover = undefined;
       this.dismiss();
       for (const el of this.#root.querySelectorAll('.entry')) el.remove();
     }

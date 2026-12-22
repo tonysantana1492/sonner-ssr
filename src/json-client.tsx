@@ -205,7 +205,7 @@ export function showNotification(
       doc={doc}
       render={(anchor) => (
         <Body
-          key={options.instanceKey ?? event.id}
+          key={options.instanceKey ?? event.id + event.issuedAt}
           doc={doc}
           event={event}
           simulate={options.simulate}

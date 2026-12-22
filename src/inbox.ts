@@ -149,11 +149,13 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     draw();
   }
   let timer: number | undefined;
-  function store() {
+  function store(leaving = false) {
     clearTimeout(timer);
     timer = undefined;
     if (config.persist)
       try {
+        // Signing out may have erased the history already. Do not write it back.
+        if (leaving && localStorage.getItem(key) === null) return;
         localStorage.setItem(key, JSON.stringify(items));
       } catch (e) {
         onError?.(e);
@@ -184,7 +186,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       old.title = entry.title;
       old.seq = entry.seq;
       if (changed) draw();
-      timer ??= window.setTimeout(store, 1000);
+      timer ??= window.setTimeout(() => store(), 1000);
       return;
     }
     items = [entry, ...items.filter((i) => i.id !== entry.id)].slice(0, config.limit);
@@ -228,7 +230,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   load();
   return () => {
     controller.abort();
-    if (timer !== undefined) store();
+    if (timer !== undefined) store(true);
     box.remove();
   };
 }

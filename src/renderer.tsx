@@ -335,7 +335,15 @@ function Notice({
     }
     function sync() {
       stop();
-      if (document.hidden || stack.querySelector('li:not([inert]):focus-within') || hover || pressed) return;
+      // A click leaves focus on its button. Only keyboard focus on another card holds this one.
+      if (
+        document.hidden ||
+        node?.matches(':focus-within') ||
+        stack.querySelector('li:not([inert]) :focus-visible') ||
+        hover ||
+        pressed
+      )
+        return;
       start = performance.now();
       timer = window.setTimeout(() => expire(item, true), left);
     }
@@ -512,13 +520,14 @@ function scan() {
   for (const fn of hosts) fn();
 }
 const opens = (n: Node) => n instanceof Element && (n.matches(dialogs) || n.querySelector(dialogs));
-// One observer serves every viewport. Only a change that involves a dialog searches the page, once per frame.
+// One observer serves every viewport. It searches the page at most once per frame, and only for a change that
+// involves a dialog or while one is open, because CSS can hide it without touching an attribute.
 function watch(fn: () => void) {
   if (!hosts.size) {
     observer = new MutationObserver((records) => {
       if (
         frame === undefined &&
-        ((modal && !modal.isConnected) ||
+        (modal ||
           records.some((r) =>
             r.type === 'attributes'
               ? !(r.target as Element).closest('[data-sonner-toaster]')
