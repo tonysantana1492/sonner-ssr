@@ -20,6 +20,7 @@
 
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#let-your-ai-do-it"><b>Set up with AI</b></a> ·
   <a href="https://tonysantana1492.github.io/sonner-ssr/"><b>Website</b></a> ·
   <a href="https://tonysantana1492.github.io/sonner-ssr/docs/"><b>Documentation</b></a> ·
   <a href="https://tonysantana1492.github.io/sonner-ssr/playground.html"><b>Playground</b></a> ·
@@ -80,6 +81,25 @@ export async function save(form: FormData) {
 
 Prefer to do it by hand, or not using Next.js? See [Install](#install) and [Vue, Svelte, Angular and plain HTML](#vue-svelte-angular-and-plain-html).
 
+## Let your AI do it
+
+Teach your assistant this library once. The [skill](https://github.com/tonysantana1492/sonner-ssr/blob/main/skills/sonner-ssr/SKILL.md) tells it which message fits each moment, how to send it from your server and what to avoid. It lives in this repository, next to the code it describes.
+
+In Claude Code, type both lines:
+
+```text
+/plugin marketplace add tonysantana1492/sonner-ssr
+/plugin install sonner-ssr@sonner-ssr
+```
+
+In Cursor, Codex and other assistants, run this in your project:
+
+```sh
+npx skills add tonysantana1492/sonner-ssr
+```
+
+Then ask for what you want: “show a message after an order is saved”. To get a newer version, run `/plugin update sonner-ssr@sonner-ssr` or `npx skills update`. Prefer not to install anything? [Copy a ready message](https://tonysantana1492.github.io/sonner-ssr/docs/set-up-with-ai.html) and paste it into your assistant.
+
 ## Whatever your server needs to say
 
 <p align="center">
@@ -87,11 +107,11 @@ Prefer to do it by hand, or not using Next.js? See [Install](#install) and [Vue,
 </p>
 
 - 🔁 **Messages that survive a redirect.** Save, redirect, and the next page shows the message. Signed, short-lived cookies carry it. [Redirects](#redirects-and-async-work)
-- 📡 **Live jobs on one card.** Update, fail, retry or cancel the same notification over SSE or WebSockets. [Live notifications](#live-notifications-and-flow-studio)
+- 📡 **Live jobs on one card.** Update, fail, retry or cancel the same notification over SSE or WebSockets. [Live notifications](#live-notifications-and-flows)
 - 🎨 **Designs as JSON.** Images, avatars, progress, columns and buttons in a validated document that any backend can send. [JSON notifications](#server-designed-json-notifications)
 - 💬 **Answers that come back.** Reply, approve or fill in a form from the notification. [Agents, forms and Inbox](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/agents.md)
 - ✨ **Motion included.** State changes animate by default. [Motion](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/motion.md)
-- 🤖 **Ready for AI agents.** Copy a design with its instructions, or let an agent design and validate flows through MCP. [Design and copy](#design-a-notification-and-copy-it-to-your-agent)
+- 🤖 **Ready for AI agents.** Install the skill, or let an agent design and validate flows through MCP. [Set up with AI](#let-your-ai-do-it)
 
 <p align="center">
   <img src="docs/assets/answers.webp" width="900" alt="Notifications with Reply, Approve, Accept, Call back and star rating controls">
@@ -123,7 +143,7 @@ Browser ESM with esbuild, React excluded. This measures download size only, not 
 
 ## Install
 
-[Documentation](https://tonysantana1492.github.io/sonner-ssr/) · [Interactive playground](https://tonysantana1492.github.io/sonner-ssr/#playground)
+[Documentation](https://tonysantana1492.github.io/sonner-ssr/docs/) · [Interactive playground](https://tonysantana1492.github.io/sonner-ssr/playground.html)
 
 From a Next.js 16 App Router project with React 19, run automatic setup.
 
@@ -141,7 +161,7 @@ Already have a project? Preview with `npx sonner-ssr migrate --dry-run`, then ru
 npm install sonner-ssr
 ```
 
-The renderer has no runtime dependencies beyond your framework peers. [Copy setup or migration instructions for your agent](https://tonysantana1492.github.io/sonner-ssr/#agent).
+The renderer has no runtime dependencies beyond your framework peers. [Copy setup or migration instructions for your agent](https://tonysantana1492.github.io/sonner-ssr/docs/set-up-with-ai.html).
 
 For signed redirects, generate a secret once.
 
@@ -197,13 +217,11 @@ host.show({ version: 1, type: 'success', content: [{ kind: 'title', text: 'Saved
 
 Use `host.src = '/api/jobs/receipt'` for server-sent events and action POSTs, or pass WebSocket messages to `host.receive(message.data)`. For plain HTML, serve `dist/web.js` as a browser module. [Framework examples and protocol](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/web.md)
 
-### Templates, themes and backend demos
-
-In the playground, open **Gallery**, select a framework and copy a complete template to your agent. **Share link** includes the editable design, so only share non-sensitive content. [Playground sharing and visual tests](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#sharing-and-reusing-designs)
+### Themes and backend demos
 
 To match your application automatically, import `themeNotification` from `sonner-ssr/theme` and call `host.show(themeNotification(doc, host))`. [Supported CSS and JSON tokens](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/themes.md)
 
-Try the [Python, PHP, Go and Laravel examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/examples/backends/README.md). Each serves the same Web Component with JSON, SSE progress and expandable actions. From the source checkout, run `npm run build` and `npm run example:backend -- python` or download the ready-to-run ZIP from the playground.
+Try the [Python, PHP, Go and Laravel examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/examples/backends/README.md). Each serves the same Web Component with JSON, SSE progress and expandable actions. From the source checkout, run `npm run build` and `npm run example:backend -- python`, or download the [ready-to-run ZIP](https://tonysantana1492.github.io/sonner-ssr/backends.zip).
 
 ## Redirects and async work
 
@@ -218,15 +236,13 @@ await toast.promise(saveProfile(), {
 
 Use local paths starting with a single slash. The promise helper returns the operation result when no redirect is requested. It queues a failure message and rethrows ordinary errors. Handle expected failures in your action so a response reaches the browser. Next.js control-flow errors propagate. Use `sonner-ssr/actions` for live loading indicators.
 
-## Live notifications and Flow Studio
+## Live notifications and flows
 
 Use React 19 with or without Next.js. Any backend can send the JSON documents and SSE frames over HTTP. See [other backends](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#other-backends) for the wire format. The Next.js cookie and Server Action helpers are optional.
 
-[Flow Studio](https://tonysantana1492.github.io/sonner-ssr/#playground?flow=1) · [Integration guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md) · [Export example](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flow.json)
+[Flow designer](https://tonysantana1492.github.io/sonner-ssr/playground.html#flow) · [Integration guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md) · [Export example](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flow.json)
 
-Drag connections in **Nodes**, paste a screenshot into Flow Studio and select **Generate with AI** with a configured provider or supported on-device model. Compare the result, adjust colors and typography, then save a template or export React, TypeScript or JSON. See the [setup guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#node-editor-and-screenshot-matching).
-
-Design states and buttons, run the flow, then choose **Copy for AI**. The handoff includes every validated state and transition. A worker can update the same notification through an authorized SSE endpoint.
+In the playground, choose **Flow**. Start from an example, drag in blocks, and connect each button to the message that follows it. **Send it** plays the flow, and the file below the canvas is the JSON your server runs. A worker can update the same notification through an authorized SSE endpoint.
 
 ```ts
 import { createJob } from 'sonner-ssr/live/server';
@@ -245,7 +261,7 @@ The optional entries cover WebSocket delivery, smart queues, channel adapters, a
 <details>
 <summary>Mount the receiver, send a JSON document and register templates</summary>
 
-[Open the JSON playground](https://tonysantana1492.github.io/sonner-ssr/#playground?json=1) · [Example](https://tonysantana1492.github.io/sonner-ssr/example.json) · [JSON Schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
+[Guide to your own designs](https://tonysantana1492.github.io/sonner-ssr/docs/your-own-design.html) · [Example](https://tonysantana1492.github.io/sonner-ssr/example.json) · [JSON Schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
 
 Mount the JSON receiver once in a shared server layout. It handles ordinary server messages too. Replace any previous Notifications or Studio receiver in that layout.
 
@@ -304,24 +320,20 @@ Icons accept `{"url":"/logo.svg"}` or `{"svg":"<svg ...>...</svg>"}`. Inside an 
 
 </details>
 
-## Design a notification and copy it to your agent
+## Design a notification
 
-1. Open [Gallery → Try demo](https://tonysantana1492.github.io/sonner-ssr/#playground?templates=demo). Choose a Slack mention, group chat, email attachment, missed call, direct message, calendar invitation, shared file, travel reminder, AI meeting notes or AI weekly report.
-2. Choose **Customize**. Edit text, avatar initials and colors, layout, duration and actions. For an AI job, set the steps, delays, cancellation label, result and final actions. **Play job** runs the sequence on one card.
-3. Test with **Send notification**. Select the target framework and choose **Copy for AI**. Paste the result into your agent. The handoff contains your design, CSS and a React reference module. For other frameworks the agent receives porting instructions. Connect real actions and job events to your application. The demo simulates them.
+1. Open the [playground](https://tonysantana1492.github.io/sonner-ssr/playground.html) and start from an example.
+2. Write on the card. Add a picture, buttons, a progress bar or more steps, and choose its colour, position, glow and close button.
+3. Press **Send it** to see the real notification, then **Copy** the code for your server.
 
-The gallery keeps valid demo edits in memory until reload. The separate [JSON editor](https://tonysantana1492.github.io/sonner-ssr/#playground?json=1) imports and exports standard notification documents. Its **Start expanded** option reveals actions on arrival without unfolding the stack. **Countdown glow** follows the upper corners without adding height. Touch the stack to open it, tap outside to collapse it and swipe sideways to dismiss.
+For a notification with several answers, choose [Flow](https://tonysantana1492.github.io/sonner-ssr/playground.html#flow) and connect the blocks. Agents can also use `npx sonner-ssr mcp` to design and validate flows. [Model and MCP setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md)
 
-Use [Flow Studio](#live-notifications-and-flow-studio) to connect nodes, preview transitions, share a design or start from a screenshot. Screenshot generation requires a compatible browser model or a configured provider. Agents can also use `npx sonner-ssr mcp` to design and validate flows. [Model and MCP setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md)
-
-## Copy your playground design
+## Presets
 
 <details>
-<summary>Use a preset from the playground</summary>
+<summary>Give every message the same preset</summary>
 
-Choose a preset in the [playground](https://tonysantana1492.github.io/sonner-ssr/#playground). **Copy for AI** includes both the layout and the exact Server Action example. **Copy code** gives you the same snippets. **Share link** includes your message and description, so use public examples.
-
-For the separate preset-only Studio API, replace the layout toaster with this component. Import the optional stylesheet once.
+To use a preset for every message, replace the layout toaster with this component. Import the optional stylesheet once.
 
 ```tsx
 import 'sonner-ssr/presets.css';
@@ -554,7 +566,7 @@ Replace the old `Toaster`, client `toast` and `useSonner` imports with imports f
 <details>
 <summary>Run the editor and the Next.js demo from a checkout</summary>
 
-[Open the hosted playground](https://tonysantana1492.github.io/sonner-ssr/#playground) or run the live editor locally. From a checkout of this repository with dependencies installed, check out the website beside it and serve it on loopback.
+[Open the hosted playground](https://tonysantana1492.github.io/sonner-ssr/playground.html) or run the live editor locally. From a checkout of this repository with dependencies installed, check out the website beside it and serve it on loopback.
 
 ```sh
 git worktree add --detach ../sonner-ssr-pages origin/gh-pages

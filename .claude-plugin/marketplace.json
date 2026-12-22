@@ -1,0 +1,12 @@
+{
+  "name": "sonner-ssr",
+  "description": "The Sonner SSR skill, always from the latest commit.",
+  "owner": { "name": "Tony Santana", "url": "https://tonysantana.dev" },
+  "plugins": [
+    {
+      "name": "sonner-ssr",
+      "source": "./",
+      "description": "Teaches Claude to send, update and answer notifications from your server with Sonner SSR."
+    }
+  ]
+}
