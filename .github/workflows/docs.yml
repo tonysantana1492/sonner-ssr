@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 24
       - run: |
-          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.3.0 react@19.2.9 react-dom@19.2.9 playwright@1.66.1
+          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.4.0 react@19.2.9 react-dom@19.2.9 playwright@1.66.1
           npx playwright install --with-deps chromium
       - run: node .github/website/${{ matrix.suite }}.mjs
   studio:
@@ -69,7 +69,7 @@ jobs:
           NEXT_TELEMETRY_DISABLED: '1'
         run: |
           npm init -y
-          npm install --no-audit --no-fund next@16.5.3 react@19.2.9 react-dom@19.2.9 typescript@5.9.3 @types/node@20 @types/react@19 @types/react-dom@19 sonner-ssr@2.3.0
+          npm install --no-audit --no-fund next@16.5.3 react@19.2.9 react-dom@19.2.9 typescript@5.9.3 @types/node@20 @types/react@19 @types/react-dom@19 sonner-ssr@2.4.0
           export SONNER_SSR_SECRET=$(openssl rand -hex 32)
           npx next build --webpack
           npx next start -p 3100 &

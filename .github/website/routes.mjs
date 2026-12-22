@@ -38,13 +38,13 @@ const browse = async () => {
   ok("reload keeps the page", (await p.locator("h1").innerText()) === "Live jobs");
   await p.getByRole("link", { name: "Playground" }).first().click();
   await p.waitForURL("**/playground.html");
-  await p.getByRole("link", { name: "Open the Studio" }).click();
+  await p.getByRole("link", { name: "Studio" }).click();
   await p.waitForURL("**/studio.html");
   ok("studio opens", (await p.locator("h1").innerText()) === "Studio");
 };
 // The page must read well before the script runs, and hydrate without a mismatch.
 const plain = async () => {
-  for (const [name, text] of [["Main", "Notifications your"], ["Playground", "You are the server"], ["docs/redirects.html", "Redirects"]]) {
+  for (const [name, text] of [["Main", "Your notifications, server-driven"], ["Playground", "Make a notification"], ["docs/redirects.html", "Redirects"]]) {
     const p = await open("studio.html", 1300, 900);
     await p.route("**/assets/*.js", (r) => r.abort());
     await p.goto(base + ({ Main: "index.html", Playground: "playground.html" }[name] ?? name));
@@ -55,5 +55,47 @@ const plain = async () => {
     await small.close();
   }
 };
-await run({ links, old, browse, plain });
+const text = (file) => readFileSync(new URL("../../" + file, import.meta.url), "utf8");
+const site = "https://tonysantana1492.github.io/sonner-ssr/";
+const search = async () => {
+  const titles = new Set(), about = new Set(), pictures = new Set(), bad = [];
+  for (const file of files) {
+    const html = text(file), one = (re) => html.match(re)?.[1];
+    titles.add(one(/<title>([^<]+)/));
+    about.add(one(/name="description" content="([^"]+)/));
+    const picture = one(/og:image" content="([^"]+)/);
+    pictures.add(picture);
+    const jpeg = readFileSync(new URL("../../" + picture.slice(site.length), import.meta.url));
+    if (jpeg[0] !== 0xff || jpeg.length > 200_000) bad.push(file + " picture");
+    const facts = JSON.parse(one(/ld\+json">([^<]+)/));
+    if (facts["@context"] !== "https://schema.org" || !facts["@graph"].length) bad.push(file + " facts");
+    if (one(/rel="canonical" href="([^"]+)/) !== site + file.replace(/(^|\/)index\.html$/, "$1")) bad.push(file + " canonical");
+    if (/fonts\.g(oogleapis|static)\.com/.test(html)) bad.push(file + " fonts");
+  }
+  ok("each page has its own title, description and picture", [titles, about, pictures].every((s) => s.size === files.length && !s.has(undefined)), [titles.size, about.size, pictures.size].join());
+  ok("facts, canonical and own fonts", !bad.length, bad.join("|"));
+  const map = [...text("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc><lastmod>(\d{4}-\d\d-\d\d)<\/lastmod>/g)];
+  ok("sitemap has every page and its date", map.length === files.length, map.length);
+  const p = await open("studio.html", 1200);
+  const feed = await p.evaluate((xml) => {
+    const d = new DOMParser().parseFromString(xml, "application/xml"), items = [...d.querySelectorAll("item")];
+    return { error: !!d.querySelector("parsererror"), first: items[0]?.querySelector("title").textContent, dates: items.map((i) => +new Date(i.querySelector("pubDate").textContent)) };
+  }, text("feed.xml"));
+  const { version } = JSON.parse(text("node_modules/sonner-ssr/package.json"));
+  ok("feed starts with this release", !feed.error && feed.first === "Sonner SSR " + version && feed.dates.every((d, i) => d && (!i || d < feed.dates[i - 1])), JSON.stringify(feed));
+  await p.close();
+};
+const lost = async () => {
+  for (const width of [1200, 320]) {
+    const p = await open("studio.html", width);
+    // GitHub Pages answers a missing address with 404.html and keeps the address.
+    await p.route("**/docs/old/page", (r) => r.fulfill({ status: 200, contentType: "text/html", body: text("404.html").replaceAll('"/sonner-ssr/', '"' + base) }));
+    await p.goto(base + "docs/old/page");
+    ok("lost page " + width, (await p.locator("h1").innerText()) === "This page isn’t here" && (await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));
+    await p.getByRole("link", { name: "Open the docs" }).click();
+    ok("lost page leads to the docs " + width, p.url() === base + "docs/index.html", p.url());
+    await p.close();
+  }
+};
+await run({ links, old, browse, plain, search, lost });
 await end();

@@ -1,725 +1,164 @@
-import { Component } from "react";
 import { asset } from "./asset.js";
-import { EASE, Note } from "./note.js";
+import { Component } from "react";
+import { EASE, local, Note, TIME } from "./note.js";
 
+
+const SHOTS = {"vase":"vase.webp","cup":"mug.webp","bowls":"bowls.webp","plates":"plates.webp","round":"round.webp","river":"river.webp","wall":"ember.webp"}, shot = (k) => asset('/img/' + SHOTS[k]);
+const SANS = "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif", SERIF = "Georgia, 'Newsreader', serif", ROUND = "ui-rounded, 'Nunito', system-ui, sans-serif", MONO = "'JetBrains Mono', ui-monospace, monospace";
+const FLAGS = {
+en: '<svg viewBox="7.5 0 45 30"><clipPath id="d"><path d="M30 15h30v15zv15H0zH0V0zV0h30z"/></clipPath><path fill="#012169" d="M0 0h60v30H0z"/><path d="M0 0l60 30M60 0L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30M60 0L0 30" clip-path="url(#d)" stroke="#c8102e" stroke-width="4"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#c8102e" stroke-width="6"/></svg>',
+es: '<svg viewBox="0 0 45 30"><path fill="#aa151b" d="M0 0h45v30H0z"/><path fill="#f1bf00" d="M0 7.500h45v15H0z"/></svg>',
+pt: '<svg viewBox="0 0 45 30"><path fill="#d52b1e" d="M0 0h45v30H0z"/><path fill="#046a38" d="M0 0h18v30H0z"/><g fill="none" stroke="#ffd100" stroke-width="1.100"><circle cx="18" cy="15" r="6.600"/><ellipse cx="18" cy="15" rx="6.600" ry="2.400"/><ellipse cx="18" cy="15" rx="2.900" ry="6.600"/><path d="M13.300 10.300l9.400 9.400"/></g><path d="M14.200 10.600h7.600v5.200a3.800 3.800 0 0 1-7.600 0Z" fill="#da291c" stroke="#fff" stroke-width=".500"/><path d="M15.700 12h4.600v3.900a2.300 2.300 0 0 1-4.600 0Z" fill="#fff"/><path d="M18 12.700v4.600M16.500 14.700h3" stroke="#002d72" stroke-width="1.100" stroke-dasharray="1.100 .650"/></svg>',
+fr: '<svg viewBox="0 0 45 30"><path fill="#fff" d="M0 0h45v30H0z"/><path fill="#0b3b8f" d="M0 0h15v30H0z"/><path fill="#e1333f" d="M30 0h15v30H30z"/></svg>',
+ja: '<svg viewBox="0 0 45 30"><path fill="#fff" d="M0 0h45v30H0z"/><circle cx="22.500" cy="15" r="9" fill="#bc002d"/></svg>'
+};
 export class Scene extends Component {
-  still = true;
-  run = 0;
-  sized() {}
-  leave() {}
-  mount = (el) => {
-    if (!el || this.stage === el) return;
-    this.stage = el;
-    this.n = new Note(this);
-    const calm = this.n.calm.bind(this.n);
-    this.n.calm = () => !this.live || calm();
-    this.watch = new ResizeObserver(() => {
-      const w = el.clientWidth;
-      if (w && w !== this.w) {
-        this.w = w;
-        this.begin();
-      }
-    });
-    this.watch.observe(el);
-    this.seen = new IntersectionObserver(
-      ([e]) => {
-        const on = e.isIntersecting;
-        if (on !== this.live) {
-          this.live = on;
-          if (this.w) this.begin();
-        }
-      },
-      { threshold: 0.2 },
-    );
-    this.seen.observe(el);
-  };
-  componentDidUpdate(prev) {
-    if (prev.scene !== this.props.scene) this.begin();
-  }
-  componentWillUnmount() {
-    this.run++;
-    this.watch?.disconnect();
-    this.seen?.disconnect();
-    this.stage?.getAnimations({ subtree: true }).forEach((a) => a.cancel());
-  }
-  begin() {
-    if (!this.w) return;
-    const id = ++this.run,
-      el = this.stage,
-      calm = this.n.calm(),
-      old = [...el.children];
-    old.forEach((o) => {
-      o.inert = true;
-      if (calm) return o.remove();
-      o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: "forwards" }).onfinish = () => o.remove();
-    });
-    const root = this.n.el("div", "position:absolute;inset:0");
-    el.append(root);
-    if (!calm) root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: 120, fill: "backwards" });
-    const g = {
-      root,
-      W: this.w,
-      H: el.clientHeight,
-      thin: this.w < 560,
-      calm,
-      wait: (ms) => new Promise((ok, no) => setTimeout(() => (this.run === id ? ok() : no(0)), calm ? 0 : ms)),
-    };
-    const scene = this.scenes[this.props.scene ?? "typing"];
-    const play = async () => {
-      try {
-        await scene.call(this, g);
-        if (g.calm) return;
-        await g.wait(2600);
-        this.props.onDone?.(this.props.scene);
-      } catch (e) {
-        if (e) throw e;
-      }
-    };
-    play();
-  }
-  at(e, x, y, w, h) {
-    Object.assign(e.style, {
-      position: "absolute",
-      left: x + "px",
-      top: y + "px",
-      ...(w && { width: w + "px" }),
-      ...(h && { height: h + "px" }),
-    });
-    return e;
-  }
-  move(e, frames, duration = 560, more = {}) {
-    if (this.n.calm()) {
-      const last = frames[frames.length - 1];
-      Object.assign(e.style, last);
-      return Promise.resolve();
-    }
-    const a = e.animate(frames, { duration, easing: EASE, fill: "both", ...more });
-    return a.finished.catch(() => {});
-  }
-  card(parent, doc, x, y, w) {
-    const n = new Note(this);
-    n.draw({ version: 1, ...doc }, false);
-    this.at(n.card, x, y, w);
-    parent.append(n.card);
-    return n;
-  }
-  land(n) {
-    return this.move(
-      n.card,
-      [
-        { opacity: 0, transform: "translateY(-26px) scale(0.95)", filter: "blur(7px)" },
-        { opacity: 1, transform: "none", filter: "blur(0)" },
-      ],
-      620,
-    );
-  }
-  text(css, words) {
-    return this.n.el("div", css, words);
-  }
-  win(parent, x, y, w, h, url, tint = "#ffffff") {
-    const e = this.at(
-        this.text(
-          "box-sizing:border-box;border-radius:14px;overflow:hidden;background:" +
-            tint +
-            ";box-shadow:0 0 0 0.5px rgba(16,24,40,0.24),0 34px 70px -28px rgba(10,20,40,0.5)",
-        ),
-        x,
-        y,
-        w,
-        h,
-      ),
-      bar = this.text("display:flex;align-items:center;gap:14px;height:42px;padding:0 14px;background:#e9ebf0"),
-      dots = this.text("display:flex;gap:7px");
-    ["#ff5f57", "#febc2e", "#28c840"].forEach((c) =>
-      dots.append(this.text("width:11px;height:11px;border-radius:50%;background:" + c)),
-    );
-    const box = this.text(
-      "flex:1;min-width:0;height:27px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:14px;background:#ffffff;color:#4b515c;font-size:13px;white-space:nowrap;overflow:hidden",
-      url,
-    );
-    bar.append(dots, box);
-    const body = this.text("position:relative;height:calc(100% - 42px)");
-    e.append(bar, body);
-    parent.append(e);
-    return { e, body, box };
-  }
-  lines(parent, x, y, w, n, color = "#e9ebf0") {
-    for (let i = 0; i < n; i++)
-      parent.append(
-        this.at(this.text("border-radius:5px;background:" + color), x, y + i * 26, w * [1, 0.84, 0.93, 0.6][i % 4], 10),
-      );
-  }
-  msg(name, title, text, more = {}) {
-    const media = /^(success|error|warning|info)$/.test(name)
-      ? { kind: "icon", name, size: 32 }
-      : name === "maya" || name === "leo" || name === "daniel"
-        ? { kind: "avatar", url: "/people/" + name + ".webp", size: 40 }
-        : { kind: "icon", url: "/icons/" + name + ".webp", size: 40 };
-    const { lead, ...rest } = more;
-    return {
-      type: ["success", "error", "warning"].includes(name) ? name : "info",
-      content: [
-        ...(lead ?? []),
-        {
-          kind: "row",
-          gap: 12,
-          children: [
-            media,
-            {
-              kind: "column",
-              gap: 2,
-              children: [{ kind: "title", text: title }, ...(text ? [{ kind: "description", text }] : [])],
-            },
-          ],
-        },
-      ],
-      ...rest,
-    };
-  }
-  chip(parent, x, y, words, color = "#14171c", bg = "#ffffff") {
-    const e = this.at(
-      this.text(
-        "padding:7px 13px;border-radius:12px;font-size:14px;font-weight:500;line-height:1.3;white-space:nowrap;color:" +
-          color +
-          ";background:" +
-          bg +
-          ";box-shadow:0 0 0 0.5px rgba(16,24,40,0.2),0 8px 20px -8px rgba(16,24,40,0.35)",
-        words,
-      ),
-      x,
-      y,
-    );
-    parent.append(e);
-    return e;
-  }
-  relabel(e, words, color, bg) {
-    this.n.say(e, () => {
-      e.textContent = words;
-      if (color) e.style.color = color;
-      if (bg) e.style.background = bg;
-    });
-  }
-  scenes = {
-    async typing(g) {
-      const w = this.win(g.root, 0, 0, g.W, g.H, "pottersrow.example/messages"),
-        cw = Math.min(340, g.W - 32),
-        pad = g.thin ? 16 : 34;
-      w.body.append(
-        this.at(
-          this.text("font-size:21px;font-weight:600;letter-spacing:-0.02em", "Reply to Ana"),
-          pad,
-          g.thin ? 140 : 40,
-        ),
-      );
-      const field = this.at(
-          this.text(
-            "box-sizing:border-box;padding:14px 16px;border-radius:12px;background:#ffffff;box-shadow:0 0 0 2px #1f7cf0,0 0 0 6px rgba(31,124,240,0.15);font-size:16px;line-height:1.5;transition:box-shadow 260ms",
-          ),
-          pad,
-          g.thin ? 184 : 86,
-          g.thin ? g.W - 32 : g.W * 0.52,
-          132,
-        ),
-        words = this.n.el("span", ""),
-        caret = this.n.el(
-          "span",
-          "display:inline-block;width:2px;height:19px;margin-left:1px;vertical-align:-3px;background:#1f7cf0",
-        );
-      field.append(words, caret);
-      w.body.append(field);
-      if (!g.calm)
-        caret.animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.51 }, { opacity: 0 }], {
-          duration: 900,
-          iterations: Infinity,
-        });
-      const n = this.card(w.body, this.msg("leo", "Leo Martin", "I found a flat by the river"), g.W - cw - 16, 16, cw),
-        off = cw - 12;
-      n.card.style.transform = "translateX(" + off + "px)";
-      n.card.style.opacity = 0;
-      const tag = this.chip(w.body, pad, g.thin ? 334 : 236, "Typing", "#0a5fdc"),
-        all = "Hi Ana, both bowls are packed and leave with the courier tomorrow.";
-      for (let i = 1; i <= all.length; i++) {
-        words.textContent = all.slice(0, i);
-        if (i === 20) {
-          this.move(n.card, [
-            { transform: "translateX(" + (off + 40) + "px)", opacity: 0 },
-            { transform: "translateX(" + off + "px)", opacity: 1 },
-          ]);
-          this.relabel(tag, "One message is waiting", "#9a5b00");
-        }
-        await g.wait(44);
-      }
-      await g.wait(700);
-      caret.remove();
-      field.style.boxShadow = "0 0 0 1px #cfd4dc";
-      this.relabel(tag, "You finished, so here it is", "#12813f");
-      await g.wait(260);
-      this.move(n.card, [{ transform: "translateX(" + off + "px)" }, { transform: "none" }], 760);
-    },
-    async repeats(g) {
-      const w = this.win(g.root, 0, 0, g.W, g.H, "pottersrow.example/orders"),
-        cw = Math.min(340, g.W - 32),
-        x = g.W - cw - 16;
-      this.lines(w.body, 26, 34, g.thin ? 0 : g.W * 0.3, 8);
-      const doc = this.msg("group", "Weekend in Lisbon", "Leo: four seats left on the 9:40 train"),
-        y = 60,
-        tag = this.chip(w.body, g.thin ? 16 : 26, g.H - 104, "Your server sends five");
-      const five = [];
-      for (let i = 0; i < 5; i++) {
-        const n = this.card(w.body, doc, x, y + (4 - i) * (g.thin ? 34 : 40), cw);
-        n.card.style.opacity = 0;
-        n.card.style.zIndex = 5 - i;
-        five.push(n.card);
-      }
-      for (const [i, c] of five.entries()) {
-        this.move(
-          c,
-          [
-            { opacity: 0, transform: "translateX(-90px) scale(0.9)", filter: "blur(6px)" },
-            { opacity: 1 - i * 0.13, transform: "scale(" + (1 - i * 0.012) + ")", filter: "blur(0)" },
-          ],
-          520,
-        );
-        await g.wait(200);
-      }
-      await g.wait(650);
-      this.relabel(tag, "People see one", "#12813f");
-      five.forEach((c, i) =>
-        this.move(
-          c,
-          [
-            { transform: "none", opacity: 1 - i * 0.13 },
-            { transform: "translateY(" + -(4 - i) * (g.thin ? 34 : 40) + "px)", opacity: 0 },
-          ],
-          520,
-        ),
-      );
-      await g.wait(260);
-      const one = this.card(
-        w.body,
-        {
-          ...doc,
-          content: [
-            { kind: "row", children: [{ kind: "badge", text: "× 5" }] },
-            { kind: "spacer", size: 6 },
-            ...doc.content,
-          ],
-        },
-        x,
-        y,
-        cw,
-      );
-      this.move(
-        one.card,
-        [
-          { opacity: 0, transform: "scale(1.05)", filter: "blur(8px)" },
-          { opacity: 1, transform: "none", filter: "blur(0)" },
-        ],
-        620,
-      );
-    },
-    async offline(g) {
-      const w = this.win(g.root, 0, 0, g.W, g.H, "pottersrow.example/orders"),
-        cw = Math.min(340, g.W - 32),
-        x = g.W - cw - 16;
-      this.lines(w.body, 26, g.thin ? 200 : 34, g.thin ? g.W - 60 : g.W * 0.3, g.thin ? 5 : 8);
-      const tag = this.chip(w.body, g.thin ? 16 : 26, g.H - 104, "Connection lost", "#c9281f");
-      const shade = this.at(this.text("background:rgba(245,245,247,0.72);transition:opacity 500ms"), 0, 0, g.W, g.H);
-      w.body.insertBefore(shade, tag);
-      await g.wait(1300);
-      this.relabel(tag, "1 message waiting", "#9a5b00");
-      await g.wait(900);
-      this.relabel(tag, "2 messages waiting", "#9a5b00");
-      await g.wait(1300);
-      this.relabel(tag, "Back online", "#12813f");
-      shade.style.opacity = 0;
-      await g.wait(420);
-      const a = this.card(w.body, this.msg("success", "Payment received", "$49.00 from Maya Chen"), x, 16, cw);
-      this.land(a);
-      await g.wait(420);
-      const b = this.card(
-        w.body,
-        this.msg("info", "Pickup moved to 16:30", "Same address, same courier"),
-        x,
-        28 + a.card.offsetHeight,
-        cw,
-      );
-      this.land(b);
-    },
-    async tabs(g) {
-      const o = g.thin ? 26 : 74,
-        ww = g.W - o,
-        hh = g.H - (g.thin ? 90 : 84),
-        back = this.win(g.root, o, 0, ww, hh, "pottersrow.example/customers", "#f7f8fa"),
-        front = this.win(g.root, 0, g.thin ? 90 : 84, ww, hh, "pottersrow.example/orders");
-      this.lines(front.body, 26, g.thin ? 130 : 34, g.thin ? ww - 60 : ww * 0.28, g.thin ? 4 : 7);
-      back.e.style.filter = "brightness(0.97)";
-      const cw = Math.min(330, ww - 32),
-        tagA = this.chip(front.body, g.thin ? 16 : 26, hh - 104, "The tab you’re using");
-      await g.wait(900);
-      const n = this.card(
-        front.body,
-        this.msg("success", "Payment received", "$49.00 from Maya Chen"),
-        ww - cw - 16,
-        16,
-        cw,
-      );
-      this.land(n);
-      await g.wait(900);
-      const t = this.chip(back.body, ww - (g.thin ? 176 : 190), 2, "Already shown", "#4b515c");
-      this.move(
-        t,
-        [
-          { opacity: 0, transform: "translateY(8px)" },
-          { opacity: 1, transform: "none" },
-        ],
-        400,
-      );
-    },
-    async inbox(g) {
-      const w = this.win(g.root, 0, 0, g.W, g.H, "pottersrow.example/orders"),
-        cw = Math.min(340, g.W - 32),
-        x = g.W - cw - 16;
-      this.lines(w.body, 26, 78, g.thin ? 0 : g.W * 0.3, 7);
-      const head = this.at(
-          this.text(
-            "box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;padding:0 18px;border-bottom:1px solid #e9ebf0",
-          ),
-          0,
-          0,
-          g.W,
-          50,
-        ),
-        bell = this.text("position:relative;width:28px;height:28px"),
-        count = this.text(
-          "position:absolute;right:-7px;top:-5px;min-width:19px;height:19px;box-sizing:border-box;padding:0 5px;border-radius:10px;background:#d5362d;color:#ffffff;font-size:12px;font-weight:600;line-height:19px;text-align:center",
-          "2",
-        );
-      bell.append(
-        this.n.line(
-          "M10 3a4.500 4.500 0 0 0-4.500 4.500c0 4-1.500 5.500-1.500 5.500h12s-1.500-1.500-1.500-5.500A4.500 4.500 0 0 0 10 3ZM8.500 16a1.700 1.700 0 0 0 3 0",
-          28,
-          "#33373f",
-          1.5,
-        ),
-        count,
-      );
-      head.append(bell);
-      w.body.append(head);
-      const n = this.card(w.body, this.msg("calendar", "Design review in 10 minutes", "Room Atlântico"), x, 64, cw);
-      this.land(n);
-      await g.wait(1800);
-      this.move(
-        n.card,
-        [
-          { transform: "none", opacity: 1, transformOrigin: "94% 0" },
-          { transform: "translateY(-46px) scale(0.08)", opacity: 0, transformOrigin: "94% 0" },
-        ],
-        520,
-        { easing: "cubic-bezier(0.5,0,0.8,0.4)" },
-      );
-      await g.wait(500);
-      count.textContent = "3";
-      this.move(
-        bell,
-        [
-          { transform: "rotate(0)" },
-          { transform: "rotate(14deg)" },
-          { transform: "rotate(-10deg)" },
-          { transform: "rotate(0)" },
-        ],
-        480,
-      );
-      await g.wait(620);
-      const pane = this.at(
-          this.text(
-            "box-sizing:border-box;padding:14px 16px 6px;border-radius:18px;background:#ffffff;box-shadow:0 0 0 0.5px rgba(16,24,40,0.2),0 26px 60px -20px rgba(10,20,40,0.5);transform-origin:94% 0",
-          ),
-          x,
-          60,
-          cw,
-        ),
-        tabs = this.text("display:flex;gap:16px;margin:6px 0 4px;font-size:14px;color:#5a606b");
-      pane.append(this.text("font-size:18px;font-weight:600;letter-spacing:-0.01em", "Inbox"));
-      ["All", "Unread", "Active"].forEach((t, i) =>
-        tabs.append(
-          this.text("padding:5px 0;" + (i ? "" : "color:#14171c;font-weight:600;box-shadow:inset 0 -2px #14171c"), t),
-        ),
-      );
-      pane.append(tabs);
-      w.body.append(pane);
-      const rows = [
-        ["calendar", "Design review in 10 minutes", "now", 1],
-        ["pay", "Payment received", "2m", 1],
-        ["deploy", "Release agent needs you", "8m", 1],
-        ["message", "Dinner at eight?", "1h", 0],
-      ].map(([icon, title, time, fresh]) => {
-        const r = this.text(
-            "display:flex;align-items:center;gap:11px;padding:9px 0;border-top:1px solid #eceef2;font-size:15px",
-          ),
-          pic = this.n.el("img", "width:30px;height:30px");
-        pic.src = asset(this.n.files["/icons/" + icon + ".webp"][0]);
-        pic.alt = "";
-        r.append(
-          pic,
-          this.text(
-            "flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:" +
-              (fresh ? 600 : 400),
-            title,
-          ),
-          this.text("font-size:13px;color:#5a606b", time),
-          this.text("width:8px;height:8px;border-radius:50%;background:" + (fresh ? "#1f7cf0" : "transparent")),
-        );
-        pane.append(r);
-        return r;
-      });
-      this.move(
-        pane,
-        [
-          { opacity: 0, transform: "scale(0.7) translateY(-20px)", filter: "blur(6px)" },
-          { opacity: 1, transform: "none", filter: "blur(0)" },
-        ],
-        520,
-      );
-      if (!g.calm)
-        rows.forEach((r, i) =>
-          r.animate(
-            [
-              { opacity: 0, transform: "translateY(-10px)" },
-              { opacity: 1, transform: "none" },
-            ],
-            { duration: 420, delay: 120 + 60 * i, easing: EASE, fill: "backwards" },
-          ),
-        );
-    },
-    async channels(g) {
-      const gap = 14,
-        two = !g.thin,
-        cw = two ? (g.W - gap) / 2 : g.W,
-        ch = two ? (g.H - gap) / 2 : (g.H - 3 * gap) / 4,
-        title = "Your order is ready",
-        text = "Pick it up until 19:00",
-        tiles = [];
-      const tile = (i, name, bg, ink) => {
-        const e = this.at(
-          this.text(
-            "box-sizing:border-box;overflow:hidden;border-radius:16px;padding:" +
-              (two ? 18 : 12) +
-              "px 18px;background:" +
-              bg +
-              ";color:" +
-              ink +
-              ";box-shadow:0 0 0 0.5px rgba(16,24,40,0.2),0 24px 50px -26px rgba(10,20,40,0.5)",
-          ),
-          two ? (i % 2) * (cw + gap) : 0,
-          two ? (i > 1) * (ch + gap) : i * (ch + gap),
-          cw,
-          ch,
-        );
-        e.append(this.text("font-size:15px;font-weight:600;margin-bottom:" + (two ? 14 : 7) + "px", name));
-        e.style.opacity = 0;
-        g.root.append(e);
-        tiles.push(e);
-        return e;
-      };
-      const a = tile(0, "In the page", "#e6edf6", "#14171c"),
-        n = new Note(this);
-      n.draw(
-        {
-          version: 1,
-          ...(two
-            ? this.msg("success", title, text)
-            : { type: "success", content: [{ kind: "title", text: title }], appearance: { padding: 9, radius: 14 } }),
-        },
-        false,
-      );
-      n.card.style.maxWidth = "340px";
-      a.append(n.card);
-      const b = tile(1, "Push", "#12303b", "#ffffff"),
-        p = new Note(this);
-      p.draw(
-        {
-          version: 1,
-          appearance: { theme: "dark", ...(two ? {} : { padding: 9, radius: 14 }) },
-          ...(two ? this.msg("message", title, text) : { type: "info", content: [{ kind: "title", text: title }] }),
-        },
-        false,
-      );
-      p.card.style.maxWidth = "340px";
-      b.append(p.card);
-      const c = tile(2, "Email", "#ffffff", "#14171c");
-      if (two)
-        c.append(
-          this.text(
-            "font-size:14px;color:#5a606b;padding-bottom:9px;border-bottom:1px solid #e4e6eb",
-            "To maya@example.com",
-          ),
-        );
-      c.append(
-        this.text(
-          "font-size:" +
-            (two ? 19 : 16) +
-            "px;font-weight:600;letter-spacing:-0.01em;margin-top:" +
-            (two ? 12 : 0) +
-            "px",
-          title,
-        ),
-        this.text("font-size:15px;color:#3f444d;margin-top:2px", text),
-      );
-      const d = tile(3, "Slack or Discord", "#ffffff", "#14171c");
-      if (two)
-        d.append(
-          this.text("font-size:14px;color:#5a606b;padding-bottom:9px;border-bottom:1px solid #e4e6eb", "#orders"),
-        );
-      d.append(
-        this.text("font-size:15px;line-height:1.5;margin-top:" + (two ? 12 : 0) + "px", title),
-        this.text("font-size:15px;line-height:1.5", text),
-      );
-      for (const [i, t] of tiles.entries()) {
-        this.move(
-          t,
-          [
-            {
-              opacity: 0,
-              transform:
-                "translate(" +
-                (two ? (i % 2 ? -1 : 1) * cw * 0.45 : 0) +
-                "px," +
-                (two ? (i > 1 ? -1 : 1) * ch * 0.45 : 30) +
-                "px) scale(0.72)",
-              filter: "blur(10px)",
-            },
-            { opacity: 1, transform: "none", filter: "blur(0)" },
-          ],
-          760,
-        );
-        await g.wait(130);
-      }
-    },
-    async theme(g) {
-      const w = this.win(g.root, 0, 0, g.W, g.H, "pottersrow.example"),
-        cw = Math.min(330, g.W - 32),
-        looks = [
-          ["#fbf3ea", "#3a2418", "#b7492b", 8, "Terracotta"],
-          ["#12382f", "#f8efdc", "#f4b860", 26, "Winter"],
-          ["#eef1ff", "#1d2050", "#4a43d6", 14, "Indigo"],
-        ];
-      const body = w.body;
-      body.style.transition = "background-color 700ms";
-      const big = this.at(
-          this.text(
-            "font-size:" +
-              (g.thin ? 30 : 42) +
-              "px;line-height:1.05;font-weight:600;letter-spacing:-0.035em;transition:color 700ms;max-width:" +
-              (g.thin ? 260 : 290) +
-              "px",
-            "Pots for slow mornings",
-          ),
-          g.thin ? 18 : 34,
-          g.thin ? 170 : 128,
-        ),
-        key = this.at(
-          this.text(
-            "padding:12px 20px;font-size:15px;font-weight:600;transition:background-color 700ms,color 700ms,border-radius 700ms",
-            "See the shop",
-          ),
-          g.thin ? 18 : 34,
-          g.thin ? 256 : 240,
-        );
-      body.append(big, key);
-      const tag = this.chip(body, g.thin ? 18 : 34, g.H - 98, "Terracotta");
-      let n;
-      for (let i = 0; i < 4; i++) {
-        const [bg, ink, tone, r, name] = looks[i % 3],
-          doc = {
-            version: 1,
-            ...this.msg("success", "Added to your basket", "Tall terracotta vase, $49.00"),
-            appearance: {
-              background: "color-mix(in srgb, " + bg + " 86%, " + (i % 3 === 1 ? "#ffffff" : "#ffffff") + ")",
-              foreground: ink,
-              accent: tone,
-              radius: r,
-            },
-          };
-        body.style.backgroundColor = bg;
-        big.style.color = ink;
-        key.style.background = tone;
-        key.style.color = i % 3 === 1 ? "#12382f" : "#ffffff";
-        key.style.borderRadius = r + "px";
-        if (i) this.relabel(tag, name);
-        if (n) {
-          n.draw(doc, true);
-          n.card.style.width = cw + "px";
-        } else {
-          n = this.card(body, doc, g.W - cw - 16, 16, cw);
-          n.card.style.transition = "background-color 700ms,border-radius 700ms";
-          this.land(n);
-        }
-        if (g.calm) return;
-        await g.wait(2100);
-      }
-    },
-    async language(g) {
-      const w = this.win(g.root, 0, 0, g.W, g.H, "pottersrow.example/settings"),
-        cw = Math.min(330, g.W - 32),
-        all = [
-          ["English", "Settings saved", "They apply from now on"],
-          ["Español", "Ajustes guardados", "Se aplican desde ahora"],
-          ["Português", "Definições guardadas", "Aplicam-se a partir de agora"],
-          ["日本語", "設定を保存しました", "今から適用されます"],
-          ["Français", "Réglages enregistrés", "Ils s’appliquent dès maintenant"],
-        ];
-      const x = g.thin ? 18 : 34,
-        menu = this.at(this.text("font-size:17px"), x, g.thin ? 140 : 40),
-        rows = all.map(([name]) => {
-          const r = this.text(
-              "display:flex;align-items:center;gap:12px;height:46px;color:#5a606b;transition:color 300ms",
-            ),
-            dot = this.text(
-              "width:9px;height:9px;border-radius:50%;background:transparent;transition:background-color 300ms",
-            );
-          r.append(dot, this.text("", name));
-          menu.append(r);
-          return [r, dot];
-        });
-      w.body.append(menu);
-      let n;
-      for (let i = 0; i < 6; i++) {
-        const k = i % 5;
-        rows.forEach(([r, dot], j) => {
-          r.style.color = j === k ? "#14171c" : "#5a606b";
-          r.style.fontWeight = j === k ? 600 : 400;
-          dot.style.background = j === k ? "#1f7cf0" : "transparent";
-        });
-        const doc = { version: 1, ...this.msg("success", all[k][1], all[k][2]) };
-        if (n) {
-          n.draw(doc, true);
-          n.card.style.width = cw + "px";
-        } else {
-          n = this.card(w.body, doc, g.W - cw - 16, 16, cw);
-          this.land(n);
-        }
-        if (g.calm) return;
-        await g.wait(1500);
-      }
-    },
-  };
-  renderVals() {
-    return { mount: this.mount };
-  }
-  render() {
-    const v = this.renderVals();
-    return (
-      <div
-        ref={v.mount}
-        style={{
-          fontFamily: "Inter, system-ui, sans-serif",
-          position: "relative",
-          width: "100%",
-          height: "100%",
-          minHeight: "330px",
-        }}
-      />
-    );
-  }
+still = true; run = 0;
+sized() {} leave() {}
+mount = (el) => { if (!el || this.stage === el) return; this.stage = el; this.n = new Note(this); const calm = this.n.calm.bind(this.n); this.n.calm = () => !this.live || calm(); this.watch = new ResizeObserver(() => { const w = el.clientWidth; if (w && w !== this.w) { this.w = w; this.begin(); } }); this.watch.observe(el); this.seen = new IntersectionObserver(([e]) => { const on = e.isIntersecting; if (on !== this.live) { this.live = on; if (this.w) this.begin(); } }, { threshold: 0.2 }); this.seen.observe(el); };
+componentDidUpdate(prev) { if (prev.scene !== this.props.scene) this.begin(); }
+componentWillUnmount() { this.run++; this.watch?.disconnect(); this.seen?.disconnect(); this.stage?.getAnimations({ subtree: true }).forEach((a) => a.cancel()); }
+begin() {
+if (!this.w) return; const id = ++this.run, el = this.stage, calm = this.n.calm(), old = [...el.children], shape = this.props.scene === 'tabs' || this.props.scene === 'channels' ? this.props.scene : 'one', same = this.shape === shape; this.shape = shape;
+// the last scene stays behind until the next one covers it, so the window never goes blank
+old.forEach((o) => { o.inert = true; if (calm) return o.remove(); o.animate(same ? [{ opacity: 1 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).onfinish = () => o.remove(); });
+const root = this.n.el('div', 'position:absolute;inset:0;color:#1d1a19;font-family:' + SANS); el.append(root); if (!calm && old.length) root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: same ? 200 : 300, delay: same ? 0 : 170, easing: 'ease-out', fill: 'backwards' });
+const g = { root, W: this.w, H: el.clientHeight, thin: this.w < 560, calm, wait: (ms) => new Promise((ok, no) => setTimeout(() => this.run === id ? ok() : no(0), calm ? 0 : ms)) }; g.cw = Math.min(g.thin ? 330 : 336, g.W - 28); g.edge = g.thin ? 14 : 18; g.top = 66;
+const scene = this.scenes[this.props.scene ?? 'typing']; const play = async () => { try { await scene.call(this, g); if (g.calm) return; await g.wait(2600); this.props.onDone?.(this.props.scene); } catch (e) { if (e) throw e; } }; play();
+}
+at(e, x, y, w, h) { Object.assign(e.style, { position: 'absolute', left: x + 'px', top: y + 'px', ...(w && { width: w + 'px' }), ...(h && { height: h + 'px' }) }); return e; }
+move(e, frames, duration = 560, more = {}) { if (this.n.calm()) { const last = frames[frames.length - 1]; Object.assign(e.style, last); return Promise.resolve(); } const a = e.animate(frames, { duration, easing: EASE, fill: 'both', ...more }); return a.finished.catch(() => {}); }
+text(css, words) { return this.n.el('div', css, words); }
+html(css, code) { const e = this.text(css); e.innerHTML = code; return e; }
+// a card pinned to the top right corner, the way the library places it
+card(parent, doc, g, y = g.top, w = g.cw) { const n = new Note(this); n.px = w + 'px'; n.draw({ version: 1, ...doc }, false); Object.assign(n.card.style, { position: 'absolute', right: g.edge + 'px', top: y + 'px', zIndex: 5 }); parent.append(n.card); return n; }
+land(n) { return this.move(n.card, [{ opacity: 0, transform: 'translateY(-34px) scale(0.96)' }, { opacity: 1, offset: 0.45 }, { opacity: 1, transform: 'none' }], 620, { fill: 'backwards' }); }
+turn(n, doc) { const c = n.card, a = c.offsetHeight; n.draw({ version: 1, ...doc }, true); const b = c.offsetHeight; if (a !== b && !n.calm()) c.animate([{ height: a + 'px' }, { height: b + 'px' }], { duration: TIME, easing: EASE }); }
+msg(name, title, text, more = {}) { const media = /^(success|error|warning|info)$/.test(name) ? { kind: 'icon', name, size: 32 } : name === 'maya' || name === 'leo' || name === 'daniel' ? { kind: 'avatar', url: '/people/' + name + '.webp', size: 40 } : { kind: 'icon', url: '/icons/' + name + '.webp', size: 40 }; const { lead, ...rest } = more; return { type: ['success', 'error', 'warning'].includes(name) ? name : 'info', content: [...(lead ?? []), { kind: 'row', gap: 12, children: [media, { kind: 'column', gap: 2, children: [{ kind: 'title', text: title }, ...(text ? [{ kind: 'description', text }] : [])] }] }], ...rest }; }
+chip(parent, words, color = '#1d1a19') { const e = this.text('position:absolute;z-index:6;left:50%;bottom:16px;transform:translateX(-50%);padding:9px 17px;border-radius:19px;font-size:15px;font-weight:500;line-height:1.3;white-space:nowrap;color:#ffffff;background:' + color + ';transition:background-color 300ms;box-shadow:0 10px 26px -8px rgba(20,14,10,0.5)'), t = this.n.el('span', 'display:block', words); e.append(t); parent.append(e); return { e, t }; }
+relabel(c, words, color = '#1d1a19') { c.e.style.backgroundColor = color; this.n.say(c.t, () => { c.t.textContent = words; }); }
+// held messages wait in a small pill, and the pill opens into the card
+pill(parent, g, pic, words) { const e = this.text('position:absolute;z-index:4;right:' + g.edge + 'px;top:' + g.top + 'px;box-sizing:border-box;display:flex;align-items:center;gap:8px;height:42px;padding:0 15px 0 7px;border-radius:21px;background:#1d1a19;color:#ffffff;font-size:14.500px;font-weight:500;white-space:nowrap;box-shadow:0 10px 26px -8px rgba(20,14,10,0.5)'), i = this.n.el('img', 'width:28px;height:28px;object-fit:cover;border-radius:' + (/people/.test(pic) ? '50%' : '0')), t = this.n.el('span', '', words); i.src = local(this.n.files[pic]?.[0] ?? pic); i.alt = ''; e.append(i, t); parent.append(e); this.move(e, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 480, { fill: 'backwards' }); return { e, i, t }; }
+unfold(parent, g, pill, doc) {
+const n = this.card(parent, doc, g), c = n.card, inner = c.firstChild; if (n.calm()) { pill.e.remove(); return n; }
+const w = pill.e.offsetWidth, h = c.offsetHeight; inner.style.width = g.cw + 'px'; c.animate([{ width: w + 'px', height: '42px', borderRadius: '21px' }, { width: g.cw + 'px', height: h + 'px', borderRadius: c.style.borderRadius }], { duration: 640, easing: EASE }).onfinish = () => { inner.style.width = ''; };
+inner.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 90, fill: 'backwards' }); pill.e.style.zIndex = 6; pill.e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, fill: 'forwards' }).onfinish = () => pill.e.remove(); return n;
+}
+win(parent, x, y, w, h, url, tint = '#ffffff') {
+const e = this.at(this.text('box-sizing:border-box;border-radius:14px;overflow:hidden;background:' + tint + ';box-shadow:0 0 0 0.5px rgba(16,24,40,0.24),0 34px 70px -28px rgba(10,20,40,0.5)'), x, y, w, h), bar = this.text('position:relative;z-index:8;display:flex;align-items:center;gap:14px;height:42px;padding:0 14px;background:#eceef2'), dots = this.text('display:flex;gap:7px'); ['#ff5f57', '#febc2e', '#28c840'].forEach((c) => dots.append(this.text('width:11px;height:11px;border-radius:50%;background:' + c)));
+const box = this.text('flex:1;min-width:0;height:27px;line-height:27px;padding:0 12px;border-radius:14px;background:#ffffff;color:#4b515c;font-size:13px;white-space:nowrap;overflow:hidden', url); bar.append(dots, box); const body = this.text('position:relative;height:calc(100% - 42px);overflow:hidden'); e.append(bar, body); parent.append(e); return { e, body, box, w, h: h - 42 };
+}
+// the shop every scene happens in
+shop(w, g, on, count = 2, names = ['Shop', 'Orders', 'Messages']) {
+const head = this.text('position:relative;box-sizing:border-box;display:flex;align-items:center;gap:22px;height:52px;padding:0 ' + g.edge + 'px;border-bottom:1px solid #ece7e3'), nav = this.text('display:flex;gap:20px;flex:1;font-size:14.500px;color:#6b625d'), bell = this.text('position:relative;width:24px;height:24px'), num = this.text('position:absolute;right:-7px;top:-6px;min-width:18px;height:18px;box-sizing:border-box;padding:0 5px;border-radius:9px;background:#d5362d;color:#ffffff;font-size:12px;font-weight:600;line-height:18px;text-align:center', String(count)), me = this.n.el('img', 'width:28px;height:28px;border-radius:50%;object-fit:cover');
+if (w.w > 520) names.forEach((t, i) => nav.append(this.text(i === on ? 'color:#1d1a19;font-weight:600' : '', t))); bell.append(this.n.line('M10 3a4.500 4.500 0 0 0-4.500 4.500c0 4-1.500 5.500-1.500 5.500h12s-1.500-1.500-1.500-5.500A4.500 4.500 0 0 0 10 3ZM8.500 16a1.700 1.700 0 0 0 3 0', 24, '#2a2422', 1.5), num); me.src = asset(this.n.files['/people/daniel.webp'][0]); me.alt = '';
+head.append(this.text('font:600 20px/1 ' + SERIF + ';letter-spacing:-0.02em;color:#7d2f1b;white-space:nowrap', 'Potter’s Row'), nav, bell, me); w.body.append(head); return { head, nav, bell, num };
+}
+orders(w, g, title = 'Orders') {
+const pad = g.thin ? 14 : 26, box = this.at(this.text('transition:opacity 600ms,filter 600ms'), 0, 52, w.w), rows = [['vase', 'Tall terracotta vase', 'Maya Chen', '$49.00', 'Paid', '#17713a'], ['cup', 'Stoneware mug', 'Leo Martin', '$18.00', 'Packed', '#8a4b00'], ['bowls', 'Two serving bowls', 'Ana Ribeiro', '$36.00', 'Shipped', '#1a56b0'], ['plates', 'Six dinner plates', 'Daniel Reyes', '$84.00', 'Paid', '#17713a'], ['round', 'Round cream vase', 'Sofia Costa', '$62.00', 'Delivered', '#5f5752']];
+box.append(this.text('padding:' + (g.thin ? 26 : 24) + 'px ' + pad + 'px ' + (g.thin ? 28 : 18) + 'px;font:600 27px/1.15 ' + SERIF + ';letter-spacing:-0.025em', title));
+rows.forEach(([pic, name, who, cost, state, ink]) => { const r = this.text('display:flex;align-items:center;gap:14px;height:62px;margin:0 ' + pad + 'px;border-top:1px solid #f0ebe7;font-size:15px'), i = this.n.el('img', 'flex:none;width:46px;height:46px;border-radius:9px;object-fit:cover'), c = this.text('flex:1.500;min-width:0'); i.src = shot(pic); i.alt = ''; c.append(this.text('font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', name)); r.append(i, c); if (w.w > 520) r.append(this.text('flex:1;color:#6b625d', who), this.text('width:74px;font-variant-numeric:tabular-nums', cost)); else c.append(this.text('font-size:14px;color:#6b625d', who)); r.append(this.text('width:' + (w.w > 520 ? 78 : 70) + 'px;text-align:right;font-weight:500;color:' + ink, state)); box.append(r); });
+w.body.append(box); return box;
+}
+scenes = {
+async typing(g) {
+const w = this.win(g.root, 0, 0, g.W, g.H, 'pottersrow.example/messages'), pad = g.thin ? 14 : 26, face = (k, s) => { const i = this.n.el('img', 'flex:none;width:' + s + 'px;height:' + s + 'px;border-radius:50%;object-fit:cover'); i.src = asset(this.n.files['/people/' + k + '.webp'][0]); i.alt = ''; return i; }; this.shop(w, g, 2);
+const who = this.at(this.text('display:flex;align-items:center;gap:11px;font:600 21px/1.2 ' + SERIF + ';letter-spacing:-0.02em'), pad, g.thin ? 66 : 72); who.append(face('maya', 40), this.text('', 'Maya Chen')); w.body.append(who);
+const talk = this.at(this.text('display:flex;flex-direction:column;align-items:flex-start;gap:10px'), pad, g.thin ? 120 : 132, w.w - pad * 2), said = this.text('display:flex;align-items:center;gap:13px;max-width:' + (g.thin ? 270 : 370) + 'px;padding:9px 16px 9px 9px;border-radius:18px;background:#f4efeb;font-size:15.500px;line-height:1.4'), pic = this.n.el('img', 'flex:none;width:62px;height:62px;border-radius:12px;object-fit:cover'); pic.src = shot('bowls'); pic.alt = ''; said.append(pic, this.text('', 'Are both bowls ready? My sister lands tomorrow.')); talk.append(said); w.body.append(talk);
+const field = this.text('position:absolute;left:' + pad + 'px;right:' + pad + 'px;bottom:' + (g.thin ? 14 : 24) + 'px;box-sizing:border-box;display:flex;align-items:flex-end;gap:10px;min-height:' + (g.thin ? 92 : 76) + 'px;padding:11px 11px 11px 17px;border-radius:20px;background:#ffffff;box-shadow:0 0 0 2px #a8442a,0 0 0 7px rgba(168,68,42,0.13);font-size:16px;line-height:1.45;transition:box-shadow 300ms'), line = this.text('flex:1;align-self:flex-start;min-width:0'), words = this.n.el('span', ''), caret = this.n.el('span', 'display:inline-block;width:2px;height:19px;margin-left:1px;vertical-align:-3px;background:#a8442a'), go = this.text('flex:none;padding:0 17px;border-radius:17px;background:#a8442a;color:#ffffff;font-size:15px;font-weight:600;line-height:36px', 'Send'); line.append(words, caret); field.append(line, go); w.body.append(field);
+if (!g.calm) caret.animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.51 }, { opacity: 0 }], { duration: 900, iterations: Infinity });
+let hold; const all = 'Hi Maya, both bowls are packed and leave with the courier tonight.'; await g.wait(450);
+for (let i = 1; i <= all.length; i++) { words.textContent = all.slice(0, i); if (i === 18) hold = this.pill(w.body, g, '/people/leo.webp', '1 waiting'); await g.wait(46); }
+await g.wait(420); this.move(go, [{ transform: 'none' }, { transform: 'scale(0.9)' }, { transform: 'none' }], 280); await g.wait(190); words.textContent = ''; caret.remove(); field.style.boxShadow = '0 0 0 1px #ddd5cf';
+const mine = this.text('align-self:flex-end;max-width:' + (g.thin ? 250 : 350) + 'px;padding:11px 17px;border-radius:18px;background:#7d2f1b;color:#ffffff;font-size:15.500px;line-height:1.4;transform-origin:100% 100%', all); talk.append(mine); this.move(mine, [{ opacity: 0, transform: 'translateY(46px) scale(0.94)' }, { opacity: 1, transform: 'none' }], 520);
+await g.wait(620); this.unfold(w.body, g, hold, this.msg('leo', 'Leo Martin', 'I found a flat by the river'));
+},
+async repeats(g) {
+const w = this.win(g.root, 0, 0, g.W, g.H, 'pottersrow.example/orders'); this.shop(w, g, 1); this.orders(w, g); const tag = this.chip(w.body, 'Your server sent 1');
+const says = ['Leo: I found four seats', 'Ana: count me in', 'Daniel: booking them now', 'Leo: we leave at 9:40', 'Ana: see you all there'], doc = (i) => this.msg('group', 'Weekend in Lisbon', says[i], i ? { lead: [{ kind: 'row', children: [{ kind: 'badge', text: '× ' + (i + 1) }] }, { kind: 'spacer', size: 6 }] } : {});
+await g.wait(500); const n = this.card(w.body, doc(0), g); this.land(n); await g.wait(1150);
+for (let i = 1; i < 5; i++) {
+if (g.calm) { if (i === 4) { this.turn(n, doc(4)); tag.t.textContent = 'Your server sent 5'; } continue; }
+tag.t.textContent = 'Your server sent ' + (i + 1); const next = this.card(w.body, doc(0), g, g.top - 6); next.draw({ version: 1, ...this.msg('group', 'Weekend in Lisbon', says[i]) }, false); next.card.style.zIndex = 6;
+next.card.animate([{ transform: 'translateY(-150px)' }, { transform: 'translateY(6px)' }], { duration: 340, easing: 'cubic-bezier(0.4,0,0.7,1)', fill: 'forwards' }); await g.wait(330); this.turn(n, doc(i)); next.card.remove(); this.move(n.card, [{ transform: 'none' }, { transform: 'translateY(7px) scale(0.985)' }, { transform: 'none' }], 420, { easing: 'ease-out', fill: 'none' }); await g.wait(i < 2 ? 760 : 560);
+}
+await g.wait(500); this.relabel(tag, 'Your user sees one', '#17713a');
+},
+async offline(g) {
+const w = this.win(g.root, 0, 0, g.W, g.H, 'pottersrow.example/orders'), pay = this.msg('pay', 'Payment received', '$49.00 from Maya Chen'), van = this.msg('success', 'Pickup moved to 16:30', 'Same address, same courier'); this.shop(w, g, 1); const page = this.orders(w, g); await g.wait(700);
+const tag = this.chip(w.body, 'No connection', '#b3261e'); this.move(tag.e, [{ opacity: 0, transform: 'translate(-50%,20px)' }, { opacity: 1, transform: 'translate(-50%,0)' }], 460); if (!g.calm) { page.style.filter = 'grayscale(1)'; page.style.opacity = 0.42; } await g.wait(1000);
+const hold = this.pill(w.body, g, '/icons/pay.webp', '1 waiting'); await g.wait(1150); this.n.say(hold.t, () => { hold.t.textContent = '2 waiting'; }); await g.wait(1250);
+this.relabel(tag, 'Back online', '#17713a'); page.style.filter = 'none'; page.style.opacity = 1; await g.wait(480); const a = this.unfold(w.body, g, hold, pay); await g.wait(380); const b = this.card(w.body, van, g, g.top + 80); this.land(b);
+},
+async tabs(g) {
+const o = g.thin ? 20 : 70, d = g.thin ? 76 : 70, ww = g.W - o, hh = g.H - d, back = this.win(g.root, o, 0, ww, hh, 'pottersrow.example/customers'), front = this.win(g.root, 0, d, ww, hh, 'pottersrow.example/orders'); g.cw = Math.min(g.cw, ww - 28); this.shop(back, g, 0); this.shop(front, g, 1); this.orders(front, g); back.body.style.filter = 'brightness(0.94)';
+const tag = this.chip(front.body, 'Two tabs are open'); await g.wait(1100); this.relabel(tag, 'Only this one speaks', '#17713a'); await g.wait(260); const n = this.card(front.body, this.msg('pay', 'Payment received', '$49.00 from Maya Chen'), g); this.land(n); await g.wait(500);
+},
+async inbox(g) {
+const w = this.win(g.root, 0, 0, g.W, g.H, 'pottersrow.example/orders'), { bell, num } = this.shop(w, g, 1); this.orders(w, g); await g.wait(400);
+const n = this.card(w.body, this.msg('calendar', 'Design review in 10 minutes', 'Room Atlântico'), g); this.land(n); await g.wait(2000);
+// it leaves for the bell
+const c = n.card.getBoundingClientRect(), b = bell.getBoundingClientRect(), k = c.width / n.card.offsetWidth || 1, dx = (b.left + b.width / 2 - c.right) / k, dy = (b.top + b.height / 2 - c.top) / k; if (g.calm) n.card.remove(); else { n.card.style.zIndex = 9; n.card.style.transformOrigin = '100% 0'; n.card.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.7 }, { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(0.04)', opacity: 0 }], { duration: 460, easing: 'cubic-bezier(0.5,0,0.75,0.3)', fill: 'forwards' }); }
+await g.wait(430); num.textContent = '3'; if (!g.calm) { num.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.5)' }, { transform: 'scale(1)' }], { duration: 420, easing: EASE }); bell.animate([0, 14, -11, 6, 0].map((r) => ({ transform: 'rotate(' + r + 'deg)' })), { duration: 560, easing: 'ease-out' }); } await g.wait(760);
+const pane = this.text('position:absolute;z-index:5;right:' + g.edge + 'px;top:' + (g.top - 4) + 'px;width:' + g.cw + 'px;box-sizing:border-box;padding:15px 16px 6px;border-radius:20px;background:#ffffff;box-shadow:0 0 0 0.5px rgba(16,24,40,0.2),0 26px 60px -16px rgba(30,16,10,0.5);transform-origin:86% 0'), tabs = this.text('display:flex;gap:16px;margin:6px 0 4px;font-size:14px;color:#5a606b'); pane.append(this.text('font-size:18px;font-weight:600;letter-spacing:-0.01em', 'Inbox')); ['All', 'Unread', 'Active'].forEach((t, i) => tabs.append(this.text('padding:5px 0;' + (i ? '' : 'color:#14171c;font-weight:600;box-shadow:inset 0 -2px #14171c'), t))); pane.append(tabs); w.body.append(pane);
+[['calendar', 'Design review in 10 minutes', 'now', 1], ['pay', 'Payment received', '2m', 1], ['deploy', 'Release agent needs you', '8m', 1], ['message', 'Dinner at eight?', '1h', 0]].forEach(([icon, title, time, fresh]) => { const r = this.text('display:flex;align-items:center;gap:11px;padding:10px 0;border-top:1px solid #eceef2;font-size:15px'), pic = this.n.el('img', 'width:32px;height:32px'); pic.src = asset(this.n.files['/icons/' + icon + '.webp'][0]); pic.alt = ''; r.append(pic, this.text('flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:' + (fresh ? 600 : 400), title), this.text('font-size:13px;color:#5a606b', time), this.text('width:8px;height:8px;border-radius:50%;background:' + (fresh ? '#1f7cf0' : 'transparent'))); pane.append(r); });
+this.move(pane, [{ opacity: 0, transform: 'scale(0.86) translateY(-14px)' }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: 'none' }], 480, { fill: 'backwards' });
+},
+async channels(g) {
+const gap = 14, two = !g.thin, cw = two ? (g.W - gap) / 2 : g.W, ch = two ? (g.H - gap) / 2 : (g.H - 3 * 10) / 4, title = 'Your order is ready', text = 'Pick it up until 19:00', small = { appearance: { padding: 9, radius: 14 } }, tiles = [], pad = two ? 18 : 12;
+const tile = (i, name, css, ink = '#ffffff') => { const e = this.at(this.text('box-sizing:border-box;overflow:hidden;border-radius:18px;color:' + ink + ';' + css + ';box-shadow:0 0 0 0.5px rgba(16,24,40,0.2),0 24px 50px -26px rgba(10,20,40,0.5)'), two ? (i % 2) * (cw + gap) : 0, two ? (i > 1) * (ch + gap) : i * (ch + 10), cw, ch); if (name) e.append(this.text('position:absolute;left:' + pad + 'px;top:' + (two ? 16 : 11) + 'px;font-size:15px;font-weight:600', name)); g.root.append(e); tiles.push(e); return e; };
+const put = (e, doc) => { const n = new Note(this); n.draw({ version: 1, ...doc }, false); Object.assign(n.card.style, { position: 'absolute', left: pad + 'px', right: pad + 'px', bottom: pad + 'px', width: 'auto' }); e.append(n.card); }, brief = (type) => ({ type, content: [{ kind: 'title', text: title }], ...small });
+put(tile(0, 'In the page', 'background:linear-gradient(rgba(40,18,10,0.35),rgba(40,18,10,0.1)),url(' + shot('vase') + ') 50% 62%/cover'), two ? this.msg('success', title, text) : brief('success'));
+const lock = tile(1, 'Push', 'background:url(' + shot('wall') + ') 50% 70%/cover'); if (two) lock.append(this.text('position:absolute;left:0;right:0;top:36px;text-align:center;font:600 54px/1 ' + SANS + ';letter-spacing:-0.03em', '9:41')); put(lock, two ? this.msg('message', title, text, { appearance: { theme: 'dark' } }) : { ...brief('info'), appearance: { ...small.appearance, theme: 'dark' } });
+const mail = tile(2, two ? '' : 'Email', 'background:#ffffff', '#1d1a19'); if (two) { const pic = this.at(this.n.el('img', 'object-fit:cover'), 0, 0, cw * 0.4, ch); pic.src = shot('cup'); pic.alt = ''; const c = this.at(this.text(''), cw * 0.4 + 18, 16, cw * 0.6 - 34); c.append(this.text('font-size:15px;font-weight:600', 'Email'), this.text('margin-top:22px;font:600 25px/1.12 ' + SERIF + ';letter-spacing:-0.02em', title), this.text('margin:8px 0 14px;font-size:15px;color:#5f5752', text), this.text('display:inline-block;padding:0 15px;border-radius:9px;background:#a8442a;color:#ffffff;font-size:14.500px;font-weight:600;line-height:36px', 'See the way')); mail.append(pic, c); } else mail.append(this.text('position:absolute;left:12px;bottom:12px;font:600 21px/1.2 ' + SERIF, title));
+const chat = tile(3, two ? 'Slack or Discord' : 'Slack or Discord', 'background:#ffffff', '#1d1a19'), row = this.text('position:absolute;left:' + pad + 'px;right:' + pad + 'px;' + (two ? 'top:84px' : 'bottom:11px') + ';display:flex;gap:12px;align-items:' + (two ? 'flex-start' : 'center')), logo = this.text('flex:none;display:grid;place-items:center;width:' + (two ? 42 : 34) + 'px;height:' + (two ? 42 : 34) + 'px;border-radius:10px;background:#7d2f1b;color:#ffffff;font:600 22px/1 ' + SERIF, 'P'), said = this.text('font-size:15.500px;line-height:1.45'); if (two) { chat.append(this.at(this.text('font-size:14.500px;color:#5f5752;padding-bottom:12px;border-bottom:1px solid #ece7e3', '# orders'), pad, 41, cw - pad * 2)); said.append(this.text('font-weight:600', 'Potter’s Row')); } said.append(this.text('', title + (two ? '. ' + text + '.' : ''))); row.append(logo, said); chat.append(row);
+if (!g.calm) tiles.forEach((t, i) => t.animate([{ opacity: 0, transform: 'translateY(26px) scale(0.95)' }, { opacity: 1, offset: 0.5 }, { opacity: 1, transform: 'none' }], { duration: 680, delay: 160 + i * 240, easing: EASE, fill: 'backwards' })); await g.wait(1800);
+},
+async theme(g) {
+const w = this.win(g.root, 0, 0, g.W, g.H, 'pottersrow.example', '#2b1711'), T = g.thin, say = 'You’re on the list', more = 'See you on Friday', y = T ? 14 : 18; g.top = y;
+const cta = (bg, ink, r, font) => '<div data-go style="display:inline-block;padding:0 22px;border-radius:' + r + 'px;background:' + bg + ';color:' + ink + ';font:600 16px/46px ' + font.replaceAll('"', "'") + '">Join the list</div>';
+const bars = Array.from({ length: T ? 22 : 44 }, (_, i) => '<i data-bar style="flex:1;height:100%;background:#fff04a;transform-origin:50% 100%;transform:scaleY(' + (0.2 + 0.7 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))).toFixed(2) + ')"></i>').join('');
+const looks = [
+{ url: 'pottersrow.example', bg: '#fff5ea', ink: '#2b1711', tone: '#a8442a', r: 6, font: SERIF, kind: 'serif', name: 'Serif', page: '<div style="position:absolute;inset:0;background:#2b1711;color:#ffeedd;font-family:' + SERIF + '"><img src="' + shot('vase') + '" alt="" style="position:absolute;' + (T ? 'left:0;top:0;width:100%;height:56%' : 'right:0;top:0;width:58%;height:100%') + ';object-fit:cover;object-position:50% 70%"><div style="position:absolute;inset:0;background:linear-gradient(' + (T ? '0deg,#2b1711 44%,rgba(43,23,17,0) 72%' : '90deg,#2b1711 42%,rgba(43,23,17,0) 74%') + ')"></div>' + (T ? '' : '<div style="position:absolute;left:34px;top:26px;font-size:21px;font-weight:600;letter-spacing:-0.02em">Potter’s Row</div>') + '<div style="position:absolute;left:' + (T ? 20 : 34) + 'px;bottom:' + (T ? 72 : 84) + 'px;width:' + (T ? 270 : 350) + 'px"><div style="font-size:' + (T ? 38 : 58) + 'px;line-height:0.98;font-weight:500;letter-spacing:-0.045em">The kiln opens on Friday</div><div style="margin:14px 0 ' + (T ? 16 : 22) + 'px;font-size:17px;line-height:1.4;color:#e6cbb8">Forty pots, fired once.</div>' + cta('#ffeedd', '#2b1711', 6, SERIF) + '</div></div>' },
+{ url: 'riosix.example', bg: '#3a1650', ink: '#fff1e2', tone: '#ffb35c', r: 28, font: ROUND, kind: 'rounded', name: 'Rounded', page: '<div style="position:absolute;inset:0;color:#ffffff;font-family:' + ROUND + '"><img src="' + shot('river') + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:' + (T ? '24% 50%' : '50% 50%') + '"><div style="position:absolute;inset:0;background:linear-gradient(0deg,rgba(40,10,50,0.86),rgba(40,10,50,0.25) 62%,rgba(40,10,50,0.15))"></div>' + (T ? '' : '<div style="position:absolute;left:34px;top:26px;font-size:22px;font-weight:800">rio six</div>') + '<div style="position:absolute;left:' + (T ? 20 : 34) + 'px;right:20px;bottom:' + (T ? 72 : 84) + 'px"><div style="font-size:' + (T ? 47 : 82) + 'px;line-height:0.95;font-weight:800;letter-spacing:-0.045em">Sail into<br>the sunset</div><div style="margin:14px 0 ' + (T ? 16 : 22) + 'px;font-size:17px;line-height:1.4">Porto by boat, every evening at six.</div>' + cta('#ffb35c', '#3a1650', 23, ROUND) + '</div></div>' },
+{ url: 'nightradio.example', bg: '#fff04a', ink: '#0a0d5c', tone: '#1a2bff', r: 0, font: MONO, kind: 'mono', name: 'Mono', page: '<div style="position:absolute;inset:0;background:#1a2bff;color:#fff04a;font-family:' + MONO + '"><div style="position:absolute;left:0;right:0;bottom:0;height:' + (T ? '34%' : '46%') + ';display:flex;align-items:flex-end;gap:' + (T ? 4 : 5) + 'px;opacity:0.3">' + bars + '</div>' + (T ? '' : '<div style="position:absolute;left:34px;top:28px;font-size:16px;font-weight:700">night radio</div>') + '<div style="position:absolute;left:' + (T ? 16 : 26) + 'px;top:' + (T ? 104 : 116) + 'px;font:400 ' + (T ? 146 : 206) + 'px/0.86 Anton,Impact,sans-serif;letter-spacing:-0.025em">94.1</div><div style="position:absolute;left:' + (T ? 20 : 34) + 'px;right:20px;bottom:' + (T ? 72 : 84) + 'px;display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;font-size:16px;font-weight:500;line-height:1.4">' + cta('#fff04a', '#0a0d5c', 0, MONO) + '<span style="color:#ffffff">Live from midnight</span></div></div>' }
+];
+const doc = (l) => ({ version: 1, ...this.msg('success', say, more), appearance: { background: l.bg, foreground: l.ink, accent: l.tone, radius: l.r, font: l.kind } });
+const page = (l) => { const e = this.html('position:absolute;inset:0;overflow:hidden', l.page); if (!g.calm) e.querySelectorAll('[data-bar]').forEach((b, i) => { const k = (n) => ({ transform: 'scaleY(' + (0.12 + 0.85 * Math.abs(Math.sin(i * 1.3 + n * 2.1))).toFixed(2) + ')' }); b.animate([k(0), k(1), k(2), k(3), k(0)], { duration: 2300 + (i % 5) * 260, iterations: Infinity, easing: 'ease-in-out' }); }); return e; };
+const wear = (n, l) => { n.card.style.fontFamily = l.font; };
+const read = this.text('position:absolute;z-index:6;left:' + (T ? 12 : 34) + 'px;bottom:' + (T ? 14 : 22) + 'px;display:flex;align-items:center;gap:' + (T ? 9 : 12) + 'px;height:38px;padding:0 15px 0 12px;border-radius:19px;background:rgba(12,10,16,0.82);color:#ffffff;font:500 14px/1 ' + SANS + ';white-space:nowrap'), dots = [0, 1, 2].map((i) => { const e = this.text('width:18px;height:18px;border-radius:50%;box-shadow:0 0 0 1.500px rgba(255,255,255,0.55);transition:background-color 700ms;margin-left:' + (i ? (T ? -4 : -5) : 0) + 'px'); return e; }), corner = this.n.el('span', ''), type = this.n.el('span', ''); read.append(...dots, corner, type); w.body.append(read);
+const tell = (l, soft) => { [l.bg, l.ink, l.tone].forEach((c, i) => { dots[i].style.backgroundColor = c; }); const set = () => { corner.textContent = l.r ? 'Corners ' + l.r : 'Square corners'; type.textContent = l.name; type.style.fontFamily = l.font; w.box.textContent = l.url; }; soft ? (this.n.say(corner, set), this.n.say(type, () => {})) : set(); };
+let now = page(looks[0]), n; w.body.prepend(now); tell(looks[0]); await g.wait(1000);
+const press = (e) => { const b = e.querySelector('[data-go]'); if (!g.calm) b.animate([{ transform: 'none' }, { transform: 'scale(0.92)' }, { transform: 'none' }], { duration: 320, easing: 'ease-out' }); }; press(now); await g.wait(260);
+n = this.card(w.body, doc(looks[0]), g, y); wear(n, looks[0]); n.card.style.transition = 'background-color 620ms,border-radius 620ms,box-shadow 620ms'; this.land(n); if (g.calm) return; await g.wait(2100);
+// the next site opens out from the card, and the card changes with it
+for (const l of [looks[1], looks[2], looks[0]]) {
+const e = page(l), cx = w.w - g.edge - n.card.offsetWidth / 2, cy = y + n.card.offsetHeight / 2, far = Math.hypot(cx, w.h - cy) + 40, c = ' at ' + cx + 'px ' + cy + 'px)'; now.after(e);
+const go = e.animate([{ clipPath: 'circle(0px' + c }, { clipPath: 'circle(' + far + 'px' + c }], { duration: 1050, easing: 'cubic-bezier(0.6,0,0.2,1)', fill: 'backwards' }), last = now; go.onfinish = () => last.remove(); now = e;
+n.draw(doc(l), true); wear(n, l); tell(l, true); n.card.animate([{ transform: 'none' }, { transform: 'scale(1.045)' }, { transform: 'none' }], { duration: 760, easing: 'ease-in-out' }); await g.wait(l === looks[0] ? 1500 : 3000);
+}
+},
+async language(g) {
+const all = [['en', 'English', 'Settings saved', 'They apply from now on', 'Language', ['Shop', 'Orders', 'Messages']], ['es', 'Español', 'Ajustes guardados', 'Se aplican desde ahora', 'Idioma', ['Tienda', 'Pedidos', 'Mensajes']], ['pt', 'Português', 'Definições guardadas', 'Aplicam-se a partir de agora', 'Língua', ['Loja', 'Encomendas', 'Mensagens']], ['fr', 'Français', 'Réglages enregistrés', 'Ils s’appliquent dès maintenant', 'Langue', ['Boutique', 'Commandes', 'Messages']], ['ja', '日本語', '設定を保存しました', '今から適用されます', '言語', ['ショップ', '注文', 'メッセージ']]];
+const T = g.thin, w = this.win(g.root, 0, 0, g.W, g.H, 'pottersrow.example/settings'), { nav } = this.shop(w, g, -1), pad = T ? 14 : 26, src = (k) => this.n.picture(FLAGS[k]);
+const title = this.at(this.text('font:600 27px/1.2 ' + SERIF + ';letter-spacing:-0.025em', 'Language'), pad, T ? 142 : 76); w.body.append(title);
+const rh = T ? 41 : 52, list = this.at(this.text(''), pad - 10, T ? 182 : 124, T ? g.W - 2 * pad + 20 : 250), glide = this.text('position:absolute;left:0;right:0;top:0;height:' + rh + 'px;border-radius:14px;background:#f4ece6;transition:transform 520ms ' + EASE); list.append(glide);
+const rows = all.map(([k, name]) => { const r = this.text('position:relative;display:flex;align-items:center;gap:14px;height:' + rh + 'px;padding:0 12px;font-size:17px;color:#5f5752;transition:color 300ms'), f = this.n.el('img', 'flex:none;width:' + (T ? 36 : 42) + 'px;height:' + (T ? 24 : 28) + 'px;border-radius:5px;box-shadow:0 0 0 0.500px rgba(20,14,10,0.35),0 3px 7px -2px rgba(20,14,10,0.35)'); f.src = src(k); f.alt = ''; r.append(f, this.text('', name)); list.append(r); return r; }); w.body.append(list);
+// a flag made of strips, so it can move like cloth
+const FW = T ? 0 : 330, FH = 220, N = 33, cloth = this.text('position:absolute;right:34px;top:176px;width:' + FW + 'px;height:' + FH + 'px;filter:drop-shadow(0 22px 22px rgba(40,20,10,0.28))'); let strips = [];
+if (!T) { w.body.append(cloth); for (let i = 0; i < N; i++) { const s = this.text('position:absolute;top:0;left:' + i * FW / N + 'px;width:' + (FW / N + 0.8) + 'px;height:100%'), a = 1.5 + i / N * 9, face = this.text('position:absolute;inset:0;background:url("' + src('en') + '") ' + -i * FW / N + 'px 0/' + FW + 'px ' + FH + 'px'), shade = this.text('position:absolute;inset:0;background:#1b0d08;opacity:0.06'); s.append(face, shade); cloth.append(s); strips.push([s, face]);
+if (!g.calm) { const time = { duration: 2800, iterations: Infinity, delay: -2800 + i * 74 - 2800, easing: 'linear' }, wave = Array.from({ length: 13 }, (_, k) => -Math.sin(k / 12 * Math.PI * 2)); s.animate(wave.map((v, k) => ({ transform: 'translateY(' + (v * a).toFixed(2) + 'px) skewY(' + (Math.atan(a * Math.cos(k / 12 * Math.PI * 2) * 0.166 / (FW / N)) * 57.3).toFixed(2) + 'deg)' })), time); shade.animate(wave.map((_, k) => ({ opacity: (0.03 + 0.17 * (i / N * 0.7 + 0.3) * (0.5 + 0.5 * Math.cos(k / 12 * Math.PI * 2))).toFixed(3) })), time); } } }
+let n; await g.wait(300);
+for (let i = 0; i < 6; i++) {
+const k = i % 5, [id, , a, b, head, names] = all[k]; glide.style.transform = 'translateY(' + k * rh + 'px)'; rows.forEach((r, j) => { r.style.color = j === k ? '#1d1a19' : '#5f5752'; r.style.fontWeight = j === k ? 600 : 400; }); const doc = { version: 1, ...this.msg('success', a, b) };
+if (n) { this.n.say(title, () => { title.textContent = head; }); [...nav.children].forEach((e, j) => this.n.say(e, () => { e.textContent = names[j]; })); strips.forEach(([s, old], j) => { const f = old.cloneNode(); f.style.backgroundImage = 'url("' + src(id) + '")'; old.after(f); strips[j][1] = f; f.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: j * 13, fill: 'backwards' }).onfinish = () => old.remove(); }); this.turn(n, doc); }
+else { n = this.card(w.body, doc, g); this.land(n); } if (g.calm) return; await g.wait(i ? 1800 : 1500);
+}
+}
+};
+renderVals() { return { mount: this.mount }; }
+render() {
+const v = this.renderVals();
+return (<div ref={v.mount} style={{ fontFamily: "Inter, system-ui, sans-serif", position: "relative", width: "100%", height: "100%", minHeight: "330px" }} />);
+}
 }

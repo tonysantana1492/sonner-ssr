@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 const folder = "/sonner-ssr/";
 const root = new URL("../../", import.meta.url).pathname;
 const pages = { Main: "index.html", Playground: "playground.html", Docs: "docs/index.html" };
-const types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", webp: "image/webp", jpg: "image/jpeg", json: "application/json", xml: "application/xml", txt: "text/plain" };
+const types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", webp: "image/webp", jpg: "image/jpeg", json: "application/json", xml: "application/xml", txt: "text/plain", woff2: "font/woff2" };
 const server = createServer((request, response) => {
   try {
     const { pathname } = new URL(request.url, "http://x");

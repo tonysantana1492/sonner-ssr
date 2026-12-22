@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>Sonner SSR releases</title>
+<link>https://tonysantana1492.github.io/sonner-ssr/</link>
+<description>What changes in each version of Sonner SSR.</description>
+<language>en</language>
+<lastBuildDate>Tue, 22 Dec 2026 16:54:28 GMT</lastBuildDate>
+<atom:link href="https://tonysantana1492.github.io/sonner-ssr/feed.xml" rel="self" type="application/rss+xml"/>
+<item>
+<title>Sonner SSR 2.4.0</title>
+<link>https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.4.0</link>
+<guid isPermaLink="true">https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.4.0</guid>
+<pubDate>Tue, 22 Dec 2026 16:54:28 GMT</pubDate>
+<description>&lt;ul>&lt;li>appearance.glow lights a notification as it arrives. Threads of light run round the outline from the side that faces the page, a halo swells where they meet, and the card comes into focus inside. It uses the color of the type or your accent, works in React and in the Web Component, and runs once per card. An update that arrives in the middle keeps the light on the new card.&lt;/li>&lt;li>The light adds no dependency. It is a canvas that removes itself after 920 ms, is hidden from assistive technology and never takes a click. appearance.still and the reduced motion preference turn it off.&lt;/li>&lt;li>divider: true on an actions block draws a line between the content and the buttons. Without it there is no line, as before.&lt;/li>&lt;li>The coding agent prompt no longer names an old package version.&lt;/li>&lt;/ul></description>
+</item>
+<item>
+<title>Sonner SSR 2.3.0</title>
+<link>https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.3.0</link>
+<guid isPermaLink="true">https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.3.0</guid>
+<pubDate>Tue, 22 Dec 2026 14:36:36 GMT</pubDate>
+<description>&lt;ul>&lt;li>JSON notifications now move between states. When an update arrives with the same ID, the card grows from its previous height, unchanged parts glide to their new place and only changed content crossfades. This applies to React and to the Web Component, including flows, SSE and WebSocket updates.&lt;/li>&lt;li>Numbers and progress bars update in place, so a live percentage stays readable. Updates that arrive less than 400 ms apart swap their text without a fade.&lt;/li>&lt;li>Web Component cards arrive from their screen edge and fade out when dismissed. A swiped card leaves in the direction of the swipe, and the rest of the stack closes the gap.&lt;/li>&lt;li>Expanded sections settle one after another. A quick action with close: false confirms on the button itself.&lt;/li>&lt;li>appearance.still and the reduced motion preference turn all of this off. No JSON changes are required.&lt;/li>&lt;li>The Web Component keeps a dismissed card in its shadow root for 260 ms while it fades. The card is inert, hidden from assistive technology and no longer matches [data-sonner-toast].&lt;/li>&lt;/ul></description>
+</item>
+<item>
+<title>Sonner SSR 2.2.5</title>
+<link>https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.2.5</link>
+<guid isPermaLink="true">https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.2.5</guid>
+<pubDate>Sun, 20 Dec 2026 04:44:01 GMT</pubDate>
+<description>&lt;ul>&lt;li>Design interactive notifications with text fields, choices, ratings and checkboxes. Export JSON or copy the design to your coding agent.&lt;/li>&lt;li>Approve or reject a task, follow progress over SSE and reopen it from the searchable Inbox. Restore checkpoints with the optional store interface and SQLite example.&lt;/li>&lt;li>Use the local Qwen Studio to ask free-form questions, request measurements or review a new note before saving it. GitHub Pages hosts the interactive editor and simulation. Real model inference runs locally.&lt;/li>&lt;li>Compare browser entry sizes with npm run bench:compare. The agent and Inbox modules are optional.&lt;/li>&lt;/ul></description>
+</item>
+<item>
+<title>Sonner SSR 2.2.0</title>
+<link>https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.2.0</link>
+<guid isPermaLink="true">https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.2.0</guid>
+<pubDate>Sun, 20 Dec 2026 03:56:38 GMT</pubDate>
+<description>&lt;ul>&lt;li>Added ten editable demo templates, including two timed AI jobs. The agent handoff includes the design, styles and a React reference renderer.&lt;/li>&lt;li>Added behavior.startExpanded, independent touch and hover stack controls, swipe dismissal, and an inset countdown glow. Fixed rich color precedence and preserved spacing around filled action buttons.&lt;/li>&lt;li>Added a searchable template gallery, compressed editable links, optional design token matching, visual regression checks and four runnable backend examples.&lt;/li>&lt;li>Added flow documents, live SSE jobs, WebSocket integration, smart queues, channel adapters, DevTools and optional agent tooling.&lt;/li>&lt;li>Added global modal live-region routing, heap regression tests, Sonner client API coverage, custom JSX, cancel actions, async promise formatters and bounded text history. Dismissal callbacks receive the toast object.&lt;/li>&lt;li>Added optional JSON server notifications, a v1 schema, SVG and URL icons, template variables and playground import/export.&lt;/li>&lt;li>Replaced the external Sonner dependency with a React renderer, bounded queue and scoped viewports. Existing client imports must use the same store as the viewport.&lt;/li>&lt;li>Added Studio presets, expandable actions, design sharing, client updates and optional session history.&lt;/li>&lt;li>Added setup, migration and diagnostics commands, local redirect helpers and promise notifications.&lt;/li>&lt;li>See the renderer report for the compatibility changes, browser coverage and manual checks.&lt;/li>&lt;/ul></description>
+</item>
+<item>
+<title>Sonner SSR 2.0.0</title>
+<link>https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.0.0</link>
+<guid isPermaLink="true">https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.0.0</guid>
+<pubDate>Sat, 19 Dec 2026 07:11:17 GMT</pubDate>
+<description>&lt;ul>&lt;li>Breaking: removed the embedded renderer, global queue, inline script, CommonJS entry and bundled stylesheet.&lt;/li>&lt;li>Added signed flash cookies, optional tenant/session binding, form state, custom adapters and Next.js integration.&lt;/li>&lt;li>Added opt-in duplicate grouping, delivery hooks, per-kind durations and responsive Sonner viewport options.&lt;/li>&lt;li>Added a single Notifications layout component and direct npm installation from Git.&lt;/li>&lt;li>A full pending queue now returns null. Coalesced events stay consumed and the client uses server timestamps for verified messages.&lt;/li>&lt;li>Updated test dependencies to Next.js 16.5.3 and Sonner 2.0.8.&lt;/li>&lt;li>Included a packed-consumer demo and CI checks.&lt;/li>&lt;/ul></description>
+</item>
+</channel>
+</rss>
