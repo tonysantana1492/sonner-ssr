@@ -82,7 +82,7 @@ const search = async () => {
     if (one(/rel="canonical" href="([^"]+)/) !== site + file.replace(/(^|\/)index\.html$/, "$1")) bad.push(file + " canonical");
     if (/fonts\.g(oogleapis|static)\.com/.test(html)) bad.push(file + " fonts");
   }
-  ok("each page has its own title, description and picture", [titles, about, pictures].every((s) => s.size === files.length && !s.has(undefined)), [titles.size, about.size, pictures.size].join());
+  ok("each page has its own title and description, and all share one picture", [titles, about].every((s) => s.size === files.length && !s.has(undefined)) && pictures.size === 1 && !pictures.has(undefined), [titles.size, about.size, pictures.size].join());
   ok("facts, canonical and own fonts", !bad.length, bad.join("|"));
   const map = [...text("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc><lastmod>(\d{4}-\d\d-\d\d)<\/lastmod>/g)];
   ok("sitemap has every page and its date", map.length === files.length, map.length);

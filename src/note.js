@@ -1,4 +1,5 @@
 import { asset } from "./asset.js";
+import { ART } from "./welcome.js";
 import { ROLL, roll, sameWords } from "./roll.js";
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)', TIME = 520;
 export const local = (path) => (path.startsWith("/img/") ? asset(path) : path);
@@ -35,7 +36,7 @@ if (b.kind === 'description' || b.kind === 'text') return text(b, 'font-size:14.
 if (b.kind === 'badge') { const e = text({ ...b, color: null }, 'flex:none;padding:2px 7px;border-radius:6px;font-size:12px;line-height:1.35;font-weight:600'); const c = b.color ?? look.accent; e.style.color = dark || own ? look.ink : c; e.style.background = 'color-mix(in srgb, ' + c + ' ' + (dark ? 45 : 13) + '%, transparent)'; return e; }
 if (b.kind === 'icon' || b.kind === 'avatar' || b.kind === 'image') {
 const signs = { success: ['#1fa855', 'M9.500 16.500l4.500 4.500 9-10'], error: ['#e03e36', 'M11 11l10 10M21 11 11 21'], warning: ['#f0940c', 'M16 9v8.500M16 22.500h.01'], info: ['#1f7cf0', 'M16 15v8M16 9.500h.01'] };
-const wide = b.kind === 'image' && (b.size ?? 0) >= 200, file = this.files[b.url], size = b.size ?? (b.kind === 'image' ? 120 : 32);
+const wide = b.kind === 'image' && (b.size ?? 0) >= 200, file = this.files[b.url] ?? ART[b.url], size = b.size ?? (b.kind === 'image' ? 120 : 32);
 const e = this.el('img', wide ? 'display:block;width:100%;border-radius:' + Math.max(4, (a.radius ?? 22) - pad + 3) + 'px;object-fit:cover' : 'display:block;flex:none;width:' + size + 'px;height:' + size + 'px;object-fit:cover;border-radius:' + (b.kind === 'avatar' ? '50%' : b.kind === 'image' ? Math.round(size / 5) + 'px' : '0'));
 if (file?.[1]) e.style.aspectRatio = file[1];
 e.alt = b.alt ?? ''; e.draggable = false;
@@ -89,7 +90,7 @@ const photo = doc.content[0]?.kind === 'image' && (doc.content[0].size ?? 0) >= 
 rowOf(inner, doc.content); if (photo && inner.children[1]) inner.children[1].style.marginTop = '12px';
 if (doc.expanded) inner.append(fold('Show details', doc.expanded, !!doc.behavior?.startExpanded));
 if (doc.behavior?.closeButton) {
-const x = this.el('button', 'position:absolute;right:0;top:0;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;cursor:pointer;opacity:0.7'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.append(this.line('M6 6l8 8M14 6l-8 8', 17, photo ? '#14171c' : own ?? (dark ? '#d6d9df' : '#5b626d'), 1.700)); x.onclick = () => this.owner.leave(this); inner.style.position = 'relative'; if (!photo) inner.children[0].style.paddingRight = '28px'; else x.style.top = '8px', x.style.right = '8px', x.style.background = 'rgba(255,255,255,0.75)', x.style.borderRadius = '50%', x.style.transform = 'scale(0.75)'; inner.append(x);
+const x = this.el('button', 'position:absolute;right:0;top:0;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;cursor:pointer;opacity:0.7'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.append(this.line('M6 6l8 8M14 6l-8 8', 17, photo ? '#14171c' : own ?? (dark ? '#d6d9df' : '#5b626d'), 1.700)); x.onclick = () => this.owner.leave(this); inner.style.position = 'relative'; if (!photo) inner.children[0].style.paddingRight = '28px'; else x.style.top = '13px', x.style.right = '13px', x.style.background = 'rgba(255,255,255,0.75)', x.style.borderRadius = '50%', x.style.transform = 'scale(0.75)'; inner.append(x);
 }
 return { inner, look, a };
 }

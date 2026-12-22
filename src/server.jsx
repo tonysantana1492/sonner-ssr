@@ -5,7 +5,7 @@ import { Docs } from "./Docs.jsx";
 import { Home } from "./Home.jsx";
 import { NotFound } from "./NotFound.jsx";
 import { Playground } from "./Playground.jsx";
-import { pictureOf, shareOf } from "./share.js";
+import { picture, pictureSays } from "./share.js";
 
 const views = { home: <Home />, playground: <Playground />, lost: <NotFound /> };
 
@@ -39,4 +39,4 @@ const list = [
   })),
 ];
 
-export const pages = list.map((p) => ({ ...p, picture: pictureOf(p.file), card: shareOf(p.file, p.name) }));
+export const pages = list.map((p) => ({ ...p, picture, pictureSays }));
