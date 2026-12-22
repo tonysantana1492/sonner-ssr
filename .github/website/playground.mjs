@@ -217,5 +217,12 @@ const twice = async () => {
   await k.wait(300);
   ok("deleting a block keeps the keyboard", await k.p.evaluate(() => !!document.activeElement.closest("[data-block]")), await at());
 };
-await run({ twice, vibrate, canvas: canvas(1440, 1000), phoneCanvas: canvas(390, 844, { hasTouch: true }), options, wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
+const reach = async () => {
+  for (const width of [760, 768, 820, 919, 920]) {
+    const k = await start(width, 1000), r = await k.p.getByRole("button", { name: "Send it" }).boundingBox();
+    ok(width + " the button to send is on the screen", r.x >= 24 && r.x + r.width <= width - 23, JSON.stringify(r));
+    await k.p.close();
+  }
+};
+await run({ twice, reach, vibrate, canvas: canvas(1440, 1000), phoneCanvas: canvas(390, 844, { hasTouch: true }), options, wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
 await end();
