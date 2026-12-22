@@ -80,3 +80,4 @@
 @media (max-width:759px){.sendrow{flex-wrap:wrap}.send{flex:1 1 100%;justify-content:space-between}.send .fly{order:3;flex:1 1 100%;width:100%}.chip{flex:1 1 0;justify-content:center;padding:0 8px}.send{flex-wrap:wrap}}
 .unfelt{margin:0 0 14px;color:#4b515c;font-size:15px;line-height:1.4;text-align:right}@media (max-width:759px){.unfelt{text-align:left}}
 @media (max-width:759px){.send{display:grid;grid-template-columns:1fr 1fr}.send .seat6{width:100%}.send .fly{grid-column:1/-1}}
+@media (min-width:760px) and (max-width:919px){.sendrow{flex-wrap:wrap}.send{flex:1 1 100%}.send .fly{margin-left:auto}}
