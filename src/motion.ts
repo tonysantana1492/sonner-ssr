@@ -1,7 +1,16 @@
 // Carry one card into its next state. Shared by the React JSON host and the Web Component.
 export const EASE = 'cubic-bezier(.22,1,.36,1)';
 export const TIME = 520;
-type Part = { el: HTMLElement; x: number; y: number; w: number; h: number; sign: string; value: number | undefined };
+type Part = {
+  el: HTMLElement;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  sign: string;
+  value: number | undefined;
+  flow: CSSNumberish | null | undefined;
+};
 export interface Shot {
   ghost: HTMLElement;
   parts: Map<string, Part>;
@@ -53,6 +62,7 @@ function measure(panel: HTMLElement) {
         el.querySelector('img')?.src ??
         el.querySelector('path')?.getAttribute('d') + (el.textContent as string).replace(/\d+/g, '0'),
       value: el.querySelector('progress')?.value,
+      flow: el.querySelector('progress')?.getAnimations?.()[0]?.startTime,
     });
   }
   return parts;
@@ -127,6 +137,9 @@ export function morph(panel: HTMLElement, { ghost, parts, h, paint: from, busy }
         void getComputedStyle(meter, '::-webkit-progress-value').width;
         meter.value = n.value as number;
       }
+      // A new element would start its light again. Keep the pace of the one it replaces.
+      const flow = meter?.getAnimations()[0];
+      if (flow && o.flow) flow.startTime = o.flow;
     } else if (!busy)
       play(
         n.el,

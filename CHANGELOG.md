@@ -13,6 +13,7 @@ Live jobs and server
 
 Cards
 
+- Light runs along a progress bar while the work goes on, so a job that takes long between two numbers never looks finished. It rests at 100, on errors and warnings, and with reduced motion.
 - JSON cards and plain toasts share one stack per position, whatever their theme, limit or mobile position. They no longer cover each other.
 - The `id` of a document names its card in React too, so sending it again updates the card.
 - A live card that someone closes stays closed until the next state or the result.

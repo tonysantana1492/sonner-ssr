@@ -207,6 +207,49 @@ try {
       assert.deepEqual(result, { moving: 0, ghost: false, value, text: true }, name + ' ticks in place');
     }
 
+    // Between two numbers light keeps running along the bar, the same light from one number to the next.
+    const flow = (page) =>
+      page.evaluate((name) => {
+        const [run] = window.panels(name)[0].querySelector('progress').getAnimations();
+        return run ? [run.playState, run.effect.getTiming().iterations === Infinity, run.startTime] : [];
+      }, name);
+    await call(page, name, 'tick', doc('order', 'info', 'Uploading', progress(42)));
+    await settle(page);
+    const running = await flow(page);
+    assert.deepEqual(running.slice(0, 2), ['running', true], name + ' keeps the bar alive while it waits');
+    // Held at two moments, the filled part and the rest must both look different: Firefox and WebKit draw them apart.
+    const bar = page.locator('progress');
+    const strip = async (time) => {
+      await bar.evaluate((el, time) => {
+        const [run] = el.getAnimations();
+        run.pause();
+        run.currentTime = time;
+      }, time);
+      const { x, y, width, height } = await bar.boundingBox();
+      const half = (from, to) =>
+        page.screenshot({ clip: { x: x + width * from, y, width: width * (to - from), height } });
+      return [await half(0.06, 0.4), await half(0.45, 1)];
+    };
+    const [early, late] = [await strip(200), await strip(1100)];
+    assert.ok(!early[0].equals(late[0]), name + ' moves light over the filled part');
+    assert.ok(!early[1].equals(late[1]), name + ' moves light over the rest');
+    await bar.evaluate(async (el) => {
+      const [run] = el.getAnimations();
+      run.play();
+      await run.ready;
+    });
+    const before = (await flow(page))[2];
+    await call(page, name, 'tick', doc('order', 'info', 'Uploading', progress(43)));
+    await settle(page);
+    assert.equal((await flow(page))[2], before, name + ' does not restart the light on a tick');
+    // Nothing runs once it is full, or when the card says it stopped.
+    await call(page, name, 'tick', doc('order', 'info', 'Uploading', progress(100)));
+    await settle(page);
+    assert.deepEqual(await flow(page), [], name + ' rests when full');
+    await call(page, name, 'show', { ...doc('order', 'info', 'Stopped', progress(62)), type: 'error' });
+    await settle(page);
+    assert.deepEqual(await flow(page), [], name + ' rests on an error');
+
     // A burst always ends on the last state, without leftovers.
     await page.evaluate(
       ([name, docs]) => {
@@ -311,6 +354,9 @@ try {
     await call(quiet, name, 'show', doc('quiet', 'info', 'Before', [], lit));
     assert.deepEqual(await instant(quiet, 'quiet', lit), [0, 0, true]);
     assert.equal(await lights(quiet), 0);
+    await call(quiet, name, 'show', doc('quiet', 'info', 'Uploading', progress(42)));
+    await quiet.evaluate((name) => window.says(name, '42% uploaded'), name);
+    assert.deepEqual(await flow(quiet), [], name + ' keeps the bar still with reduced motion');
     await call(quiet, name, 'dismiss');
     await quiet.waitForTimeout(50);
     assert.equal(await count(quiet, name), 0);
