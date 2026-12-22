@@ -1,0 +1,19 @@
+.skill{display:flex;flex-wrap:wrap;gap:22px 44px;box-sizing:border-box;margin-top:20px;padding:26px 28px 28px;border-radius:24px;background:rgba(13,16,24,.9);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.22),0 40px 80px -30px rgba(2,12,18,.7);color:#fff;font-size:17px;line-height:1.5}
+.skill-about{flex:1 1 320px;min-width:0}
+.skill h3{margin:0;font-size:clamp(23px,2.1vw,30px);line-height:1.15;font-weight:600;letter-spacing:-.025em;text-wrap:balance}
+.skill p{margin:10px 0 0;color:#c9cede;text-wrap:pretty}
+.skill a{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;color:#fff;text-underline-offset:4px}
+.skill-ways{flex:1.5 1 480px;min-width:0}
+.skill-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.skill button{font:500 16px -apple-system,BlinkMacSystemFont,'Inter',system-ui,sans-serif;border:0;cursor:pointer}
+.skill-tabs button{min-height:44px;padding:0 15px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;transition:background-color 200ms,color 200ms}
+.skill-tabs button:hover{background:rgba(255,255,255,.18)}
+.skill-tabs button[aria-pressed=true]{background:#fff;color:#14171c}
+.skill-do{display:flex;flex-direction:column;justify-content:center;gap:8px;min-height:112px;margin-top:14px}
+.skill .skill-line{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:8px 8px 8px 18px;border-radius:14px;background:rgba(255,255,255,.08);color:#fff;text-align:left;transition:background-color 200ms}
+.skill .skill-line:hover{background:rgba(255,255,255,.15)}
+.skill-line code{flex:1;min-width:0;font:500 15px/1.4 'JetBrains Mono',ui-monospace,monospace;overflow-wrap:anywhere}
+.skill-line span{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:rgba(255,255,255,.1)}
+.skill .fly{align-self:flex-start;width:auto;min-width:264px;min-height:56px;padding:0 26px;gap:11px;font-size:18px;font-weight:600}
+.skill-ways>p{min-height:51px;font-size:16px}
+@media (max-width:480px){.skill{padding:22px 20px 24px}.skill .fly{width:100%}.skill-do{min-height:148px}.skill-ways>p{min-height:96px}}

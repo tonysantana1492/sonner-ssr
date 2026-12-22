@@ -3894,6 +3894,28 @@
       "at": "ai"
      },
      {
+      "h": "Or install the skill"
+     },
+     {
+      "p": "The skill teaches your assistant which message fits each moment, how to send it from your server and what to avoid. It lives in the same repository as the code, so it matches the latest version."
+     },
+     {
+      "code": [
+       [
+        "Claude Code",
+        "/plugin marketplace add tonysantana1492/sonner-ssr\n/plugin install sonner-ssr@sonner-ssr"
+       ],
+       [
+        "Cursor, Codex and others",
+        "npx skills add tonysantana1492/sonner-ssr"
+       ]
+      ],
+      "at": "ai"
+     },
+     {
+      "p": "Then ask for what you want: “show a message after an order is saved”."
+     },
+     {
       "h": "Give it tools"
      },
      {

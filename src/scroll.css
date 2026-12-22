@@ -1,0 +1,11 @@
+/* With a mouse the page draws its own scroll bar, in scroll.js. Touch screens keep theirs, which already hides. */
+@media (hover:hover) and (pointer:fine){
+.own,.own *{scrollbar-width:none!important}
+.own::-webkit-scrollbar,.own ::-webkit-scrollbar{display:none}
+}
+.bar{position:fixed;z-index:70;opacity:0;pointer-events:none;transition:opacity 320ms}
+.bar[data-on]{opacity:1;pointer-events:auto;transition-duration:140ms}
+.bar i{position:absolute;top:0;right:3px;width:4px;border-radius:4px;background:rgba(122,130,146,.5);transition:width 180ms cubic-bezier(.22,1,.36,1),height 180ms cubic-bezier(.22,1,.36,1),background-color 180ms}
+.bar:hover i,.bar[data-held] i{width:8px;background:rgba(108,117,134,.82)}
+.bar-x i{top:auto;right:auto;left:0;bottom:3px;width:auto;height:4px}
+.bar-x:hover i,.bar-x[data-held] i{width:auto;height:8px}
