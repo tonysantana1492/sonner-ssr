@@ -1,0 +1,56 @@
+// Serves the built site and opens pages for the tests. Any page error fails the run.
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+const root = new URL("../../", import.meta.url).pathname;
+const pages = { Main: "index.html", Playground: "playground.html", Docs: "docs/index.html" };
+const types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", webp: "image/webp", jpg: "image/jpeg", json: "application/json", xml: "application/xml", txt: "text/plain" };
+const server = createServer((request, response) => {
+  try {
+    let path = decodeURIComponent(new URL(request.url, "http://x").pathname).slice(1);
+    if (!path || path.endsWith("/")) path += "index.html";
+    if (path.includes("..")) throw Error("path");
+    const body = readFileSync(root + path);
+    response.setHeader("content-type", types[path.split(".").pop()] ?? "application/octet-stream");
+    response.end(body);
+  } catch {
+    response.statusCode = 404;
+    response.end();
+  }
+}).listen(0, "127.0.0.1");
+await new Promise((done) => server.once("listening", done));
+export const base = process.env.SITE_URL ?? `http://127.0.0.1:${server.address().port}/`;
+const browser = await chromium.launch();
+let failed = 0;
+export const ok = (name, pass, detail = "") => {
+  if (!pass) failed++;
+  console.log(pass ? "ok  " : "FAIL", name, pass ? "" : detail);
+};
+export const open = async (name, width, height = 900, options = {}) => {
+  const page = await browser.newPage({ viewport: { width, height }, ...options });
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (e) => ok(name + " page error", false, e.message));
+  page.on("response", (r) => r.status() >= 400 && ok("missing file", false, r.url()));
+  await page.goto(base + (pages[name] ?? name));
+  await page.waitForFunction(() => Object.keys(document.getElementById("app") ?? {}).some((k) => k.startsWith("__react")) || !document.getElementById("app"));
+  await page.waitForTimeout(1500);
+  return page;
+};
+// Runs the named checks, or all of them, a few at a time so timings stay honest.
+export const run = async (checks, width = 3) => {
+  const names = process.argv.slice(2).filter((n) => checks[n]);
+  const queue = names.length ? names : Object.keys(checks);
+  const worker = async () => {
+    for (let name; (name = queue.shift()); )
+      await checks[name]().catch((e) => ok(name, false, e.message.slice(0, 500)));
+  };
+  await Promise.all(Array.from({ length: width }, worker));
+};
+export const end = async () => {
+  await browser.close();
+  server.close();
+  if (failed) {
+    console.log(failed + " failed");
+    process.exitCode = 1;
+  }
+};

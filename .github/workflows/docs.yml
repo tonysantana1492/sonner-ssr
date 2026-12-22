@@ -24,7 +24,7 @@ jobs:
       - run: |
           npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.2.5 react@19.2.9 react-dom@19.2.9 playwright@1.66.1
           npx playwright install --with-deps chromium
-      - run: node .github/site/${{ matrix.suite }}.mjs
+      - run: node .github/website/${{ matrix.suite }}.mjs
   studio:
     runs-on: ubuntu-latest
     timeout-minutes: 12
