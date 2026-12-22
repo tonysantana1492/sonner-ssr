@@ -20,7 +20,7 @@ try {
       errors.push(e.message);
       console.error(e);
     });
-    await p.goto(process.env.STUDIO_URL || "http://127.0.0.1:3180/");
+    await p.goto(process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html");
     const run = p.locator("#run");
     const cards = p.locator(
       '[data-toaster-id="try-demo"] [data-sonner-toast]:not([inert])',

@@ -7,7 +7,7 @@ try {
   });
   page.setDefaultTimeout(4500);
   const read = () => page.evaluate(() => navigator.clipboard.readText());
-  await page.goto("http://127.0.0.1:3180/#playground");
+  await page.goto("http://127.0.0.1:3180/studio.html#playground");
   await page.selectOption("[name=variant]", "compact");
   await page.fill("[name=message]", 'Guardado "éxito" 🎉');
   await page.locator(".tuning summary").click();

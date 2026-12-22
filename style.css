@@ -1559,3 +1559,10 @@ main>section[hidden]{display:none!important}
 .ag-task details p,.ag-task small{font-size:12px;color:var(--text)}
 .ag-task p{overflow-wrap:anywhere}
 .ag-task .ag-request{max-height:6em;overflow:auto;white-space:pre-wrap;border-left:3px solid var(--iris);padding:3px 10px}
+/* Studio page chrome */
+.studio-page .site-links [aria-current]{text-decoration:underline;text-underline-offset:6px}
+.studio-page #lab-heading{font-size:clamp(28px,4vw,40px);letter-spacing:-.03em;margin:0}
+.studio-page .lab-title{margin-bottom:18px}
+.studio-page .studio-lead{margin:8px 0 0;max-width:62ch}
+.studio-page #playground{padding-top:36px;border:0}
+.studio-page #run{position:static;margin:0;transform:none;background:transparent;color:inherit;box-shadow:none;border:1px solid var(--line)}

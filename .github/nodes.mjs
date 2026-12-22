@@ -13,7 +13,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(
-    (process.env.STUDIO_URL || "http://127.0.0.1:3180/") + "#playground?flow=1",
+    (process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html") + "#playground?flow=1",
   );
   const s = page.locator(".fs");
   const click = (name) => s.getByRole("button", { name, exact: true }).click();
@@ -210,7 +210,7 @@ try {
     });
   });
   await local.goto(
-    (process.env.STUDIO_URL || "http://127.0.0.1:3180/") + "#playground",
+    (process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html") + "#playground",
   );
   await local.locator("#notice-studio").waitFor();
   await local.evaluate(

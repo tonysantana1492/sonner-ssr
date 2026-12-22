@@ -8,7 +8,7 @@ try {
   });
   p.setDefaultTimeout(4500);
   p.on("pageerror", (e) => console.error(e.message));
-  await p.goto("http://127.0.0.1:3180/#playground");
+  await p.goto("http://127.0.0.1:3180/studio.html#playground");
   const read = () => p.evaluate(() => navigator.clipboard.readText());
   await p.click("#open-json");
   const example = JSON.parse(

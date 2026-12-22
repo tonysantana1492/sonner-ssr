@@ -9,7 +9,7 @@ try {
   page.setDefaultTimeout(3500);
   page.on("pageerror", (e) => console.error(e));
   const read = () => page.evaluate(() => navigator.clipboard.readText());
-  await page.goto("http://127.0.0.1:3180/#playground");
+  await page.goto("http://127.0.0.1:3180/studio.html#playground");
   await page.getByLabel("Quick actions", { exact: true }).check();
   await page.getByLabel("Label", { exact: true }).fill("Abrir proyecto");
   await page.getByLabel("URL", { exact: true }).fill("/proyecto");

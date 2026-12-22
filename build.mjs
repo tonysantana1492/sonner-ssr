@@ -12,7 +12,11 @@ const licenses = deps
       name + "\n" + readFileSync("node_modules/" + name + "/LICENSE", "utf8"),
   )
   .join("\n\n");
-writeFileSync("licenses.txt", licenses);
+const photos = `Photos
+The portraits in img/ come from Unsplash under the Unsplash License (https://unsplash.com/license):
+photo-1494790108377-be9c29b29330, photo-1539571696357-5a69c17a67c6, photo-1507003211169-0a1dd7228f2d.
+`;
+writeFileSync("licenses.txt", licenses + "\n\n" + photos);
 for (const file of ["web.js", "notification.schema.json", "flow.schema.json"])
   writeFileSync(file, readFileSync("node_modules/sonner-ssr/dist/" + file));
 // Ship the same renderer as the preview in the agent handoff. No private package imports.

@@ -12,7 +12,7 @@ try {
   p.setDefaultTimeout(4500);
   p.on("pageerror", console.error);
   await p.goto(
-    (process.env.STUDIO_URL || "http://127.0.0.1:3180/") + "#playground",
+    (process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html") + "#playground",
   );
   const read = () => p.evaluate(() => navigator.clipboard.readText());
   const option = p.getByRole("checkbox", { name: "Start expanded" });

@@ -1,65 +1,91 @@
-name: Documentation and quick start
+name: Website
 on:
   push:
+    branches: [gh-pages]
+  pull_request:
     branches: [gh-pages]
 permissions:
   contents: read
 jobs:
-  browser:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [routes, home, docs, playground]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: |
+          npm install --no-save --no-audit --no-fund --ignore-scripts sonner-ssr@2.2.5 react@19.2.9 react-dom@19.2.9 playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - run: node .github/site/${{ matrix.suite }}.mjs
+  studio:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: |
           npm install --no-save --no-audit --no-fund playwright@1.66.1
           npx playwright install --with-deps chromium
-      - name: Check the site and extract live examples
-        env:
-          VISUAL_REVIEW: ${{ contains(github.event.head_commit.message, '[visual]') && '1' || '' }}
+      - name: Check the Studio
         run: |
           python3 -m http.server 3180 --bind 127.0.0.1 >/dev/null 2>&1 &
-          node .github/check.mjs
-          node .github/design.mjs
-          node .github/quick.mjs
-          node .github/start-expanded.mjs
-          node .github/try-demo.mjs
-          node .github/demo-templates.mjs
-          node .github/json.mjs
-          node .github/flow.mjs
-          node .github/nodes.mjs
-          node .github/library.mjs
+          for test in studio design quick start-expanded try-demo demo-templates json flow nodes library; do
+            echo "$test"
+            node .github/$test.mjs
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: documentation-previews
+          name: studio-previews
           path: '*.png'
-      - name: Build an independent Next.js app from the documented code
+  consumer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.1
+          npx playwright install --with-deps chromium
+          node .github/consumer.mjs write
+      - name: Build a Next.js app from the quick start
         working-directory: consumer
         env:
           NEXT_TELEMETRY_DISABLED: '1'
         run: |
           npm init -y
-          npm install --no-audit --no-fund next@16.5.3 react@19.2.9 react-dom@19.2.9 typescript@5.9.3 @types/node@20 @types/react@19 @types/react-dom@19
-          npm install --no-audit --no-fund "$(cat install-url)"
+          npm install --no-audit --no-fund next@16.5.3 react@19.2.9 react-dom@19.2.9 typescript@5.9.3 @types/node@20 @types/react@19 @types/react-dom@19 sonner-ssr@2.2.5
           export SONNER_SSR_SECRET=$(openssl rand -hex 32)
           npx next build --webpack
           npx next start -p 3100 &
           curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://localhost:3100/ >/dev/null
-          node ../.github/check.mjs example
+          node ../.github/consumer.mjs
   published:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Verify the live GitHub Pages files over HTTPS
         run: |
-          for asset in backends.zip index.html style.css app.js mark.svg runtime.js web.js primitives.mjs licenses.txt hero.webp presets.css presets.mjs llms.txt playground.mjs showcase.jsx agent-studio.jsx demo-card.jsx template-editor.jsx quick.mjs editor.mjs design.mjs example.json notification.schema.json flow.schema.json flow.jsx graph.jsx additions.jsx share.mjs local-vision.mjs match.mjs vision-card.mjs; do
+          for asset in $(git ls-files | grep -vE '^(\.|src/|LICENSE)'); do
             for attempt in {1..30}; do
               if curl --max-time 10 -fsSL "https://tonysantana1492.github.io/sonner-ssr/$asset?rev=$GITHUB_SHA" -o "$RUNNER_TEMP/public" && cmp -s "$asset" "$RUNNER_TEMP/public"; then
                 echo "Verified $asset"
