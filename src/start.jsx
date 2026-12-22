@@ -1,9 +1,11 @@
 import { Component } from "react";
 import { hydrateRoot } from "react-dom/client";
+import { ownScroll } from "./scroll.js";
 
 class Page extends Component {
   componentDidMount() {
     document.documentElement.classList.remove("wait");
+    ownScroll();
   }
   render() {
     return this.props.children;

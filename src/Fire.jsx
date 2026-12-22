@@ -6,6 +6,7 @@ import { Ink } from "./ink.js";
 
 export class Fire extends Component {
 notes = {};
+most = 3;
 hues = { success: [[22, 150, 74], [78, 206, 128], [22, 178, 176]], error: [[214, 52, 44], [255, 122, 104], [236, 72, 132]], warning: [[228, 132, 8], [255, 190, 84], [240, 96, 60]], info: [[24, 116, 224], [96, 190, 255], [132, 92, 255]] };
 mount = (el) => {
 if (!el || this.layer === el) return; this.layer = el; this.board = !('shot' in this.props); this.pen = new Note(this);
@@ -36,7 +37,7 @@ back(rect, code) {
 const land = () => this.speak(code, 'Received', '#ffd08a'); if (this.pen.calm() || !this.seenBar() || document.hidden) return land(); const m = this.mouth(), to = [m[12][0], m[0][1]], y = this.docked && rect.y > to[1] ? rect.y + 10 : rect.y + rect.h - 10, starts = Array.from({ length: 16 }, (_, i) => [rect.x + 20 + (rect.w - 40) * i / 15, y]), cx = rect.x + rect.w / 2, gap = to[1] - y;
 this.sky.launch({ starts, route: [[cx + (to[0] - cx) * 0.1, y + gap * 0.3], [cx + (to[0] - cx) * 0.7, y + gap * 0.7], to], hue: this.hues.info, count: 16, time: 520, wide: 24, letters: [], reveal: 0.75 }); this.later(380, land);
 }
-walk(n, id, wait) { this.later(wait, () => { if (n.gone) return; if (id === '$dismiss') return this.leave(n); const { docs, next } = n.life; n.life.at = id; n.draw(docs[id], true); if (this.notes[n.at].open) n.timer?.pause(); if (next[id]) this.walk(n, next[id], 1900); }); }
+walk(n, id, wait) { this.later(wait, () => { if (n.gone) return; if (id === '$dismiss') return this.leave(n); const { docs, next } = n.life; n.life.at = id; n.life.seen?.(id); n.draw(docs[id], true); if (this.notes[n.at].open) n.timer?.pause(); if (next[id]) this.walk(n, next[id], 1900); }); }
 acted(n, x) { const to = n.life?.on[n.life.at]?.[x.value]; if (n.life) return to && this.walk(n, to, 700); this.back(this.flat(n.card.getBoundingClientRect()), 'POST /events  { event: "' + (x.value ?? x.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) + '" }'); }
 componentDidMount() { this.berth(); this.onSize = () => { this.slim(); Object.keys(this.notes).forEach((p) => { this.anchor(p); this.lay(p); }); }; addEventListener('resize', this.onSize); }
 componentDidUpdate(prev) { this.berth(); if (prev && prev.hello !== this.props.hello && this.word) { this.word.replaceChildren(this.inkText(this.props.hello)); this.state2.textContent = "Ready"; this.state2.style.color = "#9ddcb4"; }
@@ -47,8 +48,8 @@ if (shot.clear) { this.era = (this.era ?? 0) + 1; this.sky?.stop(); const pic = 
 if (Array.isArray(shot.to)) { this.speak(shot.say, 'Sent'); const top = this.docked ? innerHeight + 40 : this.bar.getBoundingClientRect().top, fit = shot.to.filter((r) => this.seenBar() && r.y + r.h < top - 24 && r.y >= 0); return fit.length ? fit.forEach((r, i) => this.later(110 * i, () => this.throwTo(r, shot.type, i ? '' : shot.say, i ? () => {} : shot.reveal, 20))) : shot.reveal(); }
 if (shot.to) { this.speak(shot.say, 'Sent'); const b = this.bar.getBoundingClientRect(); return !this.up || shot.to.y + shot.to.h > b.top - 24 || shot.to.y < 0 ? shot.reveal() : this.throwTo(shot.to, shot.type, shot.say, shot.reveal, 22); }
 if (shot.code) return shot.back ? this.back(shot.back, shot.code) : this.speak(shot.code, 'Received', '#ffd08a'); if (shot.say) return this.speak(shot.say, shot.state ?? 'Sent');
-shot.items.forEach((it, i) => { const run = () => { this.speak(it.code, it.custom ? 'Drawn by your page' : 'Sent'); this.add(it.doc, it.doc.appearance?.position ?? 'top-right', shot.list, it, shot.items.length > 1 ? 18 : 34); }; i ? this.later(110 * i, run) : run(); });
-if (!shot.items.length && shot.list !== undefined) Object.keys(this.notes).forEach((p) => { this.notes[p].flat = shot.list; this.lay(p); });
+if (shot.items.length > 1) this.batch = shot.items.length; shot.items.forEach((it, i) => { const run = () => { this.speak(it.code, it.custom ? 'Drawn by your page' : 'Sent'); this.most = shot.most ?? this.most; this.add(it.doc, it.doc.appearance?.position ?? 'top-right', shot.list, it, shot.items.length > 1 ? 18 : 34); }; i ? this.later(110 * i, run) : run(); });
+if (!shot.items.length && shot.list !== undefined) Object.keys(this.notes).forEach((p) => { this.notes[p].flat = shot.list; this.most = shot.most ?? this.most; this.lay(p); });
 }
 waits = new Set();
 later(ms, fn) { const t = setTimeout(() => { this.waits.delete(t); fn(); }, ms); this.waits.add(t); }
@@ -64,14 +65,14 @@ el.addEventListener('focusin', () => open(true)); el.addEventListener('focusout'
 this.notes[p] = c; this.anchor(p); return c;
 }
 add(doc, p, list, it = {}, count) {
-const c = this.column(p), n = new Note(this); n.at = p; n.life = it.life && { ...it.life }; if (list !== undefined) c.flat = list;
+const c = this.column(p), n = new Note(this); n.at = p; n.life = it.life && { ...it.life }; n.life?.seen?.(n.life.at); if (list !== undefined) c.flat = list;
 n.draw(doc, false, it.custom); const card = n.card, s = card.style; s.width = '100%'; n.wide = '100%'; n.timer?.pause();
 card.setAttribute('role', ['error', 'warning'].includes(doc.type) ? 'alert' : 'status'); s.position = 'absolute'; s.left = 0; s[c.top ? 'top' : 'bottom'] = 0; s.touchAction = 'pan-y'; s.visibility = 'hidden'; s.zIndex = 51;
 c.el.append(card); n.h = card.firstChild.offsetHeight; const r = c.el.getBoundingClientRect(), rect = { x: r.left, y: c.top ? r.top : r.bottom - n.h, w: r.width, h: n.h };
 const era = this.era, show = () => {
 if (era !== this.era) { n.gone = true; n.stop(); return card.remove(); } s.visibility = ''; card.querySelectorAll('[data-fly]').forEach((e) => n.fly(e)); c.list.unshift(n); this.swipe(n); if (!c.open) n.timer?.play();
 if (!n.calm()) { const glow = doc.appearance?.glow && !this.board, lit = glow || (this.up && !this.board); s.height = n.h + 'px'; if (lit) { card.animate([{ opacity: 0, filter: 'blur(5px)', scale: 0.965, translate: '0 ' + (c.top ? -14 : 14) + 'px' }, { opacity: 1, filter: 'blur(0)', scale: 1, translate: '0 0' }], { duration: 460, easing: EASE }); n.fuse?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, {}], { duration: 1300, easing: 'ease-out' }); } else { s.transform = 'translateY(' + (c.top ? -1 : 1) * (n.h + 40) + 'px) scale(0.96)'; s.opacity = 0; } card.getBoundingClientRect(); s.transition = 'transform 560ms ' + EASE + ',opacity 340ms ease,height 520ms ' + EASE + ',background-color 420ms'; }
-if (c.list.filter((x) => !x.gone).length > 6) this.leave(c.list.filter((x) => !x.gone).at(-1));
+if (c.list.filter((x) => !x.gone).length > Math.max(6, this.most, this.batch ?? 0)) this.leave(c.list.filter((x) => !x.gone).at(-1));
 this.lay(p); if (n.life?.next[n.life.at]) this.walk(n, n.life.next[n.life.at], 1900); const chain = it.chain ?? (it.next ? [[it.next, it.nextCode]] : []), go = (k) => chain[k] && this.later(it.pace ?? 2300, () => { if (n.gone) return; const [doc, code] = chain[k]; this.speak(code, 'Changed'); const turn = () => { if (!n.gone) { n.draw(doc, true); if (c.open) n.timer?.pause(); } go(k + 1); }; this.up && !n.calm() ? this.throwTo(this.flat(card.getBoundingClientRect()), doc.type, code ?? '', turn, 20) : turn(); }); go(0);
 };
 this.board ? show() : this.throwTo(rect, doc.type, it.code ?? '', show, count, doc.appearance?.glow);
@@ -80,15 +81,16 @@ sized(n, h) { n.h = h ?? n.card.firstChild.offsetHeight; if (this.notes[n.at]) t
 lay(p) {
 const c = this.notes[p], live = c.list.filter((n) => !n.gone), wide = c.open || c.flat, dir = c.top ? 1 : -1; let y = 0; const room = innerHeight - 32 - (this.up && !this.docked ? this.bar.offsetHeight + 14 : 0);
 live.forEach((n, i) => {
-const s = n.card.style, front = live[0].h, fits = y + n.h <= room || i === 0;
-s.zIndex = 50 - i; s.height = (wide ? n.h : i ? front : n.h) + 'px'; s.transformOrigin = c.top ? '50% 100%' : '50% 0'; s.opacity = wide ? (fits ? 1 : 0) : i < 3 ? 1 : 0; s.pointerEvents = s.opacity === '0' ? 'none' : ''; n.card.inert = s.opacity === '0';
-s.transform = wide ? 'translateY(' + dir * y + 'px)' : 'translateY(' + dir * i * 13 + 'px) scale(' + (1 - i * 0.055) + ')'; y += n.h + 12;
+const s = n.card.style, front = live[0].h, fits = i < this.most && (y + n.h <= room || i === 0);
+s.zIndex = 50 - i; s.height = (wide ? n.h : i ? front : n.h) + 'px'; s.transformOrigin = c.top ? '50% 100%' : '50% 0'; s.opacity = wide ? (fits ? 1 : 0) : i < this.most ? 1 : 0; s.pointerEvents = s.opacity === '0' ? 'none' : ''; n.card.inert = s.opacity === '0';
+s.transform = wide ? 'translateY(' + dir * y + 'px)' : 'translateY(' + dir * i * 13 + 'px) scale(' + (1 - i * 0.055) + ')'; if (i < this.most) y += n.h + 12;
+if (!c.open) i < this.most ? n.timer?.play() : n.timer?.pause();
 n.card.firstChild.style.transition = 'opacity 240ms'; n.card.firstChild.style.opacity = !wide && i ? 0 : 1;
 });
 c.el.style.height = live.length ? (wide ? Math.min(y, room) : live[0].h + 26) + 'px' : 0;
 }
 leave(n, x = 0) {
-if (n.gone) return; n.gone = true; n.stop(); const c = this.notes[n.at], s = n.card.style, up = c.top ? -1 : 1, first = c.list.filter((m) => !m.gone).length === c.list.indexOf(n) || c.list[0] === n; n.card.inert = true;
+if (n.gone) return; n.gone = true; n.life?.seen?.(null); n.stop(); const c = this.notes[n.at], s = n.card.style, up = c.top ? -1 : 1, first = c.list.filter((m) => !m.gone).length === c.list.indexOf(n) || c.list[0] === n; n.card.inert = true;
 s.zIndex = 40; if (x) s.transform += ' translateX(' + Math.sign(x) * 460 + 'px)'; else if (first || !c.open) s.transform = 'translateY(' + up * (first ? n.h + 40 : 0) + 'px) scale(0.95)'; else s.transform += ' scale(0.94)'; s.opacity = 0;
 setTimeout(() => { n.card.remove(); c.list = c.list.filter((m) => m !== n); }, n.calm() ? 0 : 420); this.lay(n.at);
 if (!c.list.some((m) => !m.gone)) c.open = false;

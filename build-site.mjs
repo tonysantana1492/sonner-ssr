@@ -84,7 +84,16 @@ const moved = {
   migration: repo + "#readme",
   troubleshooting: "docs/troubleshooting.html",
 };
-const forward = `(function(){var h=location.hash.slice(1),k=h.split("?")[0],m=${JSON.stringify(moved)};if(k==="playground"&&h.indexOf("?")>0)location.replace("studio.html#"+h);else if(Object.prototype.hasOwnProperty.call(m,k))location.replace(m[k])})();`;
+// The npm README of older versions opens these views of the old Studio. Designs shared from it still open there.
+const studio = {
+  "playground?flow=1": "playground.html#flow",
+  "playground?templates=demo": "playground.html",
+  "playground?json=1": "docs/your-own-design.html",
+  "playground?agent=1": "docs/approvals-and-forms.html",
+};
+const forward = `(function(){var h=location.hash.slice(1),k=h.split("?")[0],m=${JSON.stringify(moved)},o=${JSON.stringify(studio)};if(h in o)location.replace(o[h]);else if(k==="playground"&&h.indexOf("?")>0)location.replace("studio.html#"+h);else if(Object.prototype.hasOwnProperty.call(m,k))location.replace(m[k])})();`;
+// The page hides the native bar before it paints, so nothing moves when the script adds its own.
+const own = `document.documentElement.classList.add("own");setTimeout(function(){if(!document.querySelector(".bar"))document.documentElement.classList.remove("own")},6000);`;
 // The markup is written for a wide screen. Smaller screens wait for the script to measure them.
 const wait = `if(innerWidth<1200){var d=document.documentElement;d.classList.add("wait");setTimeout(function(){d.classList.remove("wait")},2500)}`;
 
@@ -184,7 +193,7 @@ for (const entry of pages) {
 ${icons(root)}
 <link rel="alternate" type="application/rss+xml" title="Sonner SSR releases" href="${site}feed.xml">
 <script type="application/ld+json">${facts(entry, url, date)}</script>
-<script>${view === "home" ? forward : ""}${wait}</script>
+<script>${view === "home" ? forward : ""}${own}${wait}</script>
 ${styles(root)}
 <script type="module" src="${root}assets/${view}.js"></script>
 </head>

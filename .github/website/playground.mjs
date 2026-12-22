@@ -38,12 +38,14 @@ const make = (width, height, options) => async () => {
   await k.wait(600);
   await k.write("Title", "Holding your table");
   await k.pick("Add to this step", "Progress");
-  const slider = p.getByRole("slider", { name: "Progress" }), r = await slider.boundingBox();
+  const slider = p.getByRole("slider", { name: "Progress" });
+  await k.wait(700); // The card is still growing to make room for it.
+  const r = await slider.boundingBox();
   await p.mouse.move(r.x + r.width * 0.4, r.y + r.height / 2);
   await p.mouse.down();
   await p.mouse.move(r.x + r.width * 0.2, r.y + r.height / 2, { steps: 4 });
   await p.mouse.up();
-  ok(name("drag the bar"), Math.abs(+(await slider.getAttribute("aria-valuenow")) - 20) < 3);
+  ok(name("drag the bar"), Math.abs(+(await slider.getAttribute("aria-valuenow")) - 20) < 3, await slider.getAttribute("aria-valuenow"));
   await p.getByRole("button", { name: "Add a step" }).click();
   await k.wait(600);
   await k.write("Title", "Table for two at 20:00");
@@ -89,5 +91,88 @@ const steady = (width) => async () => {
   for (const name of ["Error", "Message", "Upload", "Order", "Approval", "Blank", "Success"]) { await k.pick("Start from", name); heights.add(await k.p.evaluate(() => document.documentElement.scrollHeight)); }
   ok(width + " never jumps or overflows", heights.size === 1 && (await k.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)), [...heights].join());
 };
-await run({ wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
+// The flow canvas: drag a block in, connect a dot to it, cut a line, undo, and run the result.
+const canvas = (width, height, options) => async () => {
+  const k = await start(width, height, options), { p } = k, name = (t) => width + " flow: " + t;
+  await p.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Flow" }).click();
+  await k.wait(600);
+  ok(name("has its own address"), p.url().endsWith("#flow"));
+  for (const show of ["Payment", "Invitation", "Approval", "Order", "Upload", "Survey"]) { await k.pick("Start from", show); ok(name(show), Object.keys((await k.flow()).states).length > 1); }
+  const fl = p.getByRole("region", { name: "Flow" }), block = (t) => fl.getByRole("group", { name: new RegExp(t) }), blocks = () => fl.locator("[data-block]").count();
+  const mid = async (l) => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const drag = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 }); await p.mouse.move(...to, { steps: 4 }); await p.mouse.up(); await k.wait(600); };
+  await k.pick("Start from", "Blank");
+  await fl.scrollIntoViewIfNeeded();
+  const area = await fl.boundingBox(), kind = (t) => fl.getByRole("group", { name: "Blocks" }).getByRole("button", { name: t });
+  await fl.getByRole("group", { name: "Canvas" }).getByRole("button", { name: "Zoom out" }).click();
+  await k.wait(600);
+  await drag(await mid(kind("Question")), [area.x + area.width * 0.55, area.y + area.height * 0.72]);
+  ok(name("drag a block in"), (await blocks()) === 2 && (await block("Shall we go on").count()) === 1);
+  await kind("Success").click();
+  await k.wait(700);
+  ok(name("press adds one"), (await blocks()) === 3);
+  // The keyboard joins two blocks just as the pointer does.
+  await fl.getByRole("button", { name: "Connect “Yes” of Shall we go on?" }).focus();
+  await p.keyboard.press("Enter");
+  await block("Done").getByRole("button", { name: "Done", exact: true }).focus();
+  await p.keyboard.press("Enter");
+  await k.wait(400);
+  ok(name("connect by keyboard"), (await fl.getByRole("button", { name: "Disconnect “Yes” of Shall we go on?" }).count()) === 1);
+  await fl.getByRole("button", { name: "Tidy up" }).click();
+  await k.wait(700);
+  await block("Shall we go on").getByRole("button", { name: "Shall we go on?", exact: true }).click();
+  await k.wait(500);
+  await block("Shall we go on").getByRole("button", { name: "Start here" }).click();
+  await fl.getByRole("button", { name: "Tidy up" }).click();
+  await k.wait(700);
+  // Copying the code scrolls down, and the header would cover the canvas.
+  const top = async () => { await p.evaluate(() => scrollTo(0, 0)); await k.wait(300); };
+  let made = await k.flow();
+  await top();
+  ok(name("start here"), made.states[made.initial].notification && JSON.stringify(made.states[made.initial]).includes("Shall we go on"));
+  const no = fl.getByRole("button", { name: "Connect “No” of Shall we go on?" }), before = await blocks();
+  await drag(await mid(no), await mid(block("Done").getByRole("button", { name: "Done", exact: true })));
+  ok(name("drag a dot to a block"), (await fl.getByRole("button", { name: "Disconnect “No” of Shall we go on?" }).count()) === 1 && (await blocks()) === before);
+  made = await k.flow();
+  ok(name("both answers lead to it"), Object.values(made.states[made.initial].on).filter((to) => to !== "$dismiss").length === 2, JSON.stringify(made.states[made.initial].on));
+  await top();
+  await fl.getByRole("button", { name: "Disconnect “No” of Shall we go on?" }).focus();
+  await p.keyboard.press("Enter");
+  await k.wait(300);
+  ok(name("cut a line"), !(await fl.getByRole("button", { name: "Disconnect “No” of Shall we go on?" }).count()));
+  await fl.getByRole("button", { name: "Undo" }).click();
+  await k.wait(300);
+  ok(name("undo"), (await fl.getByRole("button", { name: "Disconnect “No” of Shall we go on?" }).count()) === 1);
+  await fl.getByRole("button", { name: "Redo" }).click();
+  await k.wait(300);
+  ok(name("redo"), !(await fl.getByRole("button", { name: "Disconnect “No” of Shall we go on?" }).count()));
+  // Dropping a line on the empty canvas makes the block it leads to.
+  await drag(await mid(fl.getByRole("button", { name: "Connect “No” of Shall we go on?" })), [area.x + area.width * 0.6, (await fl.boundingBox()).y + area.height * 0.75]);
+  ok(name("a loose line makes a block"), (await blocks()) === before + 1);
+  await k.write("Title", "Maybe later");
+  await p.keyboard.press("Enter");
+  await k.send();
+  await k.toasts.getByRole("button", { name: "No", exact: true }).click();
+  await k.wait(1500);
+  ok(name("the toast follows the lines"), (await k.toasts.innerText()).includes("Maybe later"), await k.toasts.innerText());
+  await p.getByRole("group", { name: "Mode" }).getByRole("button", { name: "One card" }).click();
+  await k.wait(500);
+  ok(name("the same steps as a card"), (await k.steps.count()) === before + 1);
+  ok(name("fits"), await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+};
+// Position, light and close button reach the toast and the code.
+const options = async () => {
+  const k = await start(1440, 1000), { p } = k;
+  ok("default code stays short", (await k.code()).includes("toast.success(") && !(await k.code()).includes("position"));
+  await k.group("Position").getByRole("button", { name: "top left" }).click();
+  await p.getByRole("button", { name: "Close button" }).click();
+  await p.getByRole("button", { name: "Glow" }).click();
+  await k.wait(300);
+  const doc = await k.single();
+  ok("options in the code", doc.appearance.position === "top-left" && doc.appearance.glow === true && doc.behavior.closeButton === false, JSON.stringify(doc));
+  await k.send();
+  const box = await k.toasts.locator("> div").first().boundingBox();
+  ok("options in the toast", box.x < 200 && box.y < 200 && !(await k.toasts.getByRole("button", { name: /close|dismiss/i }).count()), JSON.stringify(box));
+};
+await run({ canvas: canvas(1440, 1000), phoneCanvas: canvas(390, 844, { hasTouch: true }), options, wide: make(1440, 1000), phone: make(390, 844, { hasTouch: true }), wideExamples: examples(1440, 1000), phoneExamples: examples(390, 844), a: steady(320), b: steady(390), c: steady(820), d: steady(1440) });
 await end();

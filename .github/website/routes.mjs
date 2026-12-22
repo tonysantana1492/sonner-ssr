@@ -12,7 +12,7 @@ const links = async () => {
   ok("every local link and file exists", !bad.length, bad.join(" "));
 };
 const old = async () => {
-  for (const [hash, to] of [["playground", "playground.html"], ["agent", "docs/set-up-with-ai.html"], ["installation", "docs/index.html"], ["troubleshooting", "docs/troubleshooting.html"], ["playground?flow=1", "studio.html#playground?flow=1"], ["playground?agent=1", "studio.html#playground?agent=1"], ["playground?templates=demo", "studio.html#playground?templates=demo"], ["playground?json=1", "studio.html#playground?json=1"]]) {
+  for (const [hash, to] of [["playground", "playground.html"], ["agent", "docs/set-up-with-ai.html"], ["installation", "docs/index.html"], ["troubleshooting", "docs/troubleshooting.html"], ["playground?flow=1", "playground.html#flow"], ["playground?agent=1", "docs/approvals-and-forms.html"], ["playground?templates=demo", "playground.html"], ["playground?json=1", "docs/your-own-design.html"], ["playground?d=abc", "studio.html#playground?d=abc"]]) {
     const p = await open("studio.html", 1200);
     await p.goto(base + "#" + hash);
     await p.waitForURL((u) => u.href.startsWith(base + to)).catch(() => {});
@@ -38,9 +38,7 @@ const browse = async () => {
   ok("reload keeps the page", (await p.locator("h1").innerText()) === "Live jobs");
   await p.getByRole("link", { name: "Playground" }).first().click();
   await p.waitForURL("**/playground.html");
-  await p.getByRole("link", { name: "Studio" }).click();
-  await p.waitForURL("**/studio.html");
-  ok("studio opens", (await p.locator("h1").innerText()) === "Studio");
+  ok("the playground does not send you to the old Studio", !(await p.locator('a[href*="studio.html"]').count()));
 };
 // The page must read well before the script runs, and hydrate without a mismatch.
 const plain = async () => {

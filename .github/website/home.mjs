@@ -174,5 +174,83 @@ const size = async () => {
     await p.close();
   }
 };
-await run({ gallery, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+// How many show at once, and the close button.
+const stack = async () => {
+  const p = await open("Main", 1440, 1000), most = p.getByRole("group", { name: "Visible at once" });
+  await to(p, "Put it where");
+  await wait(p, 600);
+  const seen = () => cards(p).evaluateAll((a) => a.filter((e) => +getComputedStyle(e).opacity > 0.5).length);
+  for (const n of ["3", "1", "5", "10"]) {
+    await most.getByRole("button", { name: n, exact: true }).click();
+    await p.getByRole("button", { name: "Send ten" }).click();
+    await wait(p, 2400);
+    ok("shows " + n + " of ten", (await seen()) === +n && (await cards(p).count()) === 10, (await seen()) + " of " + (await cards(p).count()));
+    await p.getByRole("button", { name: "Clear", exact: true }).click();
+    await wait(p, 900);
+  }
+  const close = () => cards(p).first().getByRole("button", { name: /close|dismiss/i }).count();
+  await p.getByRole("button", { name: "Send it", exact: true }).click();
+  await wait(p, 900);
+  const on = await close();
+  await p.getByRole("switch", { name: "Close button" }).click();
+  await p.getByRole("button", { name: "Clear", exact: true }).click();
+  await wait(p, 900);
+  await p.getByRole("button", { name: "Send it", exact: true }).click();
+  await wait(p, 900);
+  ok("close button on and off", on === 1 && (await close()) === 0, on + " " + (await close()));
+};
+// Our own scroll bar: hidden, shown while scrolling or near the edge, and it can be dragged.
+const scroll = async () => {
+  const p = await open("Main", 1280, 800), bar = p.locator(".bar").first(), on = () => bar.evaluate((e) => +getComputedStyle(e).opacity > 0.9), top = () => p.evaluate(() => Math.round(scrollY));
+  ok("no native bar", await p.evaluate(() => innerWidth === document.documentElement.clientWidth && getComputedStyle(document.documentElement).scrollbarWidth === "none"));
+  ok("hidden at rest", !(await on()));
+  await p.mouse.move(600, 400);
+  await p.mouse.wheel(0, 900);
+  await wait(p, 400);
+  ok("shows while scrolling", (await on()) && (await top()) > 500);
+  await wait(p, 1500);
+  ok("goes away", !(await on()));
+  await p.mouse.move(1277, 400);
+  await wait(p, 400);
+  ok("shows near the edge", await on());
+  const was = await top(), thumb = await bar.locator("i").boundingBox();
+  ok("thin", thumb.width <= 8, thumb.width);
+  await p.mouse.move(1276, thumb.y + thumb.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(1276, thumb.y + thumb.height / 2 + 300, { steps: 5 });
+  ok("drag moves the page", (await top()) > was + 1500, was + " > " + (await top()));
+  await p.mouse.up();
+  await p.mouse.move(600, 400);
+  await p.keyboard.press("End");
+  await wait(p, 1200);
+  ok("keyboard still scrolls", await p.evaluate(() => scrollY + innerHeight > document.documentElement.scrollHeight - 5));
+  const phone = await open("Main", 390, 844, { hasTouch: true, isMobile: true });
+  ok("touch keeps its own", !(await phone.locator(".bar").count()));
+};
+// The assistant section sits right after the first screen and copies the newest skill.
+const skill = async () => {
+  const p = await open("Main", 1440, 1000), box = p.locator("#ai"), asked = [];
+  await p.evaluate(() => { globalThis.took = ""; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { globalThis.took = t; } }, configurable: true }); });
+  await p.route("https://raw.githubusercontent.com/**", (r) => { asked.push(r.request().url()); return asked.length < 2 ? r.fulfill({ body: "# The newest skill", headers: { "access-control-allow-origin": "*" } }) : r.abort(); });
+  await p.getByRole("link", { name: "Set it up with AI" }).click();
+  await wait(p, 900);
+  ok("the button leads to it", await box.evaluate((e) => Math.abs(e.getBoundingClientRect().top) < 90));
+  ok("second on the page", await box.evaluate((e) => [...e.parentElement.querySelectorAll(":scope > section")].indexOf(e) <= 1));
+  const took = () => p.evaluate(() => globalThis.took), ways = box.getByRole("group", { name: "How to get the skill" });
+  await box.getByRole("button", { name: /^Copy \/plugin install/ }).click();
+  ok("plugin line", (await took()) === "/plugin install sonner-ssr@sonner-ssr");
+  await ways.getByRole("button", { name: /^Cursor/ }).click();
+  await box.getByRole("button", { name: /^Copy npx/ }).click();
+  ok("skills line", (await took()) === "npx skills add tonysantana1492/sonner-ssr");
+  ok("asks GitHub only when pressed", !asked.length);
+  await ways.getByRole("button", { name: "No install" }).click();
+  await box.getByRole("button", { name: "Copy the skill" }).click();
+  await wait(p, 500);
+  ok("copies the newest", (await took()).endsWith("# The newest skill"));
+  await wait(p, 2300);
+  await box.getByRole("button", { name: "Copy the skill" }).click();
+  await wait(p, 500);
+  ok("without GitHub it copies the address", (await took()).startsWith("Read https://raw.githubusercontent.com/"), await took());
+};
+await run({ gallery, stack, scroll, skill, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();

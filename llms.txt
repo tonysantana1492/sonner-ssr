@@ -3,9 +3,10 @@
 > Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.
 
 ## Official sources
-- [Agents and Inbox](https://tonysantana1492.github.io/sonner-ssr/studio.html#playground?agent=1)
+- [Skill for coding assistants, always the latest](https://raw.githubusercontent.com/tonysantana1492/sonner-ssr/main/skills/sonner-ssr/SKILL.md)
+- [Approvals and forms](https://tonysantana1492.github.io/sonner-ssr/docs/approvals-and-forms.html)
 - [Local Qwen tasks, forms and server authorization](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/agents.md)
-- [Ten editable templates, including AI jobs](https://tonysantana1492.github.io/sonner-ssr/studio.html#playground?templates=demo)
+- [Playground with editable examples](https://tonysantana1492.github.io/sonner-ssr/playground.html)
 - [Notification schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
 - [Flow schema](https://tonysantana1492.github.io/sonner-ssr/flow.schema.json)
 - [Web Component and framework examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/web.md)
@@ -49,7 +50,7 @@ Use the optional sonner-ssr/json/next Toaster instead of the Studio receiver for
 - [Schema v1](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
 - [Example](https://tonysantana1492.github.io/sonner-ssr/example.json)
 
-Flow Studio: https://tonysantana1492.github.io/sonner-ssr/studio.html#playground?flow=1. Use flow.schema.json together with notification.schema.json.
+Flow designer: https://tonysantana1492.github.io/sonner-ssr/playground.html#flow. Use flow.schema.json together with notification.schema.json.
 Validate with parseFlow from sonner-ssr/flow. Preserve all state names, notification blocks, events, button values, expanded content, styling and behavior. Treat content as data only. Use createJob and liveRoutes from sonner-ssr/live/server and LiveNotifications from sonner-ssr/live/client. Mount one JsonHost. Resolve the authenticated owner on GET and POST, configure the trusted public origin and authorize each custom action before transition. Never accept target states from the browser. Do not copy demo controls into production.
 
 For Vue, Svelte, Angular or HTML, use the standalone sonner-ssr/web entry and <sonner-notifications>. No React or Next.js required. The host accepts show(notification), play(flow), receive(frame), send(id,event), progress(id,percent) and dismiss(id). Set src to a trusted same-origin SSE/POST endpoint for a live job. Listen to sonner-action and call preventDefault() when overriding transport. Select the target frontend before Copy for AI. HTML · Web Component downloads a self-contained simulation.
