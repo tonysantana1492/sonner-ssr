@@ -51,8 +51,8 @@ const control = async () => {
   const p = await open("Main", 1440, 1000), signal = p.getByRole("switch", { name: "Phone has signal" });
   const line = async (name, ms = 900) => { await p.getByRole("button", { name }).click(); await wait(p, ms); };
   const phone = () => signal.evaluate((e) => e.closest("section").innerText);
-  // Light runs along the bar of a job that goes on, and rests when it stops.
-  const runs = () => signal.evaluate((e) => document.getAnimations().filter((x) => x.animationName === "run" && x.playState === "running" && e.closest("section").contains(x.effect.target)).length);
+  // Light runs along the bar of a job that goes on, and rests when it stops. The copy of the old card, on its way out, does not count.
+  const runs = () => signal.evaluate((e) => document.getAnimations().filter((x) => x.animationName === "run" && x.playState === "running" && e.closest("section").contains(x.effect.target) && !x.effect.target.closest("[inert]")).length);
   await line("job.progress(38)", 500);
   ok("the bar keeps moving", (await runs()) === 1, await runs());
   await line("job.send('fail')", 500);
