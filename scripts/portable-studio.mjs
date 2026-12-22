@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const files = [
-  'index.html',
+  'studio.html',
   'runtime.js',
   'app.js',
   'style.css',
