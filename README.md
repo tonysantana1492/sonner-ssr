@@ -578,6 +578,9 @@ Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 [MIT](LICENSE). The independent renderer was inspired by [Sonner](https://github.com/emilkowalski/sonner) by Emil Kowalski.
 
+---
+
 <p align="center">
-  <sub>A project by <a href="https://www.tonysantana.dev/">Tony Santana</a></sub>
+  <strong>Sonner SSR is a project by <a href="https://www.tonysantana.dev/">Tony Santana</a>.</strong><br>
+  <sub>See more of my work at <a href="https://www.tonysantana.dev/">tonysantana.dev</a></sub>
 </p>
