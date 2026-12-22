@@ -227,7 +227,7 @@ const app = createServer(async (req, res) => {
       else job.send(data.event);
       return json({ ok: true });
     }
-    const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+    const file = pathname === '/' ? 'studio.html' : pathname.slice(1);
     const ext = file.split('.').pop();
     if (!/^[a-z0-9.-]+$/i.test(file) || !Object.hasOwn(types, ext)) throw Error('Not found');
     const body =
@@ -236,12 +236,12 @@ const app = createServer(async (req, res) => {
         : Buffer.from(studioBundle[file], 'base64');
     res.setHeader('content-type', types[ext]);
     res.end(
-      file === 'index.html'
+      file === 'studio.html'
         ? body
             .toString()
             .replace(
-              '<html lang="en">',
-              local ? '<html lang="en" data-flow-server data-local-agent>' : '<html lang="en" data-flow-server>',
+              '<html lang="en"',
+              local ? '<html lang="en" data-flow-server data-local-agent' : '<html lang="en" data-flow-server',
             )
         : body,
     );
