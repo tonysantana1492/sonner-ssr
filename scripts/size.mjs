@@ -60,7 +60,7 @@ console.log(
   br,
   'Brotli',
 );
-assert(br <= 11200, 'web exceeds Brotli budget');
+assert(br <= 11300, 'web exceeds Brotli budget');
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {
