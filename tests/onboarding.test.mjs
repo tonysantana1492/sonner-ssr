@@ -117,3 +117,63 @@ test('JSON layout and renamed Toaster stay single after doctor, init and migrate
     }
   }
 });
+
+function project(t, layout, files = {}, root = '') {
+  const top = mkdtempSync(join(tmpdir(), 'ssr-app-'));
+  t.after(() => rmSync(top, { recursive: true, force: true }));
+  const cwd = join(top, root);
+  const write = (path, text) => {
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, text);
+  };
+  write(join(top, 'node_modules/sonner-ssr/dist/renderer.js'), '');
+  write(join(top, 'node_modules/sonner-ssr/package.json'), '{"version":"2.4.0"}');
+  const dependencies = { next: '16.5.3', react: '19.3.1', 'react-dom': '19.3.1', 'sonner-ssr': '2.4.0' };
+  write(join(cwd, 'package.json'), JSON.stringify({ dependencies }));
+  write(join(cwd, 'app/layout.tsx'), layout);
+  for (const [path, text] of Object.entries(files)) write(join(top, path), text);
+  return {
+    layout: () => readFileSync(join(cwd, 'app/layout.tsx'), 'utf8'),
+    run: (...args) =>
+      spawnSync(process.execPath, [resolve('dist/cli.mjs'), ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH },
+      }),
+  };
+}
+const page = (from) =>
+  `import { Toaster } from '${from}';\nexport default function Layout(){return <html><body><Toaster /></body></html>}`;
+test('init gives messages a viewport next to the Toaster of another library', (t) => {
+  const app = project(t, page('react-hot-toast'));
+  assert.equal(app.run('init').status, 0);
+  assert.match(app.layout(), /<Notifications \/>/);
+  assert.equal(app.run('doctor').status, 0);
+});
+test('init follows the Toaster of the project to the library behind it', (t) => {
+  const wrapper = (from) => ({
+    'components/ui/sonner.tsx': `'use client';\nimport { Toaster as Sonner } from '${from}';\nexport const Toaster = () => <Sonner />;`,
+  });
+  const old = project(t, page('@/components/ui/sonner'), wrapper('sonner'));
+  const { status, stderr } = old.run('init');
+  assert.equal(status, 1);
+  assert.match(stderr, /components\/ui\/sonner\.tsx/);
+  assert.equal(old.layout(), page('@/components/ui/sonner'));
+  const ours = project(t, page('../components/ui/sonner'), wrapper('sonner-ssr/sonner'));
+  assert.equal(ours.run('init').status, 0);
+  assert.match(ours.layout(), /<FlashReceiver \/>/);
+});
+test('init and doctor find the package and the lockfile of a workspace', (t) => {
+  const plain = 'export default function Layout(){return <html><body></body></html>}';
+  const app = project(t, plain, { 'pnpm-lock.yaml': '' }, 'apps/web');
+  const { status, stdout } = app.run('init');
+  assert.equal(status, 0);
+  assert.match(stdout, /pnpm/);
+  assert.equal(app.run('doctor').status, 0);
+});
+test('init leaves a cached layout to its author', (t) => {
+  const cached = "'use cache';\nexport default function Layout(){return <html><body></body></html>}";
+  const app = project(t, cached);
+  assert.equal(app.run('init').status, 1);
+  assert.equal(app.layout(), cached);
+});

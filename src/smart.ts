@@ -26,6 +26,7 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
   let timer: number | undefined,
     disposed = false;
   let claims: Record<string, number> = {};
+  let last: Promise<void> = Promise.resolve();
   const prefix = 'sonner-ssr:pending:' + JSON.stringify(scope) + ':';
   const storedEntries = new Map<string, string>();
   function remove(id: string, entry: Entry) {
@@ -109,11 +110,11 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
             if (stored && typeof stored === 'object') claims = stored;
           } catch {}
         if (disposed || pending.get(id) !== entry || !navigator.onLine || (!entry.critical && deferred())) return;
-        if (storedEntries.has(id) && localStorage.getItem(prefix + id) !== storedEntries.get(id))
-          return remove(id, entry);
+        // Gone means another tab delivered or cleared it. A different copy is only that tab waiting to be seen.
+        if (storedEntries.has(id) && localStorage.getItem(prefix + id) === null) return remove(id, entry);
         // Compare the enqueue time so a background tab cannot replay an already delivered message.
-        const last = claims[token];
-        if (typeof last === 'number' && last <= now && entry.queuedAt - last < Math.max(delay, 1500))
+        const at = claims[token];
+        if (typeof at === 'number' && at <= now && entry.queuedAt - at < Math.max(delay, 1500))
           return remove(id, entry);
         claims = Object.fromEntries(
           Object.entries(claims)
@@ -124,6 +125,12 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
         if (entry.count > 1 && doc.content.length < 48)
           doc.content.unshift({ kind: 'badge', text: '× ' + entry.count });
         await deliver(doc);
+        if (storedEntries.has(id))
+          try {
+            // The copy that another tab stored is delivered too.
+            const other = JSON.parse(localStorage.getItem(prefix + id) ?? 'null');
+            if (JSON.stringify(other?.doc) === JSON.stringify(entry.doc)) localStorage.removeItem(prefix + id);
+          } catch {}
         remove(id, entry);
         claims = { ...claims, [token]: Date.now() };
         if (hash)
@@ -133,7 +140,11 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
       };
       try {
         if (navigator.locks) await navigator.locks.request(key, send);
-        else await send();
+        else {
+          // Plain HTTP pages have no locks. Two urgent messages at once must still wait for each other.
+          last = last.then(send, send);
+          await last;
+        }
       } catch (e) {
         onError?.(e);
       }

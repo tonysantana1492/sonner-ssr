@@ -122,17 +122,14 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
             'data-done': done === a.label ? '' : undefined,
             className: 'qa-' + (a.variant || 'plain'),
             style: { '--qa-color': a.color || undefined },
-            onPointerUp: (e) => {
-              if (e.pointerType !== 'touch') return;
-              const g = gesture.current;
-              g.touchEnd = Date.now();
-              if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < 10) void run(a);
+            onTouchEnd: (e) => {
+              // The card can leave before the browser sends its click, which would then press the page below.
+              if (e.cancelable) e.preventDefault();
+              const g = gesture.current,
+                at = e.changedTouches[0];
+              if (Math.hypot(at.clientX - g.startX, at.clientY - g.startY) < 10) void run(a);
             },
-            onClick: (e) => {
-              // Touch may synthesize a second click after pointerup.
-              if (e.detail === 0 || !gesture.current.touchEnd || Date.now() - gesture.current.touchEnd > 750)
-                void run(a);
-            },
+            onClick: () => void run(a),
           },
           a.icon !== 'none' && h('span', { 'aria-hidden': true }, renderIcon?.(a.icon) ?? actionIcon(a.icon || a.type)),
           labels !== false && a.label,

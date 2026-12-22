@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync, lstatSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, dirname, resolve, relative } from 'node:path';
 
 const [command, ...args] = process.argv.slice(2);
 if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
@@ -39,7 +39,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   const deps = { ...pkg.devDependencies, ...pkg.dependencies };
   const app = ['app', 'src/app'].find(existsSync);
   if (!app || !deps.next) stop('Run from a Next.js App Router project root.');
-  const installed = (name) => JSON.parse(read('node_modules/' + name + '/package.json') || '{}').version;
+  // In a workspace the lockfile and most packages live in a parent folder.
+  const parents = ['.'];
+  for (let dir = process.cwd(); dir !== dirname(dir); dir = dirname(dir)) parents.push(dirname(dir));
+  const find = (path) => parents.map((dir) => join(dir, path)).find(existsSync) ?? path;
+  const installed = (name) => JSON.parse(read(find('node_modules/' + name + '/package.json')) || '{}').version;
+  const bundled = () => existsSync(find('node_modules/sonner-ssr/dist/renderer.js'));
   for (const [name, major] of [
     ['next', 16],
     ['react', 19],
@@ -54,8 +59,14 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   const managers = { pnpm: 'pnpm-lock.yaml', yarn: 'yarn.lock', bun: 'bun.lock', npm: 'package-lock.json' };
   const manager =
     pkg.packageManager?.split('@')[0] ||
-    Object.keys(managers).find((m) => existsSync(managers[m])) ||
-    (existsSync('bun.lockb') ? 'bun' : 'npm');
+    parents
+      .map((dir) =>
+        existsSync(join(dir, 'bun.lockb'))
+          ? 'bun'
+          : Object.keys(managers).find((m) => existsSync(join(dir, managers[m]))),
+      )
+      .find(Boolean) ||
+    'npm';
   if (!Object.hasOwn(managers, manager)) stop('Unsupported package manager');
   const files = [];
   function scan(dir) {
@@ -86,7 +97,22 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     if (updated !== code) migrations.set(file, updated);
     return updated;
   }
-  const external = [];
+  const external = [],
+    bare = new Set();
+  // Follow './x', '../x' and the usual '@/x' to a file of this project.
+  function source(file, from) {
+    const bases = from.startsWith('.')
+      ? [resolve(dirname(file), from)]
+      : /^[@~]\//.test(from)
+        ? ['', 'src'].map((dir) => resolve(dir, from.slice(2)))
+        : [];
+    return bases
+      .flatMap((base) =>
+        ['.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js'].map((end) => base + end),
+      )
+      .map((path) => relative('', path))
+      .find(existsSync);
+  }
   const receivers = [],
     deliveryAdapters = [],
     toasters = [],
@@ -104,6 +130,16 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       ['FlashToaster', receivers],
       ['ToasterServerRegister', legacy],
     ]);
+    // A Toaster of another library does not show our messages. One of the project can wrap either.
+    for (const [, members, from] of code.matchAll(/import\s*(?:type\s*)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+      const local = members.match(/(?:^|,)\s*(?:\w+\s+as\s+)?(Toaster)\s*(?:,|$)/);
+      if (!local || /^sonner(-ssr)?($|\/)/.test(from)) continue;
+      const wrapper = source(file, from);
+      if (wrapper && /from\s*['"]sonner['"]/.test(read(wrapper))) external.push(wrapper);
+      else if (wrapper ? !/from\s*['"]sonner-ssr\//.test(read(wrapper)) : !/^[@~#.]/.test(from))
+        mounts.delete('Toaster');
+      else if (!wrapper) console.warn('Check that Toaster from', from, 'renders sonner-ssr/sonner:', file);
+    }
     for (const [, members, entry] of code.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]sonner-ssr\/([^'"]+)['"]/g)) {
       for (const member of members.split(',')) {
         const [name, local = name] = member.trim().split(/\s+as\s+/);
@@ -117,7 +153,9 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     }
     for (const hit of code.matchAll(/<([A-Za-z_$][\w$]*)(?=[\s/>])|self\.__toasts\b|\bredirect\s*\(/g)) {
       const bucket = hit[1] ? mounts.get(hit[1]) : hit[0].startsWith('redirect') ? redirects : legacy;
-      if (bucket) bucket.push(file + ':' + code.slice(0, hit.index).split('\n').length);
+      const path = file + ':' + code.slice(0, hit.index).split('\n').length;
+      if (bucket) bucket.push(path);
+      if (hit[1] === 'FlashReceiver') bare.add(path);
     }
   }
   // An explicit delivery adapter can coexist with a server receiver (for example in an unused recipe).
@@ -126,7 +164,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     console.log('Client delivery adapters:', ...deliveryAdapters);
     if (!receivers.length) receivers.push(...deliveryAdapters);
   }
-  const source = migrations.get(layout) ?? read(layout);
+  const page = migrations.get(layout) ?? read(layout);
   for (const file of migrations.keys()) console.log('Update client imports:', file);
   const envFiles = ['.env.local', '.env'];
   const key =
@@ -136,10 +174,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .find((value) => value !== undefined);
   const valid = key !== undefined && Buffer.byteLength(key.trim().replace(/^['"]|['"]$/g, '')) >= 32;
   const version = installed('sonner-ssr');
-  const needsInstall =
-    !deps['sonner-ssr'] ||
-    !/^2\.(?:[2-9]|[1-9]\d+)\./.test(version ?? '') ||
-    !existsSync('node_modules/sonner-ssr/dist/renderer.js');
+  const needsInstall = !deps['sonner-ssr'] || !/^2\.(?:[2-9]|[1-9]\d+)\./.test(version ?? '') || !bundled();
   console.log('Next.js App Router ·', manager, '·', layout);
   console.log(
     'sonner-ssr',
@@ -150,6 +185,8 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   console.log('Toasters:', ...toasters, '· receivers:', ...receivers);
   if (redirects.length) console.log('Review redirect feedback:', ...redirects);
   if (legacy.length) console.log('Review legacy bootstrap:', ...legacy);
+  if (receivers.length && !toasters.length && receivers.every((path) => bare.has(path)))
+    console.warn('FlashReceiver shows nothing alone. Mount Toaster from sonner-ssr/sonner, or use Notifications.');
   if (receivers.length > 1) console.warn('Possible duplicate receivers:', ...receivers);
   if (external.length)
     stop(
@@ -167,13 +204,13 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       stop('Review v1 imports and remove legacy bootstrap before upgrading. See the migration guide.');
     if (key !== undefined && !valid) stop('Fix the existing SONNER_SSR_SECRET first (minimum 32 bytes).');
     if (receivers.length > 1 || toasters.length > 1) stop('Review multiple notification mounts before editing.');
-    let updated = source;
+    let updated = page;
     if (!receivers.length) {
       if (
-        /^\s*['"]use client['"]/m.test(source) ||
-        source.split('</body>').length !== 2 ||
+        /^\s*['"]use (?:client|cache\b)/m.test(page) ||
+        page.split('</body>').length !== 2 ||
         toasters.some((path) => !path.startsWith(layout + ':')) ||
-        /\b(FlashReceiver|Notifications)\b/.test(source)
+        /\b(FlashReceiver|Notifications)\b/.test(page)
       )
         stop(
           'Review this layout manually. Mount Notifications in a shared server layout or FlashReceiver next to the existing Toaster.',
@@ -184,7 +221,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         'import { ' +
         component +
         " } from 'sonner-ssr/next';\n" +
-        source.replace('</body>', '<' + component + ' />\n</body>');
+        page.replace('</body>', '<' + component + ' />\n</body>');
     }
     if (needsInstall) console.log(manager, manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.4.0');
     if (key === undefined) console.log('Generate private SONNER_SSR_SECRET in .env.local and exclude it from Git');
@@ -198,14 +235,14 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
           stdio: 'inherit',
           shell: process.platform === 'win32',
         });
-        if (result.status !== 0 || !existsSync('node_modules/sonner-ssr/dist/renderer.js'))
+        if (result.status !== 0 || !bundled())
           stop('The installed package does not include Studio. Check the registry version.');
       }
       if (key === undefined) {
         if (!read('.gitignore').split('\n').includes('.env.local')) appendFileSync('.gitignore', '\n.env.local\n');
         appendFileSync('.env.local', '\nSONNER_SSR_SECRET=' + randomBytes(32).toString('hex') + '\n', { mode: 0o600 });
       }
-      if (updated !== source) migrations.set(layout, updated);
+      if (updated !== page) migrations.set(layout, updated);
       for (const [file, code] of migrations) writeFileSync(file, code);
       console.log('Ready. Restart Next.js and configure the same private secret on production replicas.');
     }

@@ -216,6 +216,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
       {
         id: f.id,
         seq: options.preview ? 0 : f.seq,
+        sentAt: f.sentAt,
         title,
         category: d.category,
         sender: d.sender,

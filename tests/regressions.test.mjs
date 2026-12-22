@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJob, liveRoutes, toast as liveToast } from 'sonner-ssr/live/server';
 import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server';
-import { agentTemplate } from 'sonner-ssr/agent';
-import { template } from 'sonner-ssr/designer';
+import { agentTemplate, agentFlow, parseAgent, validateAnswers } from 'sonner-ssr/agent';
+import { suggest, template } from 'sonner-ssr/designer';
 import { parseFlow, parseFrame } from 'sonner-ssr/flow';
 import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
 import { createFlash } from 'sonner-ssr/core';
@@ -221,4 +221,49 @@ test('a finished live job keeps its own document', () => {
   const job = liveToast.live('Working');
   job.progress(12.5);
   assert.equal(job.success('Ready', { behavior: { duration: 9000 } }).notification.behavior.duration, 9000);
+});
+
+test('cancelling while an approval is handled stops the tool', async () => {
+  const design = { ...agentTemplate(), fields: [] };
+  const respond = (job, handle) => job.respond({ id: 'a', seq: 1, event: 'approve', answers: {} }, handle);
+  const cancelled = createAgentJob(design, 'a');
+  await respond(cancelled, async () => void cancelled.cancel());
+  assert.equal(cancelled.snapshot().state, 'cancelled');
+  const declined = createAgentJob(design, 'a');
+  await assert.rejects(
+    respond(declined, async () => {
+      declined.cancel();
+      throw Error('No');
+    }),
+    /No/,
+  );
+  assert.equal(declined.snapshot().state, 'cancelled');
+  const quick = createAgentJob(design, 'a');
+  assert.throws(() => quick.complete('Early'), /Not running/);
+  await respond(quick, async () => void quick.complete('Done already'));
+  assert.equal(quick.snapshot().state, 'success');
+});
+test('every design that parseAgent accepts makes a flow', () => {
+  for (const [length, fits] of [
+    [480, true],
+    [481, false],
+  ]) {
+    const input = { ...agentTemplate(), message: 'x'.repeat(length) };
+    if (fits) agentFlow(parseAgent(input));
+    else assert.throws(() => parseAgent(input), /message/);
+  }
+});
+test('spaces in an optional answer count as no answer', () => {
+  const field = { name: 'note', label: 'Note', kind: 'text', required: false };
+  assert.deepEqual(validateAnswers([field], { note: ' ' }), {});
+  assert.throws(() => validateAnswers([{ ...field, required: true }], { note: ' ' }), /Note/);
+});
+test('a colour is a whole word of the description', () => {
+  const look = (text) => {
+    const { appearance } = Object.values(suggest(text).states)[0].notification;
+    return [appearance.accent, appearance.position];
+  };
+  assert.deepEqual(look('Package delivered to your desktop'), look('Package on its way'));
+  assert.equal(look('A red card at the top')[0], '#cf3351');
+  assert.equal(look('A red card at the top')[1], 'top-center');
 });

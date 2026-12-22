@@ -10,6 +10,9 @@ Live jobs and server
 - `liveRoutes` limits the body of a command to 64 KiB, as `agentRoutes` did.
 - `toast.promise` on the server keeps `toasterId`, `duration`, `description` and `metadata` when the operation fails.
 - Slack text is escaped. `createNotifier(adapters, { base })` turns relative links into absolute ones.
+- `cancel()` and `complete(summary)` on an agent job wait while an approval is handled. Before, the tool ran although the app had cancelled it.
+- A live result stays on screen when `LiveNotifications` unmounts. `onError` runs once per outage while the server refuses connections.
+- Agent messages hold up to 480 characters, as their card does. Spaces in an optional answer count as no answer.
 
 Cards
 
@@ -23,12 +26,23 @@ Cards
 - An action that updates its own card no longer closes the new one.
 - Live streams recover after a 502 or 503.
 - Cards work on plain HTTP pages.
+- A tap on a button of a JSON card in React no longer presses the page below it too.
+- A phone vibrates once per card. It stays quiet when the card returns from the queue or a dialog opens, and the Web Component also vibrates for new words in the same state.
+- Escape folds an open Web Component card before it closes it. Closing the share sheet shows no error, and copying without HTTPS says why it cannot.
+- A `duration` longer than 24 days no longer closes the toast at once.
 
 Queue, Inbox and performance
 
 - The smart queue delivers different messages of one group that arrive close together, keeps critical ones when it is full and reports each discarded message through `onError`.
+- The smart queue shows urgent messages once on plain HTTP pages, and with `persist` no longer loses a message that two tabs receive.
+- The Inbox shows a new run of a task that reuses its ID.
 - A progress tick keeps an Inbox item read and is stored at most once a second. `NotificationInbox` keeps its search when the parent renders.
 - The renderer no longer searches the page for dialogs on every DOM change.
+
+Command line
+
+- `init` recognises the `Toaster` of another library and mounts `Notifications` next to it. It follows a `Toaster` of your project to the library behind it.
+- `init` and `doctor` find the package and the lockfile of a workspace. `init` does not edit a layout with `use cache`.
 
 # 2.4.0
 

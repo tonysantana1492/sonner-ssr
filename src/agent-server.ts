@@ -36,11 +36,13 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
     complete(summary?: string) {
       if (summary === undefined) return job.send('complete');
       if (typeof summary !== 'string' || !summary.trim() || summary.length > 2400) throw TypeError('Invalid result');
-      if (job.snapshot().state !== 'running') throw Error('Not running');
       // A block cannot be blank, so no 230 character piece may consist of whitespace alone.
       const text = summary.trimEnd().replace(/\s{100,}/g, (space) => space.slice(0, 99));
       return job.send(
-        'complete',
+        (state) => {
+          if (state !== 'running') throw Error('Not running');
+          return 'complete';
+        },
         parseNotification({
           version: 1,
           type: 'success',
@@ -53,7 +55,8 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
       );
     },
     fail: () => job.send('fail'),
-    cancel: () => job.send(job.snapshot().state === 'running' ? 'cancel' : 'reject'),
+    // While an approval is handled the job is still in review. By the time this runs it can be running.
+    cancel: () => job.send((state) => (state === 'running' ? 'cancel' : 'reject')),
   };
 }
 export function agentRoutes(options: {

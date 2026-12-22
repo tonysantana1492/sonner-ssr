@@ -119,14 +119,16 @@ export function suggest(description: string) {
   for (const state of Object.values(flow.states)) {
     const a = state.notification.appearance ?? {};
     a.accent =
-      s.match(/#[0-9a-f]{6}/)?.[0] ?? Object.entries(colors).find(([key]) => s.includes(key))?.[1] ?? '#3457d5';
+      s.match(/#[0-9a-f]{6}/)?.[0] ??
+      Object.entries(colors).find(([key]) => new RegExp('\\b' + key + '\\b').test(s))?.[1] ??
+      '#3457d5';
     if (/dark|oscur/.test(s)) {
       a.background = '#191b23';
       a.foreground = '#ffffff';
     }
     if (/minimal/.test(s)) a.preset = 'minimal';
     if (/solid|sólid/.test(s)) a.preset = 'solid';
-    if (/top|arriba/.test(s)) a.position = 'top-center';
+    if (/\btop\b|arriba/.test(s)) a.position = 'top-center';
   }
   return flow;
 }

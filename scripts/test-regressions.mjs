@@ -1,4 +1,4 @@
-// Each case reproduced a bug in 2.4.0. Run after npm run build.
+// Each case reproduced a bug. Run after npm run build.
 import { chromium, firefox, webkit } from 'playwright';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
@@ -634,6 +634,278 @@ const tests = {
     });
     assert.deepEqual(plain, [5]);
   },
+  async 'a card that comes back is not news'(page) {
+    const calls = await page.evaluate(async () => {
+      const calls = [],
+        count = async (ms) => {
+          await sleep(ms);
+          return calls.splice(0).length;
+        };
+      Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: true }, configurable: true });
+      navigator.vibrate = () => calls.push(1);
+      render(h(Toaster, { haptics: true, duration: Infinity }));
+      await sleep(50);
+      const ids = [];
+      for (const text of ['one', 'two', 'three', 'four']) {
+        ids.push(toast(text));
+        await sleep(40);
+      }
+      const seen = [await count(60)];
+      toast.dismiss(ids[3]);
+      seen.push(await count(700));
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+      seen.push(await count(400));
+      dialog.close();
+      seen.push(await count(400));
+      toast.dismiss(ids[0]);
+      toast('one', { id: ids[0] });
+      seen.push(await count(100));
+      return seen;
+    });
+    assert.deepEqual(calls, [4, 0, 0, 0, 1]);
+  },
+  async 'new words in the same state are news in both hosts'(page) {
+    const seen = await page.evaluate(async () => {
+      const calls = [],
+        seen = [];
+      Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: true }, configurable: true });
+      navigator.vibrate = () => calls.push(1);
+      const el = host();
+      el.setAttribute('haptics', '');
+      render(h(JsonHost, { haptics: true }));
+      await sleep(50);
+      for (const receive of [(frame) => el.receive(frame), createLiveReceiver()]) {
+        for (const [i, text] of ['Uploading 1', 'Uploading 2', 'Checking'].entries()) {
+          const notification = card(text, { behavior: { sticky: true } });
+          receive({ id: 'j', seq: i + 1, state: 'a', sentAt: 1, done: false, notification });
+          await sleep(60);
+          seen.push(calls.splice(0).length);
+        }
+      }
+      return seen;
+    });
+    assert.deepEqual(seen, [1, 0, 1, 1, 0, 1]);
+  },
+  async 'a tap on a button never reaches the page below'(page) {
+    if (name === 'firefox') return;
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
+    const phone = await context.newPage();
+    for (const web of [false, true]) {
+      await phone.goto(origin);
+      await phone.evaluate(outputFiles[0].text);
+      await phone.evaluate(async (web) => {
+        const below = document.createElement('button');
+        below.style.cssText = 'position:fixed;inset:0;width:100%';
+        window.hits = [];
+        below.onclick = () => hits.push('page');
+        document.body.prepend(below);
+        addEventListener('sonner-ssr:action', (e) => {
+          e.preventDefault();
+          hits.push('action');
+        });
+        const items = [{ type: 'custom', label: 'Accept', value: 'accept' }];
+        const doc = card('Invite', { behavior: { sticky: true } }, [{ kind: 'actions', items }]);
+        if (web) host().show(doc);
+        else {
+          render(h(JsonHost));
+          await sleep(50);
+          showNotification(doc);
+        }
+        await sleep(700);
+      }, web);
+      const at = await phone.getByRole('button', { name: 'Accept' }).boundingBox();
+      await phone.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+      await phone.waitForTimeout(700);
+      assert.deepEqual(await phone.evaluate(() => hits), ['action'], web ? 'web' : 'react');
+    }
+    await context.close();
+  },
+  async 'closing the share sheet is not an error'(page) {
+    const texts = await page.evaluate(async () => {
+      const share = () => Promise.reject(new DOMException('Share canceled', 'AbortError'));
+      Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+      const items = [{ type: 'share', label: 'Share', url: 'https://example.com/' }];
+      const doc = card('Hi', { behavior: { sticky: true, closeButton: false } }, [{ kind: 'actions', items }]);
+      const el = host();
+      el.show(doc);
+      render(h(JsonHost));
+      await sleep(50);
+      showNotification(doc);
+      await sleep(100);
+      const found = [el.shadowRoot, document].map((root) => cards(root)[0]);
+      for (const c of found) c.querySelector('.qa-buttons button').click();
+      await sleep(100);
+      return found.map((c) => c.textContent);
+    });
+    assert.deepEqual(texts, ['HiShare', 'HiShare']);
+  },
+  async 'Escape folds an open card before it closes it'(page) {
+    for (const web of [false, true]) {
+      await page.goto(origin);
+      await page.evaluate(outputFiles[0].text);
+      await page.evaluate(async (web) => {
+        const doc = card('Hi', { behavior: { sticky: true }, expanded: [{ kind: 'text', text: 'More' }] });
+        window.root = document;
+        if (web) {
+          const el = host();
+          window.root = el.shadowRoot;
+          el.show(doc);
+        } else {
+          render(h(JsonHost));
+          await sleep(50);
+          showNotification(doc);
+        }
+        await sleep(100);
+      }, web);
+      await page.locator('.qa-toggle').focus();
+      const left = [];
+      for (const key of ['Enter', 'Escape', 'Escape']) {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(500);
+        left.push(
+          await page.evaluate(() =>
+            cards(root)
+              .map((c) => c.querySelector('.qa-toggle').ariaExpanded)
+              .join(),
+          ),
+        );
+      }
+      assert.deepEqual(left, ['true', 'false', ''], web ? 'web' : 'react');
+    }
+  },
+  async 'a very long duration does not close at once'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Stay', { duration: Number.MAX_SAFE_INTEGER });
+      await sleep(300);
+      return cards().length;
+    });
+    assert.equal(left, 1);
+  },
+  async 'urgent messages wait for each other without locks'(page) {
+    await page.route('http://intranet.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<main></main>' }));
+    await page.goto('http://intranet.test/');
+    await page.evaluate(outputFiles[0].text);
+    const got = await page.evaluate(async () => {
+      Object.defineProperty(navigator, 'onLine', { value: true });
+      const got = [];
+      const deliver = async (doc) => {
+        got.push(doc.content[0].text);
+        await sleep(20);
+        if (got.length === 1) throw Error('First delivery fails');
+      };
+      const queue = createSmart({ scope: 'plain', deliver, onError: () => {} });
+      await Promise.all(['A', 'B', 'C'].map((text) => queue.send(card(text), { critical: true })));
+      return got;
+    });
+    assert.deepEqual(got.slice(0, 1), ['A']);
+    assert.deepEqual(got.slice(1).toSorted(), ['A', 'B', 'C']);
+  },
+  async 'a push in two tabs is shown once, in the tab on screen'(page) {
+    const start = (hidden) => {
+      Object.defineProperty(navigator, 'onLine', { value: true });
+      Object.defineProperty(document, 'hidden', { get: () => window.away, configurable: true });
+      Object.assign(window, { away: hidden, got: [] });
+      const deliver = (doc) => got.push(doc.content.at(-1).text);
+      window.queue = createSmart({ scope: 'tabs', persist: true, delay: 200, deliver });
+    };
+    const other = await page.context().newPage();
+    await other.goto(origin);
+    await other.evaluate(outputFiles[0].text);
+    await page.evaluate(start, false);
+    await other.evaluate(start, true);
+    await page.evaluate(() => queue.send(card('New message')));
+    await page.waitForTimeout(20);
+    await other.evaluate(() => queue.send(card('New message')));
+    await page.waitForTimeout(600);
+    assert.deepEqual(await page.evaluate(() => got), ['New message']);
+    const left = await other.evaluate(async () => {
+      const left = Object.keys(localStorage).filter((k) => k.includes('pending')).length;
+      away = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await sleep(500);
+      return [left, got];
+    });
+    assert.deepEqual(left, [0, []]);
+  },
+  async 'the Inbox shows a new run of the same task'(page) {
+    const titles = await page.evaluate(async () => {
+      render(h(NotificationInbox, { scope: 'runs', settings: { ...defaultInbox } }));
+      await sleep(50);
+      const titles = [];
+      const send = async (seq, sentAt, text, done = false) => {
+        const notification = card(text);
+        dispatchEvent(
+          new CustomEvent('sonner-ssr:frame', { detail: { id: '7', seq, state: 'a', sentAt, done, notification } }),
+        );
+        await sleep(30);
+        const root = [...document.querySelectorAll('*')].map((e) => e.shadowRoot).find(Boolean) ?? document;
+        titles.push(root.querySelector('article button').firstChild.textContent);
+      };
+      await send(1, 1000, 'Exporting');
+      await send(5, 2000, 'Ready', true);
+      await send(4, 1900, 'Late frame');
+      await send(5, 2000, 'Repeated frame', true);
+      await send(1, 9000, 'Exporting again');
+      return titles;
+    });
+    assert.deepEqual(titles, ['Exporting', 'Ready', 'Ready', 'Ready', 'Exporting again']);
+  },
+  async 'a result stays when its connection component leaves'(page) {
+    const left = await page.evaluate(async () => {
+      window.EventSource = class {
+        constructor() {
+          window.source = this;
+        }
+        close() {}
+      };
+      const push = (seq, done) =>
+        source.onmessage({
+          data: JSON.stringify({ id: 'j', seq, state: 'a', sentAt: 1, done, notification: card('Report ' + seq) }),
+        });
+      const area = document.createElement('div');
+      document.body.append(area);
+      render(h(JsonHost));
+      await sleep(50);
+      const left = [];
+      for (const done of [false, true]) {
+        const unmount = connectLive('/job');
+        push(1, false);
+        if (done) push(2, true);
+        await sleep(100);
+        unmount();
+        await sleep(600);
+        left.push(cards().length);
+      }
+      return left;
+    });
+    assert.deepEqual(left, [0, 1]);
+  },
+  async 'one outage is reported once, however often the browser retries'(page) {
+    const errors = await page.evaluate(async () => {
+      window.EventSource = class {
+        readyState = 0;
+        constructor() {
+          window.source = this;
+        }
+        close() {}
+      };
+      const errors = [];
+      let outage = 0;
+      const stop = connectLive('/job', { onError: () => errors.push(outage) });
+      source.onopen();
+      for (outage of [1, 2]) {
+        for (let i = 0; i < 4; i++) source.onerror(new Event('error'));
+        source.onopen();
+      }
+      stop();
+      return errors;
+    });
+    assert.deepEqual(errors, [1, 2]);
+  },
   async 'cards work on a plain HTTP page'(page) {
     await page.route('http://intranet.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<main></main>' }));
     await page.goto('http://intranet.test/');
@@ -641,12 +913,15 @@ const tests = {
     const state = await page.evaluate(async () => {
       render(h(JsonHost));
       await sleep(50);
-      showNotification(card('Hi'));
+      const items = [{ type: 'copy', label: 'Copy', value: 'x' }];
+      showNotification(card('Hi', { behavior: { closeButton: false } }, [{ kind: 'actions', items }]));
       actions.loading('Loading');
       await sleep(100);
-      return [isSecureContext, cards().length];
+      document.querySelector('.qa-buttons button').click();
+      await sleep(100);
+      return [isSecureContext, cards().length, cards()[1].textContent];
     });
-    assert.deepEqual(state, [false, 2]);
+    assert.deepEqual(state, [false, 2, 'HiCopyCopying needs HTTPS']);
   },
 };
 const name = process.env.BROWSER ?? 'chromium';

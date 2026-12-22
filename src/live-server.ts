@@ -174,10 +174,12 @@ export function createJob(
   return {
     stream,
     subscribe,
-    send(event: string, result?: NotificationJSON) {
-      if (!Object.values(flow.states).some((s) => Object.hasOwn(s.on, event))) transition(flow, latest.state, event);
+    /** Pass a function to choose the event from the state in which it runs, which can be later than this call. */
+    send(event: string | ((state: string) => string), result?: NotificationJSON) {
+      if (typeof event === 'string' && !Object.values(flow.states).some((s) => Object.hasOwn(s.on, event)))
+        transition(flow, latest.state, event);
       const doc = result === undefined ? undefined : parseNotification(result);
-      return whenIdle(() => send(event, doc));
+      return whenIdle(() => send(typeof event === 'string' ? event : event(latest.state), doc));
     },
     snapshot: () => structuredClone(latest),
     action(event: string, seq: number) {
