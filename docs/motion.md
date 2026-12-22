@@ -29,7 +29,7 @@ Web Component cards arrive from the edge where they are placed. Set `appearance.
 
 ## Light the border
 
-Set `appearance.glow` to `true` for a notification that should not go unnoticed. Light touches the edge that faces the page, runs round both sides of the card and fades after 1.6 seconds.
+Set `appearance.glow` to `true` for a notification that should not go unnoticed. It works like a flash. Light touches the edge that faces the page, runs round both sides of the card and is gone in about half a second.
 
 ```ts
 await toast.send({
@@ -40,7 +40,7 @@ await toast.send({
 });
 ```
 
-The light uses the color of the type, or `appearance.accent` if you set one. It runs once per card. Updating the same ID does not repeat it. In the Studio presets, pass `glow: true` in `design`. Browsers without `mask-clip: no-clip` light the whole border at once.
+The light uses the color of the type, or `appearance.accent` if you set one. It runs once per card. Updating the same ID does not repeat it. In the Studio presets, pass `glow: true` in `design`. Older browsers without `mask-clip: no-clip` show the card with no light.
 
 ## Turn it off
 

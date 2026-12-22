@@ -1,6 +1,7 @@
 # Unreleased
 
-- `appearance.glow` lights the border when a notification arrives. Light touches the card, runs round both sides in the color of the type and fades. It works in React and in the Web Component, and stays off with `appearance.still` or reduced motion.
+- `appearance.glow` lights the border when a notification arrives. Like a flash, light touches the card, runs round both sides in the color of the type and is gone in half a second. It works in React and in the Web Component, and stays off with `appearance.still` or reduced motion.
+- `divider: true` on an `actions` block draws a line between the content and the buttons. Without it there is no line, as before.
 - The coding agent prompt no longer names an old package version.
 
 # 2.3.0

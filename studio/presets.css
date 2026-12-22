@@ -225,6 +225,7 @@
 .json-block summary{cursor:pointer}
 
 .qa-buttons.qa-inline{display:inline-flex;margin:0}
+.json-body .json-block .qa-buttons.qa-line{margin-top:10px;border-top:1px solid #8884;padding-top:3px}
 @keyframes ssr-fade {from{opacity:0}}
 @keyframes ssr-pop {from{opacity:0;scale:.88}}
 @keyframes ssr-slide {from{opacity:0;translate:0 var(--entry,12px)}}
@@ -232,18 +233,23 @@
 .demo-toast.studio-fade{animation:ssr-fade .25s ease-out}
 .demo-toast.studio-pop{animation:ssr-pop .3s cubic-bezier(.2,1.4,.4,1)}
 .demo-toast.studio-slide{animation:ssr-slide .28s ease-out}
-/* Light touches the edge that faces the page, runs round both sides and fades. */
+/* A flash: light touches the edge that faces the page, runs round the card and is gone in half a second. */
+@supports (mask-clip:no-clip) and (color:oklch(from red l c h)){
 .studio-glow:after{
-  content:"";position:absolute;inset:0;pointer-events:none;border-radius:var(--demo-radius);opacity:0;color:var(--tone);filter:saturate(1.7) brightness(1.4);
-  box-shadow:0 0 0 1.5px,0 0 8px,0 0 34px;mask:radial-gradient(closest-side,#000 70%,transparent) no-repeat no-clip;
-  animation:ssr-glow 1.6s calc(.12s - var(--glow-age,0ms))
+  content:"";position:absolute;box-sizing:border-box;inset:-1px;padding:2px;pointer-events:none;border-radius:calc(var(--demo-radius) + 1px);opacity:0;
+  background:linear-gradient(115deg,oklch(from var(--tone) .66 .2 h),oklch(from var(--tone) .84 .14 h),oklch(from var(--tone) .68 .2 calc(h - 32)));
+  box-shadow:0 0 9px oklch(from var(--tone) .72 .18 h/.35);
+  mask:radial-gradient(closest-side,#000 82%,transparent) no-repeat no-clip,linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0) no-clip;
+  mask-composite:intersect,exclude;animation:ssr-glow .56s calc(.13s - var(--glow-age,0ms))
+}
 }
 :is([data-y-position=bottom],[data-place^=bottom]) .studio-glow{--glow-from:top}
 }
 @keyframes ssr-glow{
-  0%{opacity:1;mask-size:0 0;mask-position:left 50% var(--glow-from,bottom) 0;animation-timing-function:cubic-bezier(.4,.1,.5,1)}
-  42%{opacity:1;animation-timing-function:ease-out}
-  42%,to{mask-size:1400px 1400px;mask-position:left 50% var(--glow-from,bottom) -700px}
+  0%{opacity:1;mask-size:0 0,100% 100%,100% 100%;mask-position:left 50% var(--glow-from,bottom) 0,0 0,0 0;animation-timing-function:cubic-bezier(.3,.2,.4,1)}
+  36%{opacity:1;mask-size:520px 520px,100% 100%,100% 100%;mask-position:left 50% var(--glow-from,bottom) -260px,0 0,0 0}
+  46%{opacity:1;animation-timing-function:ease-out}
+  46%,to{mask-size:1600px 1600px,100% 100%,100% 100%;mask-position:left 50% var(--glow-from,bottom) -800px,0 0,0 0}
 }
 .demo-toast .qa-card,.demo-toast .qa-card button{font-family:var(--json-font,system-ui)}
 /* react-only */

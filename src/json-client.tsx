@@ -76,7 +76,7 @@ function blocks(contents: Block[], buttons: Buttons): ReactNode {
         case 'actions':
           return buttons(
             block.items.map((a) => (a.url ? { ...a, value: a.url } : a)),
-            block.layout ?? 'bottom',
+            (block.layout ?? 'bottom') + (block.divider ? ' qa-line' : ''),
             block.labels ?? true,
           );
       }

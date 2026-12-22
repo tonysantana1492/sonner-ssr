@@ -125,7 +125,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
         break;
       }
       case 'actions': {
-        const group = node('div', 'qa-buttons qa-' + (b.layout ?? 'bottom'));
+        const group = node('div', 'qa-buttons qa-' + (b.layout ?? 'bottom') + (b.divider ? ' qa-line' : ''));
         for (const a of b.items) {
           const key = button(a.label, 'qa-' + (a.variant ?? 'plain'), '');
           key.title = a.label;
