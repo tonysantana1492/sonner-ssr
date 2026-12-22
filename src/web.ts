@@ -10,6 +10,7 @@ import { parseFlow, parseFrame, transition, progress, type Flow } from './flow.j
 import { mediaURL, view } from './json-view.js';
 import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
+import { glow, type Light } from './glow.js';
 import css from './web-css.js';
 
 export interface WebAction {
@@ -156,7 +157,7 @@ type Card = {
   destroy: () => void;
   route?: Route;
   live?: Live;
-  lit?: number;
+  light?: Light | undefined;
 };
 function makeCard(
   id: string,
@@ -433,10 +434,16 @@ function register() {
         ([card, place]) =>
           [card, place, before.get(card.el.dataset.id + place), card.el.getBoundingClientRect().top] as const,
       );
-      for (const [{ el, panel, doc }, place, old, top] of moves) {
+      for (const [card, place, old, top] of moves) {
+        const { el, panel, doc } = card,
+          a = doc.appearance;
         if (old === undefined) {
+          if (a?.glow && !card.light) {
+            card.light = glow(panel, doc.type, a.accent, el.parentElement);
+            if (card.light) continue;
+          }
           // An explicit appearance.motion keeps its own entrance.
-          if (!doc.appearance?.motion)
+          if (!a?.motion)
             play(panel, {
               opacity: [0, 1],
               filter: ['blur(7px)', 'blur(0)'],
@@ -512,11 +519,10 @@ function register() {
       if (live) card.live = live;
       const before = this.#where(),
         old = this.#items.get(id),
-        shot = old && shoot(old.panel),
-        now = performance.now();
+        shot = old && shoot(old.panel);
       // An update continues the arrival light where the previous card left it.
-      card.lit = (old?.doc.appearance?.glow && old.lit) || now;
-      card.panel.style.setProperty('--glow-age', now - card.lit + 'ms');
+      card.light = old?.light;
+      card.light?.follow(card.panel);
       old?.destroy();
       old?.el.remove();
       this.#items.delete(id);

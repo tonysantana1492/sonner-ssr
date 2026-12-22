@@ -233,23 +233,6 @@
 .demo-toast.studio-fade{animation:ssr-fade .25s ease-out}
 .demo-toast.studio-pop{animation:ssr-pop .3s cubic-bezier(.2,1.4,.4,1)}
 .demo-toast.studio-slide{animation:ssr-slide .28s ease-out}
-/* A flash: light touches the edge that faces the page, runs round the card and is gone in half a second. */
-@supports (mask-clip:no-clip) and (color:oklch(from red l c h)){
-.studio-glow:after{
-  content:"";position:absolute;box-sizing:border-box;inset:-1px;padding:2px;pointer-events:none;border-radius:calc(var(--demo-radius) + 1px);opacity:0;
-  background:linear-gradient(115deg,oklch(from var(--tone) .66 .2 h),oklch(from var(--tone) .84 .14 h),oklch(from var(--tone) .68 .2 calc(h - 32)));
-  box-shadow:0 0 9px oklch(from var(--tone) .72 .18 h/.35);
-  mask:radial-gradient(closest-side,#000 82%,transparent) no-repeat no-clip,linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0) no-clip;
-  mask-composite:intersect,exclude;animation:ssr-glow .56s calc(.13s - var(--glow-age,0ms))
-}
-}
-:is([data-y-position=bottom],[data-place^=bottom]) .studio-glow{--glow-from:top}
-}
-@keyframes ssr-glow{
-  0%{opacity:1;mask-size:0 0,100% 100%,100% 100%;mask-position:left 50% var(--glow-from,bottom) 0,0 0,0 0;animation-timing-function:cubic-bezier(.3,.2,.4,1)}
-  36%{opacity:1;mask-size:520px 520px,100% 100%,100% 100%;mask-position:left 50% var(--glow-from,bottom) -260px,0 0,0 0}
-  46%{opacity:1;animation-timing-function:ease-out}
-  46%,to{mask-size:1600px 1600px,100% 100%,100% 100%;mask-position:left 50% var(--glow-from,bottom) -800px,0 0,0 0}
 }
 .demo-toast .qa-card,.demo-toast .qa-card button{font-family:var(--json-font,system-ui)}
 /* react-only */

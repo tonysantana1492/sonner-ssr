@@ -29,7 +29,7 @@ Web Component cards arrive from the edge where they are placed. Set `appearance.
 
 ## Light the border
 
-Set `appearance.glow` to `true` for a notification that should not go unnoticed. It works like a flash. Light touches the edge that faces the page, runs round both sides of the card and is gone in about half a second.
+Set `appearance.glow` to `true` for a notification that should not go unnoticed. Threads of light run round the outline of the card from the side that faces the page. A halo swells where they meet, and the card comes into focus inside. The light is gone in less than a second.
 
 ```ts
 await toast.send({
@@ -40,7 +40,9 @@ await toast.send({
 });
 ```
 
-The light uses the color of the type, or `appearance.accent` if you set one. It runs once per card. Updating the same ID does not repeat it. In the Studio presets, pass `glow: true` in `design`. Older browsers without `mask-clip: no-clip` show the card with no light.
+The light uses the color of the type, or `appearance.accent` if you set one. It follows `appearance.radius` and any of the six positions. It runs once per card. Updating the same ID does not repeat it, and an update in the first moments keeps the light on the new card. With `appearance.motion`, the card keeps that entrance and the light runs around it. In the Studio presets, pass `glow: true` in `design`.
+
+The light is a canvas next to the card. It removes itself, takes no clicks and is hidden from assistive technology. Browsers without `roundRect` on canvas, and pages in the background, show the card with its usual entrance.
 
 ## Turn it off
 

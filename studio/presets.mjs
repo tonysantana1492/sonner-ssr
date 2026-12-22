@@ -1,10 +1,11 @@
 "use client";
 import {Quick} from "./quick.mjs";
-// Optional, copyable presentation recipes for Sonner SSR 2.3.0.
+// Optional, copyable presentation recipes for Sonner SSR 2.4.0.
 // Delivery stays in sonner-ssr; quick actions are local, never executable server data.
-import { createElement as h, Fragment } from "react";
+import { createElement as h, Fragment, useRef } from "react";
 import { toast } from "./sonner.js";
 import { sonnerAdapter } from "./sonner.js";
+import { glow } from "./glow.js";
 
 export const presets = ["native", "glass", "progress", "solid", "minimal", "pressjet", "spotlight", "interactive", "outline", "compact", "monochrome"];
 export const statusTypes = ["success", "info", "warning", "error"];
@@ -28,16 +29,23 @@ export function disclosure(variant, event) {
   if (variant !== "native" && (event.title?.length > 32 || event.description?.length > 38))
     return { layout:"expandable", gestures:true, actions:[], progress:variant==="progress" };
 }
+// Runs once, when the card mounts.
+const Light = ({type, accent}) => h("span", {hidden:true, ref:useRef(el => {
+  const card = el?.closest("[data-sonner-toast]");
+  if (card) glow(card, type, accent);
+}).current});
 export function createPresetAdapter(variant = "glass", {onAction, design = {}, simulate} = {}) {
   if (!presets.includes(variant) || variant === "native" && !design.quick && !Object.keys(designStyle(design)).length && !design.noIcon && !design.still && !design.glow) return sonnerAdapter();
   return event => {
     const quick=design.quick && design.quick.id && event.metadata?.studio===design.quick.id ? design.quick : null;
     const actions=quick || disclosure(variant, event);
-    toast[event.type](
+    const content =
       actions ? h(Quick,{key:event.id+":"+event.issuedAt,event,quick:actions,
         simulate:quick?simulate:(action)=>onAction?.(action.value,event),
         close:()=>toast.dismiss(event.id)}) :
-      variant === "progress" ? h(Fragment,null,event.title,h("span",{className:"toast-fill","aria-hidden":true})) : event.title,
+      variant === "progress" ? h(Fragment,null,event.title,h("span",{className:"toast-fill","aria-hidden":true})) : event.title;
+    toast[event.type](
+      design.glow && !design.still ? h(Fragment,null,content,h(Light,{type:event.type,accent:design.accent})) : content,
       {id:event.id, ...(event.toasterId && {toasterId:event.toasterId}),
         description:actions ? undefined : event.description,
         duration:actions ? Infinity : event.duration,

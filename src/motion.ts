@@ -16,7 +16,11 @@ export function calm(panel: HTMLElement) {
     !panel.animate || panel.classList.contains('studio-still') || matchMedia('(prefers-reduced-motion: reduce)').matches
   );
 }
-export function play(el: HTMLElement, frames: PropertyIndexedKeyframes, options: KeyframeAnimationOptions = {}) {
+export function play(
+  el: HTMLElement,
+  frames: Keyframe[] | PropertyIndexedKeyframes,
+  options: KeyframeAnimationOptions = {},
+) {
   return el.animate(frames, { id: 'ssr-motion', duration: TIME, easing: EASE, ...options });
 }
 export function halt(el: HTMLElement, subtree = false) {

@@ -61,7 +61,7 @@ export interface Design {
   radius?: number;
   flat?: boolean;
   border?: boolean;
-  /** Light the border once when the notification arrives. */
+  /** Light runs round the card once as it arrives. */
   glow?: boolean;
   still?: boolean;
   noIcon?: boolean;
