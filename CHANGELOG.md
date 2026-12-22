@@ -1,3 +1,14 @@
+# 2.3.0
+
+- JSON notifications now move between states. When an update arrives with the same ID, the card grows from its previous height, unchanged parts glide to their new place and only changed content crossfades. This applies to React and to the Web Component, including flows, SSE and WebSocket updates.
+- Numbers and progress bars update in place, so a live percentage stays readable. Updates that arrive less than 400 ms apart swap their text without a fade.
+- Web Component cards arrive from their screen edge and fade out when dismissed. A swiped card leaves in the direction of the swipe, and the rest of the stack closes the gap.
+- Expanded sections settle one after another. A quick action with `close: false` confirms on the button itself.
+- `appearance.still` and the reduced motion preference turn all of this off. No JSON changes are required.
+- The Web Component keeps a dismissed card in its shadow root for 260 ms while it fades. The card is inert, hidden from assistive technology and no longer matches `[data-sonner-toast]`.
+
+[Motion guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/motion.md) · [Website](https://tonysantana1492.github.io/sonner-ssr/) · [npm](https://www.npmjs.com/package/sonner-ssr/v/2.3.0)
+
 # 2.2.5
 
 - Design interactive notifications with text fields, choices, ratings and checkboxes. Export JSON or copy the design to your coding agent.

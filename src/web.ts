@@ -9,6 +9,7 @@ import {
 import { parseFlow, parseFrame, transition, progress, type Flow } from './flow.js';
 import { mediaURL, view } from './json-view.js';
 import { execute, paths, shapes } from './primitives.mjs';
+import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
 import css from './web-css.js';
 
 export interface WebAction {
@@ -65,7 +66,7 @@ function glyph(d: string, size?: number) {
   svg.append(path);
   return svg;
 }
-type Run = (a: JsonAction) => void;
+type Run = (a: JsonAction, key: HTMLElement) => void;
 function blocks(parent: HTMLElement, list: Block[], run: Run) {
   for (const b of list) {
     const el = node('div', 'json-block json-block-' + b.kind);
@@ -135,7 +136,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
             key.append(icon);
           }
           if (b.labels !== false || a.icon === 'none') key.append(a.label);
-          key.onclick = () => run(a);
+          key.onclick = () => run(a, key);
           group.append(key);
         }
         el.append(group);
@@ -150,6 +151,7 @@ type Live = { seq: number; url: string | undefined };
 type Card = {
   doc: NotificationJSON;
   el: HTMLElement;
+  panel: HTMLElement;
   pause: (key: string, value: boolean) => void;
   destroy: () => void;
   route?: Route;
@@ -158,7 +160,7 @@ type Card = {
 function makeCard(
   id: string,
   doc: NotificationJSON,
-  close: () => void,
+  close: (x?: number) => void,
   act: (action: JsonAction) => Promise<string | undefined>,
 ) {
   const settings = doc.behavior ?? {},
@@ -209,25 +211,25 @@ function makeCard(
     if (bar) bar.style.animationPlayState = paused.size ? 'paused' : 'running';
     if (!paused.size && timer === undefined) {
       start = performance.now();
-      timer = window.setTimeout(() => {
-        if (a.still || matchMedia('(prefers-reduced-motion: reduce)').matches) return close();
-        el.animate({ opacity: [1, 0] }, 180).onfinish = () => {
-          if (!disposed) close();
-        };
-      }, remaining);
+      timer = window.setTimeout(() => close(), remaining);
     }
   }
-  const run = async (action: JsonAction) => {
+  const run: Run = async (action, key) => {
     if (disposed || paused.has('busy') || (action.confirm && !window.confirm(action.label + '?'))) return;
     pause('busy', true);
     const buttons = body.querySelectorAll('button');
     for (const b of buttons) b.disabled = true;
-    notice.textContent = '';
+    notice.textContent = notice.className = '';
     try {
       const msg = await act(action);
       if (!disposed) {
         if (action.close !== false || action.type === 'dismiss') close();
-        else notice.textContent = msg || action.label + ' ✓';
+        else {
+          notice.textContent = msg || action.label + ' ✓';
+          notice.className = msg ? '' : 'qa-said';
+          key.dataset.done = '';
+          setTimeout(() => delete key.dataset.done, 1700);
+        }
       }
     } catch (err) {
       if (!disposed) notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
@@ -267,7 +269,7 @@ function makeCard(
   if (settings.closeButton !== false) {
     const dismiss = button('Dismiss notification', '', '×');
     dismiss.dataset.closeButton = '';
-    dismiss.onclick = close;
+    dismiss.onclick = () => close();
     panel.append(dismiss);
   }
   el.onkeydown = (e) => {
@@ -297,13 +299,14 @@ function makeCard(
       if (!down || down.pointerId !== e.pointerId) return;
       clearTimeout(hold);
       pause('touch', false);
-      const x = Math.abs(e.clientX - down.clientX),
+      const dx = e.clientX - down.clientX,
+        x = Math.abs(dx),
         y = e.clientY - down.clientY;
       down = undefined;
       if (e.type === 'pointercancel') return;
       if (x > 76 && x > Math.abs(y)) {
         used = true;
-        close();
+        close(dx);
       } else if (expand && Math.abs(y) > 24) {
         used = true;
         expand(y > 0);
@@ -312,13 +315,13 @@ function makeCard(
   }
   return {
     el,
+    panel,
     doc,
     pause,
     destroy() {
       disposed = true;
       clearTimeout(timer);
       clearTimeout(hold);
-      el.remove();
     },
   };
 }
@@ -347,7 +350,7 @@ function register() {
           Reflect.deleteProperty(this, key);
           Reflect.set(this, key, value);
         }
-      this.#mobile.onchange = this.#dark.onchange = this.#layout;
+      this.#mobile.onchange = this.#dark.onchange = () => this.#layout();
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
       if (!this.#stream) this.#connect();
@@ -356,6 +359,7 @@ function register() {
       this.#mobile.onchange = this.#dark.onchange = null;
       this.#disconnect();
       this.dismiss();
+      for (const el of this.#root.querySelectorAll('.entry')) el.remove();
     }
     attributeChangedCallback(name: string, old: string | null, value: string | null) {
       if (old === value) return;
@@ -390,8 +394,18 @@ function register() {
         new CustomEvent('sonner-' + type, { detail, cancelable, bubbles: true, composed: true }),
       );
     }
-    #layout = () => {
+    // Read positions before the DOM changes. Every card then glides from where it was painted.
+    #where() {
+      const tops = new Map<string, number>();
+      for (const [id, { el }] of this.#items) {
+        const r = el.getBoundingClientRect();
+        if (r.height) tops.set(id + el.parentElement?.dataset.place, r.top);
+      }
+      return tops;
+    }
+    #layout(before = this.#where(), shot?: Shot) {
       const counts: Record<string, number> = {};
+      const shown: [Card, string][] = [];
       for (const card of [...this.#items.values()].reverse()) {
         const a = card.doc.appearance ?? {};
         const place = (this.#mobile.matches && a.mobile) || a.position || 'bottom-right';
@@ -404,18 +418,62 @@ function register() {
         }
         card.el.dataset.theme = !a.theme || a.theme === 'system' ? (this.#dark.matches ? 'dark' : 'light') : a.theme;
         const index = counts[place] ?? 0;
-        const sibling = group.children.item(index);
+        const sibling = group.querySelectorAll(':scope>:not([inert])').item(index);
         if (sibling !== card.el) group.insertBefore(card.el, sibling);
         card.el.hidden = index >= (a.limit ?? 3);
         card.pause('hidden', card.el.hidden || !this.isConnected);
         counts[place] = index + 1;
+        if (!card.el.hidden && this.isConnected && !calm(card.panel)) shown.push([card, place]);
       }
-    };
+      // The updated card is the most recent one. Its height starts at the old value, so siblings do not jump.
+      if (shot) morph([...this.#items.values()].at(-1)?.panel as HTMLElement, shot);
+      for (const [{ el }] of shown) halt(el);
+      const moves = shown.map(
+        ([card, place]) =>
+          [card, place, before.get(card.el.dataset.id + place), card.el.getBoundingClientRect().top] as const,
+      );
+      for (const [{ el, panel, doc }, place, old, top] of moves) {
+        if (old === undefined) {
+          // An explicit appearance.motion keeps its own entrance.
+          if (!doc.appearance?.motion)
+            play(panel, {
+              opacity: [0, 1],
+              filter: ['blur(7px)', 'blur(0)'],
+              transform: ['translateY(' + (place[0] === 't' ? -26 : 26) + 'px) scale(.95)', 'none'],
+            });
+        } else if (Math.abs(old - top) > 1) play(el, { translate: ['0 ' + (old - top) + 'px', '0 0'] });
+      }
+    }
+    #leave({ el, panel }: Card, x: number) {
+      const group = el.parentElement;
+      if (!group || el.hidden || !this.isConnected || calm(panel)) return el.remove();
+      const top = group.dataset.place?.[0] === 't';
+      // Out of the flow, the rest of the stack closes the gap while this card fades.
+      el.style.cssText =
+        'position:absolute;width:100%;z-index:-1;' +
+        (top ? 'top:' + el.offsetTop : 'bottom:' + (group.offsetHeight - el.offsetTop - el.offsetHeight)) +
+        'px';
+      el.inert = true;
+      el.ariaHidden = 'true';
+      delete panel.dataset.sonnerToast;
+      play(
+        panel,
+        {
+          opacity: [1, 0],
+          filter: ['blur(0)', 'blur(4px)'],
+          transform: [
+            'none',
+            x ? 'translateX(' + Math.sign(x) * 110 + '%)' : 'translateY(' + (top ? -14 : 14) + 'px) scale(.96)',
+          ],
+        },
+        { duration: 260, easing: 'ease-in', fill: 'forwards' },
+      ).onfinish = () => el.remove();
+    }
     #put(id: string, doc: NotificationJSON, route?: Route, live?: Live) {
       const card: Card = makeCard(
         id,
         doc,
-        () => this.dismiss(id),
+        (x) => this.#close(id, x),
         async (action) => {
           const event = action.type === 'custom' && action.value;
           const command = live && event ? { id, seq: live.seq, event } : undefined;
@@ -451,11 +509,15 @@ function register() {
       );
       if (route) card.route = route;
       if (live) card.live = live;
-      this.#items.get(id)?.destroy();
+      const before = this.#where(),
+        old = this.#items.get(id),
+        shot = old && shoot(old.panel);
+      old?.destroy();
+      old?.el.remove();
       this.#items.delete(id);
       this.#items.set(id, card);
       if (this.#items.size > 100) this.dismiss(this.#items.keys().next().value as string);
-      this.#layout();
+      this.#layout(before, shot);
       if (doc.behavior?.vibrate) navigator.vibrate?.(25);
       return id;
     }
@@ -463,13 +525,18 @@ function register() {
       return this.#show(parseNotification(input));
     }
     dismiss(id?: string) {
+      this.#close(id);
+    }
+    #close(id?: string, x = 0) {
+      const before = this.#where();
       for (const [key, c] of this.#items)
         if (id === undefined || key === id) {
           c.destroy();
+          this.#leave(c, x);
           this.#items.delete(key);
           if (key === this.#bound) this.#bound = undefined;
         }
-      this.#layout();
+      this.#layout(before);
     }
     play(input: unknown, id: string = nextId()) {
       const flow = parseFlow(input);

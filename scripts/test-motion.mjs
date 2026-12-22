@@ -1,0 +1,248 @@
+// Updates, arrivals and departures in both JSON renderers. Set BROWSER to firefox or webkit to repeat the checks.
+import assert from 'node:assert/strict';
+import { chromium, firefox, webkit } from 'playwright';
+import { build } from 'esbuild';
+const bundle = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    contents: `
+import 'sonner-ssr/web';
+import {createRoot} from 'react-dom/client';
+import {createElement} from 'react';
+import {JsonHost,showNotification} from 'sonner-ssr/json/client';
+import {createFlash} from 'sonner-ssr';
+import {toast} from 'sonner-ssr/sonner';
+createRoot(document.querySelector('main')).render(createElement(JsonHost));
+let version=0;
+window.api={
+  react:{
+    show:(doc)=>{const {id,...rest}=doc;showNotification(rest,{event:createFlash(doc.type,'Title',{id}),instanceKey:id+version++})},
+    tick:(doc)=>{const {id,...rest}=doc;showNotification(rest,{event:createFlash(doc.type,'Title',{id})})},
+    dismiss:(id)=>toast.dismiss(id)},
+  web:{
+    show:(doc)=>document.querySelector('sonner-notifications').show(doc),
+    tick:(doc)=>document.querySelector('sonner-notifications').show(doc),
+    dismiss:(id)=>document.querySelector('sonner-notifications').dismiss(id)},
+};
+window.panels=(name)=>[...(name==='web'?document.querySelector('sonner-notifications').shadowRoot:document).querySelectorAll('[data-sonner-toast]')];
+window.moving=(el)=>el.getAnimations({subtree:true}).filter(a=>a.id==='ssr-motion').length;
+`,
+  },
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
+const icon = (name) => ({ kind: 'icon', name, size: 28 });
+const doc = (id, name, title, more = [], extra = {}) => ({
+  version: 1,
+  id,
+  type: name === 'info' ? 'info' : 'success',
+  behavior: { sticky: true },
+  content: [
+    { kind: 'row', gap: 10, children: [icon(name), { kind: 'column', children: [{ kind: 'title', text: title }] }] },
+    ...more,
+  ],
+  ...extra,
+});
+const long = {
+  kind: 'description',
+  text: 'The table by the window is yours. Ask for Elena when you arrive, she has the details.',
+};
+const progress = (value) => [
+  { kind: 'description', text: value + '% uploaded' },
+  { kind: 'progress', value },
+];
+const actions = {
+  kind: 'actions',
+  items: [
+    { type: 'custom', value: 'one', label: 'Remind me', icon: 'none', close: false },
+    { type: 'custom', value: 'two', label: 'Later', icon: 'none', close: false },
+  ],
+};
+const type = process.env.BROWSER ?? 'chromium';
+const browser = await { chromium, firefox, webkit }[type].launch();
+async function open(options = {}) {
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 }, ...options });
+  page.setDefaultTimeout(4000);
+  page.on('pageerror', (e) => assert.fail(e));
+  await page.route('http://localhost/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto('http://localhost/');
+  await page.setContent('<main></main><sonner-notifications></sonner-notifications>');
+  await page.addStyleTag({ path: 'dist/presets.css' });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.evaluate(() => addEventListener('sonner-ssr:action', (e) => e.preventDefault()));
+  return page;
+}
+const call = (page, name, method, value) =>
+  page.evaluate(([name, method, value]) => window.api[name][method](value), [name, method, value]);
+const count = (page, name) => page.evaluate((name) => window.panels(name).length, name);
+const settle = (page) => page.waitForTimeout(800);
+try {
+  for (const name of ['react', 'web']) {
+    const page = await open();
+    await call(page, name, 'show', doc('order', 'info', 'Order received'));
+    await settle(page);
+
+    // A new state keeps the icon, grows from the old height and fades only what changed.
+    const start = await page.evaluate(
+      async ([name, next]) => {
+        const height = window.panels(name)[0].offsetHeight;
+        window.api[name].show(next);
+        await new Promise(requestAnimationFrame);
+        const panel = window.panels(name)[0];
+        const ghost = panel.querySelector('.qa-ghost');
+        const samples = [];
+        const until = performance.now() + 700;
+        while (performance.now() < until) {
+          samples.push(panel.offsetHeight);
+          await new Promise(requestAnimationFrame);
+        }
+        return {
+          height,
+          samples,
+          hidden: ghost?.getAttribute('aria-hidden'),
+          inert: ghost?.inert,
+          text: ghost?.textContent,
+          left: panel.querySelectorAll('.qa-ghost').length,
+        };
+      },
+      [name, doc('order', 'info', 'Your table is ready', [long, actions])],
+    );
+    const end = start.samples.at(-1);
+    assert.ok(end > start.height + 30, name + ' grows ' + JSON.stringify(start));
+    assert.ok(start.samples[0] < start.height + (end - start.height) * 0.6, name + ' starts near the old height');
+    assert.ok(
+      start.samples.every((h, i, all) => !i || h >= all[i - 1] - 1),
+      name + ' grows without jumping',
+    );
+    assert.equal(start.hidden, 'true');
+    assert.equal(start.inert, true);
+    assert.ok(start.text.includes('Order received'));
+    assert.equal(start.left, 0, name + ' removes the outgoing copy');
+
+    // Actions stay usable during the change and confirm in place.
+    await call(page, name, 'show', doc('order', 'success', 'Confirmed', [actions]));
+    await page.getByRole('button', { name: 'Remind me' }).click();
+    const pressed = page.getByRole('button', { name: 'Remind me' });
+    assert.equal(await pressed.getAttribute('data-done'), '');
+    assert.ok((await page.getByText('Remind me ✓').count()) === 1, name + ' announces the action');
+    await page.waitForFunction((name) => !window.panels(name)[0].querySelector('[data-done]'), name);
+
+    // Numbers tick in place. No copies, no fading.
+    await call(page, name, 'tick', doc('order', 'info', 'Uploading', progress(10)));
+    await settle(page);
+    for (const value of [30, 55, 80]) {
+      const result = await page.evaluate(
+        ([name, next]) => {
+          window.api[name].tick(next);
+          return new Promise(requestAnimationFrame).then(() => {
+            const panel = window.panels(name)[0];
+            return {
+              moving: window.moving(panel),
+              ghost: !!panel.querySelector('.qa-ghost'),
+              value: panel.querySelector('progress').value,
+              text: panel.textContent.includes(next.content.at(-1).value + '% uploaded'),
+            };
+          });
+        },
+        [name, doc('order', 'info', 'Uploading', progress(value))],
+      );
+      assert.deepEqual(result, { moving: 0, ghost: false, value, text: true }, name + ' ticks in place');
+    }
+
+    // A burst always ends on the last state, without leftovers.
+    await page.evaluate(
+      ([name, docs]) => {
+        for (const d of docs) window.api[name].show(d);
+      },
+      [name, ['One', 'Two', 'Three', 'Final'].map((t) => doc('order', 'info', t, t === 'Two' ? [long] : []))],
+    );
+    await settle(page);
+    const burst = await page.evaluate((name) => {
+      const panel = window.panels(name)[0];
+      return [panel.textContent.includes('Final'), panel.querySelectorAll('.qa-ghost').length, window.moving(panel)];
+    }, name);
+    assert.deepEqual(burst, [true, 0, 0], name + ' burst');
+
+    // Departures close the gap and leave nothing behind.
+    await call(page, name, 'show', doc('second', 'success', 'Second'));
+    await settle(page);
+    assert.equal(await count(page, name), 2);
+    await call(page, name, 'dismiss', 'second');
+    await settle(page);
+    assert.equal(await count(page, name), 1);
+    await call(page, name, 'dismiss');
+    await settle(page);
+    assert.equal(await count(page, name), 0);
+
+    // still and reduced motion change instantly.
+    const still = { appearance: { still: true } };
+    await call(page, name, 'show', doc('still', 'info', 'Before', [], still));
+    const instant = (page, id, extra) =>
+      page.evaluate(
+        async ([name, next]) => {
+          window.api[name].show(next);
+          await new Promise(requestAnimationFrame);
+          const panel = window.panels(name)[0];
+          return [
+            window.moving(panel),
+            panel.querySelectorAll('.qa-ghost').length,
+            panel.textContent.includes('After'),
+          ];
+        },
+        [name, doc(id, 'info', 'After', [long], extra)],
+      );
+    assert.deepEqual(await instant(page, 'still', still), [0, 0, true]);
+    await page.close();
+    const quiet = await open({ reducedMotion: 'reduce' });
+    await call(quiet, name, 'show', doc('quiet', 'info', 'Before'));
+    assert.deepEqual(await instant(quiet, 'quiet', {}), [0, 0, true]);
+    await call(quiet, name, 'dismiss');
+    await quiet.waitForTimeout(50);
+    assert.equal(await count(quiet, name), 0);
+    await quiet.close();
+    console.log(type, name, 'state changes, ticks, bursts, departures and reduced motion passed');
+  }
+
+  // The rest of a Web Component stack glides from where it was painted.
+  const page = await open();
+  for (const id of ['a', 'b', 'c']) await call(page, 'web', 'show', doc(id, 'info', 'Card ' + id));
+  await settle(page);
+  const stack = await page.evaluate(
+    async (next) => {
+      const top = () =>
+        Object.fromEntries(
+          window
+            .panels('web')
+            .map((p) => [p.textContent.match(/Card (\w)/)?.[1] ?? 'new', p.getBoundingClientRect().top]),
+        );
+      const before = top();
+      window.api.web.show(next);
+      const at0 = top();
+      await new Promise((r) => setTimeout(r, 800));
+      const added = top();
+      window.api.web.dismiss('b');
+      return { before, at0, added, gone: top() };
+    },
+    doc('d', 'info', 'Fourth', [long]),
+  );
+  for (const id of ['b', 'c']) {
+    assert.ok(Math.abs(stack.before[id] - stack.at0[id]) < 2, 'card ' + id + ' starts where it was');
+    assert.ok(stack.added[id] < stack.before[id] - 20, 'card ' + id + ' makes room');
+  }
+  assert.ok(Math.abs(stack.gone.c - stack.added.c) < 2);
+  // Disconnecting mid-exit leaves no card behind.
+  assert.equal(
+    await page.evaluate(() => {
+      const host = document.querySelector('sonner-notifications');
+      host.dismiss();
+      host.remove();
+      return host.shadowRoot.querySelectorAll('.entry').length;
+    }),
+    0,
+  );
+  console.log(type, 'stack and disconnect passed');
+} finally {
+  await browser.close();
+}

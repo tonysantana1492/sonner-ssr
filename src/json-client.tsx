@@ -1,5 +1,5 @@
 'use client';
-import type { ReactNode } from 'react';
+import { Component, createRef, type ReactNode, type Ref } from 'react';
 import { FlashViewport, toast, useSonner, sonnerAdapter } from './sonner.js';
 import { FlashReceiver } from './client.js';
 import { createFlash, type Flash } from './core.js';
@@ -16,6 +16,7 @@ import {
 } from './json.js';
 
 import { view, mediaURL } from './json-view.js';
+import { morph, shoot, type Shot } from './motion.js';
 function media(source: IconSource, alt = '', size = 20, kind = 'icon') {
   const url = mediaURL(source);
   // biome-ignore lint/performance/noImgElement: static SVG data images must work outside Next.js.
@@ -94,9 +95,11 @@ function Body({
   event,
   preview = false,
   simulate,
+  anchor,
 }: {
   doc: NotificationJSON;
   event: Flash;
+  anchor?: Ref<HTMLDivElement> | undefined;
   preview?: boolean;
   simulate?: Simulate | undefined;
 }) {
@@ -119,12 +122,34 @@ function Body({
         progress: b.progress ?? doc.appearance?.preset === 'progress',
       }}
       renderIcon={(icon) => (icon && typeof icon === 'object' ? media(icon) : null)}
-      renderBody={(buttons) => <div className="qa-text json-body">{blocks(doc.content, buttons)}</div>}
+      renderBody={(buttons) => (
+        <div ref={anchor} className="qa-text json-body">
+          {blocks(doc.content, buttons)}
+        </div>
+      )}
       renderExpanded={(buttons) =>
         doc.expanded ? <div className="json-expanded">{blocks(doc.expanded, buttons)}</div> : null
       }
     />
   );
+}
+// React replaces the card before effects run. The outgoing state is measured just before that commit.
+class Carry extends Component<{ doc: NotificationJSON; render: (anchor: Ref<HTMLDivElement>) => ReactNode }> {
+  anchor = createRef<HTMLDivElement>();
+  panel() {
+    return this.anchor.current?.closest<HTMLElement>('[data-sonner-toast]');
+  }
+  override getSnapshotBeforeUpdate(prev: Readonly<{ doc: NotificationJSON }>) {
+    const panel = this.panel();
+    return (prev.doc !== this.props.doc && panel && shoot(panel)) || null;
+  }
+  override componentDidUpdate(_: unknown, __: unknown, shot?: Shot | null) {
+    const panel = this.panel();
+    if (panel && shot) morph(panel, shot);
+  }
+  override render() {
+    return this.props.render(this.anchor);
+  }
 }
 function asFlash(doc: NotificationJSON) {
   return createFlash(doc.type, notificationTitle(doc), { duration: doc.behavior?.duration ?? 4000 });
@@ -160,7 +185,18 @@ export function showNotification(
   const toasterId =
     prefix + JSON.stringify([a.position ?? 'bottom-right', a.mobile ?? null, a.theme ?? 'system', a.limit ?? 3]);
   return toast[doc.type](
-    <Body key={options.instanceKey ?? event.id} doc={doc} event={event} simulate={options.simulate} />,
+    <Carry
+      doc={doc}
+      render={(anchor) => (
+        <Body
+          key={options.instanceKey ?? event.id}
+          doc={doc}
+          event={event}
+          simulate={options.simulate}
+          anchor={anchor}
+        />
+      )}
+    />,
     {
       ...view(doc),
       id: event.id,
