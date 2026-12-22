@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch();
-const base = process.env.STUDIO_URL || "http://127.0.0.1:3180/";
+const base = process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html";
 try {
   const p = await browser.newPage({ viewport: { width: 1400, height: 920 } });
   p.setDefaultTimeout(4500);
@@ -28,15 +28,6 @@ try {
       "motion reversed",
     );
   }
-  const kit = p.locator("#expand-kit");
-  for (let i = 0; i < 2; i++)
-    await frames(p.locator("#kit"), () => kit.click());
-  assert.equal(
-    await kit
-      .locator("strong")
-      .evaluate((el) => getComputedStyle(el).textDecorationLine),
-    "none",
-  );
   await p.goto(base + "#playground");
   await p
     .locator("[name=message]")

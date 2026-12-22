@@ -1,8 +1,9 @@
-name: Build playground from published npm packages
+name: Build the site from published npm packages
 on:
   push:
     branches: [gh-pages]
-    paths: ['.github/workflows/npm-playground.yml']
+  pull_request:
+    branches: [gh-pages]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,10 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Install exact registry versions
@@ -30,6 +31,7 @@ jobs:
           node -e 'for (const n of ["sonner-ssr","react","react-dom","esbuild"]) console.log(n,require("./node_modules/"+n+"/package.json").version)'
           npm view sonner-ssr@2.2.5 dist.integrity
           node build.mjs
+          node build-site.mjs
           sha256sum runtime.js web.js licenses.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -39,5 +41,7 @@ jobs:
             web.js
             licenses.txt
           if-no-files-found: error
-      - name: Verify the deployed bundle matches the published package
-        run: git diff --exit-code --stat -- runtime.js web.js licenses.txt notification.schema.json flow.schema.json
+      - name: Verify the committed files match a clean build
+        run: |
+          git add --intent-to-add .
+          git diff --exit-code --stat

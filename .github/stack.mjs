@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch();
-const base = process.env.STUDIO_URL || "http://127.0.0.1:3180/";
+const base = process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html";
 try {
   const p = await browser.newPage({ viewport: { width: 1320, height: 920 } });
   p.setDefaultTimeout(5000);

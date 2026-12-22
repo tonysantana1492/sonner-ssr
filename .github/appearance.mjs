@@ -9,7 +9,7 @@ const p = await browser.newPage({
 p.setDefaultTimeout(4000);
 try {
   await p.goto(
-    (process.env.STUDIO_URL || "http://127.0.0.1:3182/") + "#playground",
+    (process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html") + "#playground",
   );
   const template = p.getByLabel("Templates", { exact: true });
   const templates = await template

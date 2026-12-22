@@ -794,36 +794,7 @@ async function send(mode, override) {
     if (run === epoch) busy(false);
   }
 }
-find("#run").onclick = () => {
-  const steps = find(".journey");
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    steps.querySelectorAll("div").forEach((step, index) => {
-      step.getAnimations().forEach((animation) => animation.cancel());
-      step.animate(
-        [
-          { opacity: 0.5 },
-          { opacity: 1, transform: "translateY(-5px)" },
-          { opacity: 1 },
-        ],
-        { duration: 420, delay: index * 145 },
-      );
-    });
-  }
-  send("demo");
-};
-document.querySelectorAll("[data-demo-preset]").forEach(
-  (button) =>
-    (button.onclick = () => {
-      if (active) return;
-      form.elements.variant.value = button.dataset.demoPreset;
-      refresh();
-      void send("quick", {
-        type: button.dataset.type,
-        title: button.querySelector("strong").textContent,
-        description: button.querySelector("small").textContent,
-      });
-    }),
-);
+find("#run").onclick = () => send("demo");
 form.onsubmit = (e) => {
   e.preventDefault();
   send(e.submitter?.value || "one");

@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
-const base = process.env.STUDIO_URL || "http://127.0.0.1:3182/";
+const base = process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html";
 const browser = await chromium.launch({ channel: process.env.TEST_BROWSER });
 try {
   for (const mobile of [false, true]) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-const base = process.env.STUDIO_URL || "http://127.0.0.1:3180/";
+const base = process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html";
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({

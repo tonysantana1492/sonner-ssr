@@ -13,7 +13,7 @@ try {
   p.on("pageerror", (e) => errors.push(e.message));
   p.setDefaultTimeout(4100);
   await p.goto(
-    (process.env.STUDIO_URL || "http://127.0.0.1:3180/") +
+    (process.env.STUDIO_URL || "http://127.0.0.1:3180/studio.html") +
       "#playground?templates=1",
   );
   const read = () => p.evaluate(() => navigator.clipboard.readText());
