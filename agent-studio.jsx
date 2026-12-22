@@ -599,7 +599,7 @@ export function AgentStudio({ incoming }) {
               <small>
                 Preview forms here. To give Qwen a task and approve real
                 actions,{" "}
-                <a href="https://github.com/tonysantana1492/sonner-ssr/blob/v2.2.5/docs/agents.md#ask-the-local-agent">
+                <a href="https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/agents.md#ask-the-local-agent">
                   set up the local agent ↗
                 </a>
                 .

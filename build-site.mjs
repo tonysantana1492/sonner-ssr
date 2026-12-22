@@ -3,7 +3,7 @@ import { build } from "esbuild";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const pkg = JSON.parse(readFileSync("node_modules/sonner-ssr/package.json", "utf8"));
-if (pkg.name !== "sonner-ssr" || pkg.version !== "2.2.5") throw Error("Unexpected sonner-ssr version");
+if (pkg.name !== "sonner-ssr" || pkg.version !== "2.3.0") throw Error("Unexpected sonner-ssr version");
 
 const shared = { bundle: true, jsx: "automatic", charset: "utf8", define: { "process.env.NODE_ENV": '"production"' } };
 const server = "node_modules/.site-server.mjs";
@@ -88,7 +88,10 @@ for (const { file, view, page, title, description } of pages) {
 <meta property="og:image" content="${site}img/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#f5f5f7">
-<link rel="icon" href="${root}mark.svg" type="image/svg+xml">
+<link rel="icon" href="${root}icon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="${root}icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="${root}apple-touch-icon.png">
+<link rel="manifest" href="${root}site.webmanifest">
 <script>${view === "home" ? forward : ""}${wait}</script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${escape(fonts)}">
