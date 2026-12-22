@@ -86,7 +86,8 @@ async function open(options = {}) {
     viewport: { width: 900, height: 700 },
     ...options,
   });
-  page.setDefaultTimeout(4000);
+  // Only a page that is stuck should reach this. A slow runner is not a failure.
+  page.setDefaultTimeout(30000);
   page.on('pageerror', (e) => assert.fail(e));
   await page.route('http://localhost/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto('http://localhost/');
@@ -332,7 +333,14 @@ try {
       const before = top();
       window.api.web.show(next);
       const at0 = top();
-      await new Promise((r) => setTimeout(r, 800));
+      // Wait for the movement itself. A busy WebKit can go 800 ms without painting one frame.
+      await Promise.all(
+        document
+          .querySelector('sonner-notifications')
+          .shadowRoot.getAnimations()
+          .filter((a) => a.id === 'ssr-motion')
+          .map((a) => a.finished),
+      );
       const added = top();
       window.api.web.dismiss('b');
       return { before, at0, added, gone: top() };
