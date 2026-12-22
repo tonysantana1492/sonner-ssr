@@ -64,3 +64,14 @@ test('startExpanded survives JSON delivery and requires a boolean', () => {
   assert.deepEqual(decodeNotification({ metadata: encodeNotification(doc) }), doc);
   assert.throws(() => parseNotification({ ...doc, behavior: { startExpanded: 'false' } }));
 });
+test('the arrival light and the line above the actions are plain switches', () => {
+  const doc = (glow, divider) => ({
+    version: 1,
+    type: 'info',
+    appearance: { glow },
+    content: [{ kind: 'actions', divider, items: [{ type: 'custom', label: 'Open' }] }],
+  });
+  assert.equal(parseNotification(doc(true, true)).content[0].divider, true);
+  assert.throws(() => parseNotification(doc('yes', true)), /glow/);
+  assert.throws(() => parseNotification(doc(true, 'thin')), /divider/);
+});

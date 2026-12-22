@@ -16,6 +16,7 @@ import {
 } from './json.js';
 
 import { view, mediaURL } from './json-view.js';
+import { glow } from './glow.js';
 import { morph, shoot, type Shot } from './motion.js';
 function media(source: IconSource, alt = '', size = 20, kind = 'icon') {
   const url = mediaURL(source);
@@ -76,7 +77,7 @@ function blocks(contents: Block[], buttons: Buttons): ReactNode {
         case 'actions':
           return buttons(
             block.items.map((a) => (a.url ? { ...a, value: a.url } : a)),
-            block.layout ?? 'bottom',
+            (block.layout ?? 'bottom') + (block.divider ? ' qa-line' : ''),
             block.labels ?? true,
           );
       }
@@ -138,6 +139,11 @@ class Carry extends Component<{ doc: NotificationJSON; render: (anchor: Ref<HTML
   anchor = createRef<HTMLDivElement>();
   panel() {
     return this.anchor.current?.closest<HTMLElement>('[data-sonner-toast]');
+  }
+  override componentDidMount() {
+    const panel = this.panel(),
+      { appearance: a, type } = this.props.doc;
+    if (panel && a?.glow) glow(panel, type, a.accent);
   }
   override getSnapshotBeforeUpdate(prev: Readonly<{ doc: NotificationJSON }>) {
     const panel = this.panel();

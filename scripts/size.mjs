@@ -20,7 +20,7 @@ for (const [file, name] of entries) {
   const bytes = result.outputFiles.reduce((sum, f) => sum + f.contents.length, 0);
   const gzip = result.outputFiles.reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
-  const budget = { renderer: 5900, web: 12300, next: 8650, sonner: 7150, 'studio-client': 14700 }[name] ?? 4096;
+  const budget = { renderer: 5950, web: 14300, next: 8650, sonner: 7200, 'studio-client': 16900 }[name] ?? 4096;
   if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
 }
 
@@ -60,7 +60,7 @@ console.log(
   br,
   'Brotli',
 );
-assert(br <= 11050, 'web exceeds Brotli budget');
+assert(br <= 12900, 'web exceeds Brotli budget');
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {

@@ -89,8 +89,8 @@ Prefer to do it by hand, or not using Next.js? See [Install](#install) and [Vue,
 - 🔁 **Messages that survive a redirect.** Save, redirect, and the next page shows the message. Signed, short-lived cookies carry it. [Redirects](#redirects-and-async-work)
 - 📡 **Live jobs on one card.** Update, fail, retry or cancel the same notification over SSE or WebSockets. [Live notifications](#live-notifications-and-flow-studio)
 - 🎨 **Designs as JSON.** Images, avatars, progress, columns and buttons in a validated document that any backend can send. [JSON notifications](#server-designed-json-notifications)
-- 💬 **Answers that come back.** Reply, approve or fill in a form from the notification. [Agents, forms and Inbox](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/agents.md)
-- ✨ **Motion included.** State changes animate by default. [Motion](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/motion.md)
+- 💬 **Answers that come back.** Reply, approve or fill in a form from the notification. [Agents, forms and Inbox](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/agents.md)
+- ✨ **Motion included.** State changes animate by default. [Motion](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/motion.md)
 - 🤖 **Ready for AI agents.** Copy a design with its instructions, or let an agent design and validate flows through MCP. [Design and copy](#design-a-notification-and-copy-it-to-your-agent)
 
 <p align="center">
@@ -101,25 +101,25 @@ Prefer to do it by hand, or not using Next.js? See [Install](#install) and [Vue,
 
 | What you need | Start here |
 | --- | --- |
-| React toasts, promises, custom JSX and keyboard controls | [React renderer](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/renderer-2.2.md) · `sonner-ssr/sonner` |
+| React toasts, promises, custom JSX and keyboard controls | [React renderer](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/renderer-2.2.md) · `sonner-ssr/sonner` |
 | Next.js Server Actions, signed cookies, redirects and form results | [Next.js setup](#manual-setup) · `sonner-ssr/next` |
-| Vue, Svelte, Angular or plain HTML | [Web Component](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/web.md) · `sonner-ssr/web` |
-| JSON from any backend, including icons, avatars and expandable actions | [Notification schema](#server-designed-json-notifications) · [Backend examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/examples/backends/README.md) |
-| Live jobs, retries and cancellation over SSE or WebSockets | [Flows and transport](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md) · `sonner-ssr/live/server` |
-| Smart queues, offline recovery, cross-tab deduplication, Redis and delivery channels | [Optional features](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md#optional-features) |
-| CSS variables or JSON design tokens | [Theme matching](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/themes.md) · `sonner-ssr/theme` |
-| Animated state changes for JSON notifications | [Motion](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/motion.md) · on by default |
+| Vue, Svelte, Angular or plain HTML | [Web Component](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/web.md) · `sonner-ssr/web` |
+| JSON from any backend, including icons, avatars and expandable actions | [Notification schema](#server-designed-json-notifications) · [Backend examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/examples/backends/README.md) |
+| Live jobs, retries and cancellation over SSE or WebSockets | [Flows and transport](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md) · `sonner-ssr/live/server` |
+| Smart queues, offline recovery, cross-tab deduplication, Redis and delivery channels | [Optional features](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#optional-features) |
+| CSS variables or JSON design tokens | [Theme matching](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/themes.md) · `sonner-ssr/theme` |
+| Animated state changes for JSON notifications | [Motion](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/motion.md) · on by default |
 | Client updates, session history and diagnostics | [Notification center](#updating-a-client-toast) · `sonner-ssr/devtools` |
 
 ## Size
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.3.0** | **14.6 kB** | **5.9 kB** |
+| **Sonner SSR 2.4.0** | **14.6 kB** | **5.9 kB** |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild, React excluded. This measures download size only, not speed or feature parity. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/benchmark.md)
+Browser ESM with esbuild, React excluded. This measures download size only, not speed or feature parity. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/benchmark.md)
 
 ## Install
 
@@ -195,15 +195,15 @@ const host = document.querySelector('sonner-notifications');
 host.show({ version: 1, type: 'success', content: [{ kind: 'title', text: 'Saved' }] });
 ```
 
-Use `host.src = '/api/jobs/receipt'` for server-sent events and action POSTs, or pass WebSocket messages to `host.receive(message.data)`. For plain HTML, serve `dist/web.js` as a browser module. [Framework examples and protocol](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/web.md)
+Use `host.src = '/api/jobs/receipt'` for server-sent events and action POSTs, or pass WebSocket messages to `host.receive(message.data)`. For plain HTML, serve `dist/web.js` as a browser module. [Framework examples and protocol](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/web.md)
 
 ### Templates, themes and backend demos
 
-In the playground, open **Gallery**, select a framework and copy a complete template to your agent. **Share link** includes the editable design, so only share non-sensitive content. [Playground sharing and visual tests](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md#sharing-and-reusing-designs)
+In the playground, open **Gallery**, select a framework and copy a complete template to your agent. **Share link** includes the editable design, so only share non-sensitive content. [Playground sharing and visual tests](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#sharing-and-reusing-designs)
 
-To match your application automatically, import `themeNotification` from `sonner-ssr/theme` and call `host.show(themeNotification(doc, host))`. [Supported CSS and JSON tokens](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/themes.md)
+To match your application automatically, import `themeNotification` from `sonner-ssr/theme` and call `host.show(themeNotification(doc, host))`. [Supported CSS and JSON tokens](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/themes.md)
 
-Try the [Python, PHP, Go and Laravel examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/examples/backends/README.md). Each serves the same Web Component with JSON, SSE progress and expandable actions. From the source checkout, run `npm run build` and `npm run example:backend -- python` or download the ready-to-run ZIP from the playground.
+Try the [Python, PHP, Go and Laravel examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/examples/backends/README.md). Each serves the same Web Component with JSON, SSE progress and expandable actions. From the source checkout, run `npm run build` and `npm run example:backend -- python` or download the ready-to-run ZIP from the playground.
 
 ## Redirects and async work
 
@@ -220,11 +220,11 @@ Use local paths starting with a single slash. The promise helper returns the ope
 
 ## Live notifications and Flow Studio
 
-Use React 19 with or without Next.js. Any backend can send the JSON documents and SSE frames over HTTP. See [other backends](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md#other-backends) for the wire format. The Next.js cookie and Server Action helpers are optional.
+Use React 19 with or without Next.js. Any backend can send the JSON documents and SSE frames over HTTP. See [other backends](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#other-backends) for the wire format. The Next.js cookie and Server Action helpers are optional.
 
-[Flow Studio](https://tonysantana1492.github.io/sonner-ssr/#playground?flow=1) · [Integration guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md) · [Export example](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flow.json)
+[Flow Studio](https://tonysantana1492.github.io/sonner-ssr/#playground?flow=1) · [Integration guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md) · [Export example](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flow.json)
 
-Drag connections in **Nodes**, paste a screenshot into Flow Studio and select **Generate with AI** with a configured provider or supported on-device model. Compare the result, adjust colors and typography, then save a template or export React, TypeScript or JSON. See the [setup guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md#node-editor-and-screenshot-matching).
+Drag connections in **Nodes**, paste a screenshot into Flow Studio and select **Generate with AI** with a configured provider or supported on-device model. Compare the result, adjust colors and typography, then save a template or export React, TypeScript or JSON. See the [setup guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#node-editor-and-screenshot-matching).
 
 Design states and buttons, run the flow, then choose **Copy for AI**. The handoff includes every validated state and transition. A worker can update the same notification through an authorized SSE endpoint.
 
@@ -312,7 +312,7 @@ Icons accept `{"url":"/logo.svg"}` or `{"svg":"<svg ...>...</svg>"}`. Inside an 
 
 The gallery keeps valid demo edits in memory until reload. The separate [JSON editor](https://tonysantana1492.github.io/sonner-ssr/#playground?json=1) imports and exports standard notification documents. Its **Start expanded** option reveals actions on arrival without unfolding the stack. **Countdown glow** follows the upper corners without adding height. Touch the stack to open it, tap outside to collapse it and swipe sideways to dismiss.
 
-Use [Flow Studio](#live-notifications-and-flow-studio) to connect nodes, preview transitions, share a design or start from a screenshot. Screenshot generation requires a compatible browser model or a configured provider. Agents can also use `npx sonner-ssr mcp` to design and validate flows. [Model and MCP setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md)
+Use [Flow Studio](#live-notifications-and-flow-studio) to connect nodes, preview transitions, share a design or start from a screenshot. Screenshot generation requires a compatible browser model or a configured provider. Agents can also use `npx sonner-ssr mcp` to design and validate flows. [Model and MCP setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md)
 
 ## Copy your playground design
 
@@ -537,7 +537,7 @@ The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router an
 
 The `sonner-ssr/sonner` path now exposes our own client renderer. It does not share a store with the external Sonner package. Update both the viewport and publishers, including any shadcn/ui wrapper. Remove the old dependency once no imports remain. Review custom Sonner APIs before migrating. For example, the client promise helper returns the operation result and rethrows failures.
 
-[Renderer options and regression report](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/renderer-2.2.md)
+[Renderer options and regression report](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/renderer-2.2.md)
 
 The React client entry supports Sonner 2.0.8 method names, custom JSX, action and cancel buttons, per-toast positions, class slots, swipe directions and keyboard shortcuts. The global viewport follows an open modal so its polite live region stays accessible. Use `hotkey={[]}` to disable Alt+T.
 
@@ -547,7 +547,7 @@ The React client entry supports Sonner 2.0.8 method names, custom JSX, action an
 
 ## Migrating from 1.x
 
-Replace the old `Toaster`, client `toast` and `useSonner` imports with imports from `sonner-ssr/sonner`. Remove `ToasterServerRegister`, bundled styles and references to `self.__toasts`. Add the server receiver and move redirect notifications to awaited calls from `/server`. Version 2 ships ESM only. See [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/CHANGELOG.md) and [contributing](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/CONTRIBUTING.md).
+Replace the old `Toaster`, client `toast` and `useSonner` imports with imports from `sonner-ssr/sonner`. Remove `ToasterServerRegister`, bundled styles and references to `self.__toasts`. Add the server receiver and move redirect notifications to awaited calls from `/server`. Version 2 ships ESM only. See [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/CHANGELOG.md) and [contributing](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/CONTRIBUTING.md).
 
 ## Run the playground
 
@@ -562,7 +562,7 @@ npm run build
 npm run studio:live
 ```
 
-For the standalone Studio file, run `node scripts/portable-studio.mjs` after the build. See [local vision setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.3.0/docs/flows.md#local-vision-and-visual-regression-checks).
+For the standalone Studio file, run `node scripts/portable-studio.mjs` after the build. See [local vision setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.4.0/docs/flows.md#local-vision-and-visual-regression-checks).
 
 ### Next.js redirect demo
 

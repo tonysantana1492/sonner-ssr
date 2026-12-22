@@ -63,10 +63,16 @@ const block = {
       'kind',
       'children',
     ]),
-    object({ ...kind('actions'), items: array(action, 6), layout: choice('inline icons bottom'), labels: bool }, [
-      'kind',
-      'items',
-    ]),
+    object(
+      {
+        ...kind('actions'),
+        items: array(action, 6),
+        layout: choice('inline icons bottom'),
+        labels: bool,
+        divider: bool,
+      },
+      ['kind', 'items'],
+    ),
   ],
 };
 const position = choice('top-left top-center top-right bottom-left bottom-center bottom-right');
@@ -91,6 +97,7 @@ const schema = {
         flat: bool,
         border: bool,
         still: bool,
+        glow: bool,
         noIcon: bool,
         limit: number(10, 1),
         motion: choice('slide fade pop'),

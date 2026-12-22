@@ -61,6 +61,8 @@ export interface Design {
   radius?: number;
   flat?: boolean;
   border?: boolean;
+  /** Light runs round the card once as it arrives. */
+  glow?: boolean;
   still?: boolean;
   noIcon?: boolean;
 }

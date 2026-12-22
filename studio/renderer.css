@@ -122,7 +122,7 @@
 /* Start one card height beyond the anchor. The resting transform belongs
    to the stack, so an interrupted entrance can continue to a new depth. */
 @starting-style {
-  .ssr-native > li:not(.studio-fade, .studio-pop, .studio-slide) {
+  .ssr-native > li:not(.studio-fade, .studio-pop, .studio-slide, .studio-glow) {
     transform: translateY(var(--entry));
     opacity: 0;
   }
