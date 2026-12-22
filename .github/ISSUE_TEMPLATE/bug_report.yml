@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove secrets and user data before posting. Report security problems privately instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: A link to a small repository, or the shortest code and steps that show the problem.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: sonner-ssr version
+      placeholder: 2.2.5
+    validations:
+      required: true
+  - type: input
+    id: entry
+    attributes:
+      label: Entry point
+      description: The import you use.
+      placeholder: sonner-ssr/next
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Framework, React, Node and browser versions.
+      placeholder: Next.js 16.5, React 19.3, Node 24, Chrome 150
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Logs or screenshots

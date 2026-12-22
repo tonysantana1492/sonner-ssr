@@ -1,1 +1,0 @@
-The prototype was promoted to [the 2.2 renderer](../../src/renderer.tsx). See the [50-report mapping](../../docs/renderer-2.2.md) and run `npm run size`, `node scripts/latency.mjs` and `node scripts/test-renderer.mjs` after building.
