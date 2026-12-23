@@ -302,6 +302,25 @@ const skill = async () => {
   await wait(still, 200);
   ok("with reduced motion it is all there at once", (await still.locator(".con-run").innerText()).includes("Every toast moved"));
 };
+// A finger sees the button itself answer, not the blue square of the browser.
+const square = async () => {
+  for (const [page, names] of [["Main", ["Information", "Read the docs"]], ["Playground", ["Send it"]], ["Docs", ["Copy"]], ["studio.html", []]]) {
+    const p = await open(page, 390, 844, { hasTouch: true, isMobile: true });
+    const left = await p.evaluate(() => [...document.querySelectorAll("a,button,input,label,summary,[role]")].filter((e) => getComputedStyle(e).webkitTapHighlightColor !== "rgba(0, 0, 0, 0)").length);
+    ok(page + " paints no square", !left, left);
+    for (const name of names) {
+      const it = p.getByRole(name === "Read the docs" ? "link" : "button", { name, exact: true }).first(), look = () => it.evaluate((e) => { const s = getComputedStyle(e); return s.opacity + s.transform; });
+      await it.scrollIntoViewIfNeeded();
+      const rest = await look();
+      await it.hover();
+      await p.mouse.down();
+      await wait(p, 300);
+      ok(name + " answers a press", (await look()) !== rest, rest);
+      await p.mouse.move(2, 2);
+      await p.mouse.up();
+    }
+  }
+};
 // A phone feels what it receives. The page never vibrates by itself, nor on a computer.
 const haptics = async () => {
   const listen = () => { globalThis.felt = []; Object.defineProperty(Navigator.prototype, "vibrate", { value: (beats) => felt.push(beats.length) && true, configurable: true, writable: true }); };
@@ -525,5 +544,5 @@ const handset = async () => {
     await q.close();
   }
 };
-await run({ welcome, once, handset, gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+await run({ square, welcome, once, handset, gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();

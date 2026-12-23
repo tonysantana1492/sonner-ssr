@@ -31,6 +31,13 @@
 * {
   box-sizing: border-box;
 }
+/* Phones paint a blue square over what a finger presses. What is pressed dims inside its own shape instead. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+:where(a, button, summary, [role="button"]):active {
+  opacity: 0.6;
+}
 body {
   margin: 0;
   color: var(--text);
