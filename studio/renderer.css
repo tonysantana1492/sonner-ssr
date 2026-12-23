@@ -23,6 +23,10 @@
   font: 14px/1.45 system-ui;
   pointer-events: none;
 }
+/* A drawer that CSS hides does not hide the toasts it holds. */
+.ssr-native:popover-open {
+  visibility: visible;
+}
 .ssr-native[data-y-position='bottom'] {
   bottom: max(var(--v), env(safe-area-inset-bottom));
   align-items: end;

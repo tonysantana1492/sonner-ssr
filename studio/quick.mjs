@@ -1,31 +1,39 @@
 'use client';
-import { createElement as h, useState, useRef, useEffect } from 'react';
+import { createElement as h, useContext, useState, useRef, useEffect } from 'react';
 
+import { Felt, toast } from './renderer.js';
 import { paths, safeUrl, execute } from './primitives.mjs';
 export const actionIcon = (key) =>
   h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: paths[key] }));
 export { symbols, safeUrl, execute } from './primitives.mjs';
-export function Quick({ event, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon }) {
-  const [expanded, setExpanded] = useState(!!quick.startExpanded),
-    [notice, setNotice] = useState(''),
-    [busy, setBusy] = useState(false),
-    [done, setDone] = useState('');
+export function Quick({ event, instance, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon }) {
+  // Following a dialog mounts the card again. What it shows, its time and a running action go on.
+  const felt = useContext(Felt),
+    [memory] = useState(
+      () =>
+        (felt?.card?.instance === instance && felt?.card) || {
+          instance,
+          view: { expanded: !!quick.startExpanded, notice: '', busy: false, done: '' },
+        },
+    );
+  if (felt) felt.card = memory;
+  const [{ expanded, notice, busy, done }, render] = useState(memory.view);
+  const put = (change) => memory.render?.((memory.view = { ...memory.view, ...change })),
+    setExpanded = (expanded) => put({ expanded });
   const [holding, hold] = useState(false);
   const [hover, setHover] = useState(false),
     [focus, setFocus] = useState(false);
   const [away, setAway] = useState(false);
   const root = useRef(null),
-    gesture = useRef({}),
-    shown = useRef(null),
-    alive = useRef(false);
+    gesture = useRef({});
   // An update gets its own reading time, even inside the same state.
-  if (shown.current?.event !== event)
-    shown.current = { event, left: event.duration ?? 4000, count: (shown.current?.count ?? 0) + 1 };
+  const time = event.duration ?? 4000;
+  if (memory.shown?.event !== event) memory.shown = { event, left: time, count: (memory.shown?.count ?? 0) + 1 };
   const fold = (quick.layout ?? 'expandable') === 'expandable',
     paused = away || holding || hover || focus || busy || (fold && expanded && quick.pause !== false);
   useEffect(() => {
     if (preview || paused || quick.sticky) return;
-    const card = shown.current,
+    const card = memory.shown,
       start = Date.now(),
       timer = setTimeout(close, card.left, true);
     return () => {
@@ -39,21 +47,19 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
       stop = new AbortController(),
       on = (target, name, fn) => target?.addEventListener(name, fn, { signal: stop.signal }),
       check = () => setAway(document.hidden);
-    alive.current = true;
+    if (!memory.render && !preview && quick.vibrate) navigator.vibrate?.(25);
+    memory.render = render;
+    render(memory.view);
+    const bar = root.current?.querySelector('.qa-progress');
+    for (const a of bar?.getAnimations?.() ?? []) a.currentTime = time - memory.shown.left;
     check();
     on(document, 'visibilitychange', check);
     if (stack?.matches(':hover') && matchMedia('(hover:hover)').matches) setHover(true);
     on(stack, 'pointerenter', (e) => setHover(e.pointerType === 'mouse'));
     on(stack, 'pointerleave', () => setHover(false));
-    return () => {
-      alive.current = false;
-      stop.abort();
-    };
+    return () => stop.abort();
   }, []);
-  useEffect(() => {
-    if (!preview && quick.vibrate) navigator.vibrate?.(25);
-    return () => clearTimeout(gesture.current.timer);
-  }, []);
+  useEffect(() => () => clearTimeout(gesture.current.timer), []);
   function begin(e) {
     if (!e.isPrimary) return;
     hold(true);
@@ -84,26 +90,24 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
   }
   useEffect(() => {
     if (!done) return;
-    const timer = setTimeout(setDone, 1700, '');
+    const timer = setTimeout(put, 1700, { done: '' });
     return () => clearTimeout(timer);
   }, [done]);
   async function run(a) {
-    if (busy || (a.confirm && !window.confirm(a.label + '?'))) return;
-    setBusy(true);
-    setNotice('');
+    if (memory.view.busy || (a.confirm && !window.confirm(a.label + '?'))) return;
+    const card = () => toast.getToasts().find((x) => x.id === event.id),
+      pressed = card();
+    put({ busy: true, notice: '' });
     try {
       const message = await (simulate ? simulate(a) : execute(a, event));
       if (a.close !== false || a.type === 'dismiss') {
         // The action can replace this card. The new one stays.
-        if (alive.current && shown.current.event === event) close();
-      } else {
-        setNotice(message || a.label + ' ✓');
-        setDone(a.label);
-      }
+        if (card() === pressed) close();
+      } else put({ notice: message || a.label + ' ✓', done: a.label });
     } catch (err) {
-      if (err.name !== 'AbortError') setNotice(err.message || 'Action unavailable');
+      if (err.name !== 'AbortError') put({ notice: err.message || 'Action unavailable' });
     } finally {
-      setBusy(false);
+      put({ busy: false });
     }
   }
   const buttons = (items, layout = quick.layout, labels = quick.labels) =>
@@ -166,10 +170,10 @@ export function Quick({ event, quick, close, simulate, preview = false, renderBo
     quick.progress &&
       !quick.sticky &&
       h('div', {
-        key: 'countdown' + shown.current.count,
+        key: 'countdown' + memory.shown.count,
         className: 'qa-progress',
         style: {
-          animationDuration: (event.duration ?? 4000) + 'ms',
+          animationDuration: time + 'ms',
           animationPlayState: paused || preview ? 'paused' : 'running',
         },
       }),

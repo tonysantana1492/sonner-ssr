@@ -4,6 +4,8 @@ import type { JsonAction } from './json.js';
 export type Buttons = (items: JsonAction[], layout?: string, labels?: boolean) => ReactNode;
 export function Quick(props: {
   event: Flash;
+  /** Names one run of the card. The same name goes on where it was. */
+  instance?: string | undefined;
   quick: object;
   /** The argument is true when the reading time ran out. */
   close: (expired?: boolean) => void;

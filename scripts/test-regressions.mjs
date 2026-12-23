@@ -34,6 +34,7 @@ import { mountInbox } from 'sonner-ssr/inbox';
 import { NotificationInbox } from 'sonner-ssr/inbox/react';
 import { defaultInbox } from 'sonner-ssr/agent';
 import { template } from 'sonner-ssr/designer';
+import { createPresetAdapter } from './dist/presets.mjs';
 function App() {
   const [n, setN] = useState(0);
   window.rerender = () => setN(n + 1);
@@ -41,6 +42,7 @@ function App() {
 }
 Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
+  createPresetAdapter,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   async until(check) { for (let i = 0; i < 100 && !check(); i++) await sleep(50); return check(); },
   render: (node) => createRoot(document.querySelector('main')).render(node),
@@ -578,6 +580,215 @@ const tests = {
       return { lights, enters: Number(getComputedStyle(first()).opacity) < 1 };
     });
     assert.deepEqual(state, { lights: [1, 0], enters: true });
+  },
+  async 'reading time goes on when a dialog closes'(page) {
+    const lives = await page.evaluate(async () => {
+      render(h(JsonHost));
+      const box = document.createElement('div');
+      box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
+      document.body.append(box);
+      await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
+      const start = performance.now();
+      toast('Plain', { id: 'plain', duration: 1600 });
+      showNotification(card('Card', { id: 'json', behavior: { duration: 1600, progress: true } }));
+      await sleep(1100);
+      box.remove();
+      await until(() => cards().length === 2 && !cards()[0].closest('[role=dialog]'));
+      const bar = await until(() => document.querySelector('.qa-progress').getAnimations()[0].currentTime > 900);
+      const lives = {};
+      while (Object.keys(lives).length < 2 && performance.now() - start < 5000) {
+        await sleep(20);
+        for (const id of ['plain', 'json'])
+          if (!lives[id] && !cards().some((el) => el.dataset.toastId === id)) lives[id] = performance.now() - start;
+      }
+      return { ...lives, bar };
+    });
+    for (const id of ['plain', 'json']) assert.ok(lives[id] > 1500 && lives[id] < 2200, JSON.stringify(lives));
+    assert.ok(lives.bar, JSON.stringify(lives));
+  },
+  async 'a card keeps its state and its running action when a dialog closes'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(JsonHost));
+      const box = document.createElement('div');
+      box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
+      const open = async () => {
+        document.body.append(box);
+        await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
+      };
+      const close = async () => {
+        box.remove();
+        await until(() => cards().length && !cards()[0].closest('[role=dialog]'));
+      };
+      const press = (label) =>
+        [...document.querySelectorAll('ol button')].find((b) => b.textContent.includes(label)).click();
+      const action = (label, more) => ({ type: 'custom', label, value: label, ...more });
+      let finish;
+      const simulate = ({ value }) => {
+        if (value === 'Retry') throw Error('Card declined');
+        return new Promise((done) => {
+          finish = done;
+        });
+      };
+      await open();
+      showNotification(
+        card('Order', { behavior: { sticky: true }, expanded: [{ kind: 'text', text: 'Details' }] }, [
+          { kind: 'actions', items: [action('Retry', { close: false }), action('Approve')] },
+        ]),
+        { simulate },
+      );
+      await until(() => cards().length);
+      document.querySelector('.qa-toggle').click();
+      press('Retry');
+      await until(() => cards()[0].textContent.includes('declined'));
+      await close();
+      const out = [document.querySelector('.qa-toggle').ariaExpanded, cards()[0].textContent.includes('declined')];
+      await open();
+      press('Approve');
+      await until(() => finish);
+      await close();
+      out.push([...document.querySelectorAll('.qa-buttons button')].every((b) => b.disabled));
+      finish();
+      await sleep(600);
+      return [...out, cards().length];
+    });
+    assert.deepEqual(state, ['true', true, true, 0]);
+  },
+  async 'a card behind the limit finishes its action'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      let finish;
+      const simulate = () =>
+        new Promise((done) => {
+          finish = done;
+        });
+      const items = [{ type: 'custom', label: 'Approve', value: 'approve' }];
+      const sticky = { behavior: { sticky: true } };
+      showNotification(card('Order', { id: 'order', ...sticky }, [{ kind: 'actions', items }]), { simulate });
+      const order = () => document.querySelector('[data-toast-id=order]');
+      await until(order);
+      order().querySelector('.qa-buttons button').click();
+      await until(() => finish);
+      for (const text of ['One', 'Two', 'Three']) {
+        showNotification(card(text, sticky));
+        await sleep(500);
+      }
+      await until(() => !order());
+      finish();
+      await sleep(500);
+      return toast.getToasts().some((t) => t.id === 'order');
+    });
+    assert.equal(left, false);
+  },
+  async 'a preset card buzzes once and its bar goes on when a dialog closes'(page) {
+    const state = await page.evaluate(async () => {
+      let buzzes = 0;
+      navigator.vibrate = () => buzzes++;
+      render(h(Toaster));
+      const box = document.createElement('div');
+      box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
+      document.body.append(box);
+      await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
+      const quick = { id: 'q', vibrate: true, sticky: true, actions: [] };
+      const event = (id, more) => ({ version: 1, id, type: 'info', title: id, issuedAt: Date.now(), ...more });
+      createPresetAdapter('glass', { design: { quick } })(event('quick', { metadata: { studio: 'q' } }));
+      createPresetAdapter('progress')(event('bar', { duration: 5000 }));
+      await sleep(800);
+      box.remove();
+      await until(() => cards().length === 2 && !cards()[0].closest('[role=dialog]'));
+      const bar = document.querySelector('.toast-fill').getAnimations()[0];
+      return { bar: await until(() => bar.currentTime > 700 && bar.currentTime < 5000), buzzes };
+    });
+    assert.deepEqual(state, { buzzes: 1, bar: true });
+  },
+  async 'a Toaster inside the dialog keeps its place too'(page) {
+    const state = await page.evaluate(async () => {
+      const style = {
+        position: 'fixed',
+        inset: '0 0 0 auto',
+        width: 300,
+        overflow: 'hidden',
+        transform: 'translateX(0)',
+      };
+      const drawer = { id: 'drawer', role: 'dialog', 'aria-modal': true, style };
+      render(h('div', drawer, h(Toaster, { position: 'top-center' })));
+      await sleep(100);
+      toast('Saved', { duration: Infinity });
+      await sleep(600);
+      const center = () => {
+        const { left, width } = cards()[0].getBoundingClientRect();
+        return Math.round(left + width / 2);
+      };
+      const out = [center()];
+      document.querySelector('#drawer').style.transform = 'translateX(100%)';
+      return [...out, center()];
+    });
+    assert.deepEqual(state, [500, 500]);
+  },
+  async 'a drawer closed with CSS alone does not hide the toasts'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(Toaster));
+      const seen = () => cards()[0].checkVisibility({ visibilityProperty: true });
+      const out = {};
+      for (const [name, value] of [
+        ['display', 'none'],
+        ['visibility', 'hidden'],
+      ]) {
+        const drawer = document.createElement('div');
+        drawer.role = 'dialog';
+        drawer.ariaModal = 'true';
+        drawer.textContent = 'Edit';
+        document.body.append(drawer);
+        await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
+        toast('Saved', { duration: Infinity });
+        await sleep(100);
+        drawer.style[name] = value;
+        out[name] = [await until(() => cards().length && seen())];
+        // A drawer that stays in the page is not open.
+        toast('Sent', { duration: Infinity });
+        await sleep(100);
+        out[name].push(seen(), !!cards()[0].closest('[role=dialog]'));
+        toast.dismiss();
+        await until(() => !document.querySelector('[data-sonner-toast]'));
+        drawer.remove();
+        await sleep(100);
+      }
+      return out;
+    });
+    assert.deepEqual(state, { display: [true, true, false], visibility: [true, true, false] });
+  },
+  async 'a stack opened with a tap stays open when a dialog closes'(page) {
+    if (name === 'firefox') return;
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
+    const phone = await context.newPage();
+    await phone.goto(origin);
+    await phone.evaluate(outputFiles[0].text);
+    await phone.evaluate(async () => {
+      render(h(Toaster));
+      window.box = document.createElement('div');
+      box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
+      document.body.append(box);
+      await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
+      window.hits = 0;
+      const action = { label: 'Undo', onClick: () => hits++ };
+      for (const text of ['One', 'Two']) toast(text, { duration: Infinity, action });
+      await sleep(600);
+    });
+    await phone.getByText('Two').tap();
+    await phone.waitForTimeout(500);
+    await phone.evaluate(async () => {
+      box.remove();
+      await until(() => document.querySelector('ol')?.closest('[role=dialog]') === null);
+      await sleep(500);
+    });
+    const stacked = () => phone.evaluate(() => document.querySelector('ol').dataset.stack);
+    const out = [await stacked()];
+    await phone.getByText('One').tap();
+    out.push(await stacked());
+    await phone.getByRole('button', { name: 'Undo' }).last().tap();
+    out.push(await phone.evaluate(() => hits));
+    await context.close();
+    assert.deepEqual(out, ['false', 'false', 1]);
   },
   async 'a clicked button does not hold the other toasts'(page) {
     await page.evaluate(async () => {

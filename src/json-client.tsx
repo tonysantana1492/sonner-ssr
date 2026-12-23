@@ -94,6 +94,7 @@ type Simulate = (action: JsonAction) => unknown;
 function Body({
   doc,
   event,
+  instance,
   preview = false,
   simulate,
   anchor,
@@ -101,6 +102,7 @@ function Body({
 }: {
   doc: NotificationJSON;
   event: Flash;
+  instance?: string;
   anchor?: Ref<HTMLDivElement> | undefined;
   preview?: boolean;
   simulate?: Simulate | undefined;
@@ -110,6 +112,7 @@ function Body({
   return (
     <Quick
       event={event}
+      instance={instance}
       preview={preview}
       simulate={simulate}
       close={(auto) => {
@@ -197,14 +200,16 @@ export function showNotification(
   } = {},
 ) {
   const doc = parseNotification(input),
-    event = options.event ?? asFlash(doc);
+    event = options.event ?? asFlash(doc),
+    instance = options.instanceKey ?? event.id + event.issuedAt;
   let expired = false;
   return toast[doc.type](
     <Carry
       doc={doc}
       render={(anchor) => (
         <Body
-          key={options.instanceKey ?? event.id + event.issuedAt}
+          key={instance}
+          instance={instance}
           doc={doc}
           event={event}
           simulate={options.simulate}
