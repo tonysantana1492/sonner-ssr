@@ -1,6 +1,6 @@
 "use client";
 import {Quick} from "./quick.mjs";
-// Optional, copyable presentation recipes for Sonner SSR 2.4.0.
+// Optional, copyable presentation recipes for Sonner SSR 2.5.0.
 // Delivery stays in sonner-ssr; quick actions are local, never executable server data.
 import { createElement as h, Fragment } from "react";
 import { toast } from "sonner-ssr/sonner";

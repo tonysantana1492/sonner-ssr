@@ -56,7 +56,7 @@ let epoch = 0;
 function DemoViewport(props) {
   useEffect(() => {
     busy(false);
-    find("#live").textContent = "Live · 2.4.0";
+    find("#live").textContent = "Live · 2.5.0";
     void restore();
   }, []);
   return createElement(FlashViewport, props);

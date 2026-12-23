@@ -36,16 +36,21 @@ export function safeUrl(value) {
     if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
   } catch {}
 }
+async function copy(text) {
+  // Browsers hide the clipboard from pages without HTTPS.
+  if (!navigator.clipboard) throw Error('Copying needs HTTPS');
+  await navigator.clipboard.writeText(text);
+}
 export async function execute(action, event) {
   const { type, value, label } = action;
   if (type === 'dismiss') return;
-  if (type === 'copy') return navigator.clipboard.writeText(value || event.title);
+  if (type === 'copy') return copy(value || event.title);
   if (['share', 'download', 'link'].includes(type)) {
     const url = safeUrl(value);
     if (!url) throw Error('Enter an HTTP or HTTPS address');
     if (type === 'share') {
       if (navigator.share) return navigator.share({ title: event.title, url });
-      await navigator.clipboard.writeText(url);
+      await copy(url);
       return 'Link copied';
     }
     const anchor = document.createElement('a');
