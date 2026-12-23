@@ -60,7 +60,7 @@ function response({ method, params }) {
     return {
       protocolVersion: '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'sonner-ssr', version: '2.5.0' },
+      serverInfo: { name: 'sonner-ssr', version: '2.5.1' },
     };
   if (method === 'ping') return {};
   if (method === 'tools/list') return { tools };

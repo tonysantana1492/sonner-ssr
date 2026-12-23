@@ -31,17 +31,17 @@ An in-memory cookie jar simulates 200 independent requests per row. Each request
 
 Heap deltas are noisy snapshots, not peak memory or evidence of leak freedom. The browser test separately logs batch click-to-visible time and counts POSTs. It expects one action POST and no extra acknowledgement POST. No network latency or throughput claim is derived from the table. A fair comparison with another flash package needs the same signing, scope, redirect, renderer and cleanup contract. No such external benchmark has been verified yet.
 
-## Browser entry points in the 2.5.0 release
+## Browser entry points in the 2.5.1 release
 
 Use a local Sonner 2.0.8 ESM entry as the reference. After building, run `SONNER_REFERENCE_ENTRY=/path/to/sonner/dist/index.mjs npm run size`. The comparison bundles the same two public React exports with React and React DOM external. The standalone entry registers a browser custom element and includes its own shadow styles, JSON validator and local flow player.
 
 | Entry | Minified bytes | Gzip bytes |
 | --- | ---: | ---: |
 | Sonner 2.0.8 · toast and Toaster | 34,339 | 9,754 |
-| sonner-ssr/sonner · toast and Toaster | 16,670 | 6,807 |
-| sonner-ssr/web · standalone registration | 39,864 | 15,149 |
-| React · JSON host, live updates and presets | 63,298 | 22,982 |
+| sonner-ssr/sonner · toast and Toaster | 16,797 | 6,842 |
+| sonner-ssr/web · standalone registration | 39,929 | 15,173 |
+| React · JSON host, live updates and presets | 63,425 | 23,012 |
 
 These are separate browser builds. The complete npm tarball, the editor, development dependencies and optional model weights are outside this measurement. The React JSON measurement includes JsonHost, showNotification, LiveNotifications, connectSocket and presets.css. It sums the individually compressed JS and CSS files with React and React DOM external. The two React configurations and the custom element cover different APIs.
 
-The 2.4.0 custom element measured 37,039 bytes minified and 14,178 bytes gzip under the same settings. Vibration, the light on progress bars and the fixes to live cards account for the difference. Direct static delivery skips the second bundling pass. The [static export](web.md#static-compression) produces a 39,879-byte module, a 15,162-byte gzip file and a 13,687-byte Brotli file. These three files encode the same module. The server selects one per request.
+The 2.4.0 custom element measured 37,039 bytes minified and 14,178 bytes gzip under the same settings. Vibration, the light on progress bars and the fixes to live cards account for the difference. Direct static delivery skips the second bundling pass. The [static export](web.md#static-compression) produces a 39,944-byte module, a 15,188-byte gzip file and a 13,718-byte Brotli file. These three files encode the same module. The server selects one per request.
