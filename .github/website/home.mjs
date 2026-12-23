@@ -1,4 +1,4 @@
-import { end, ok, open, run } from "./kit.mjs";
+import { base, end, ok, open, run } from "./kit.mjs";
 const to = (p, name, gap = 110) => p.getByRole("heading", { name }).first().evaluate((e, gap) => scrollTo(0, e.getBoundingClientRect().top + scrollY - gap), gap);
 const server = (p) => p.locator('section[aria-label="Your server"]');
 const cards = (p) => p.locator('section[aria-label^="Notifications"] > div');
@@ -462,6 +462,35 @@ const welcome = async () => {
     await p.close();
   }
 };
+// Once for each tab: not again when someone comes back to the home page, but yes in a new tab.
+const once = async () => {
+  const p = await open("Main", 1440, 900), greets = (q) => q.locator(live).filter({ hasText: "Welcome to Sonner SSR" }).count();
+  const settle = async (q) => { await q.waitForLoadState("load"); await wait(q, 3000); };
+  await wait(p, 1500);
+  ok("a new tab is welcomed", (await greets(p)) === 1);
+  for (const [name, address] of [["Docs", "**/docs/index.html"], ["Playground", "**/playground.html"]]) {
+    await p.getByRole("link", { name }).first().click();
+    await p.waitForURL(address);
+    await p.locator("header a").first().click();
+    await p.waitForURL("**/index.html");
+    await settle(p);
+    ok("no second welcome after " + name, !(await greets(p)));
+  }
+  await p.goBack();
+  await p.goForward();
+  await settle(p);
+  ok("no second welcome with back and forward", !(await greets(p)));
+  await press(p, "Success", "Order shipped");
+  ok("the icons still send", (await p.locator(live).innerText()).includes("Order shipped"));
+  const q = await p.context().newPage();
+  await q.goto(base);
+  await settle(q);
+  ok("another tab is welcomed", (await greets(q)) === 1);
+  const r = await open("Docs", 1440);
+  await r.locator("header a").first().click();
+  await settle(r);
+  ok("someone who starts in the docs is welcomed at home", (await greets(r)) === 1);
+};
 // On a computer a phone shows every notification by itself. What a visitor presses arrives on their own device, not there.
 const handset = async () => {
   const p = await open("Main", 1440, 900), list = p.locator(".ph-list"), first = () => list.evaluate((e) => e.children[0].innerText);
@@ -496,5 +525,5 @@ const handset = async () => {
     await q.close();
   }
 };
-await run({ welcome, handset, gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+await run({ welcome, once, handset, gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();

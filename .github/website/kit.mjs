@@ -32,7 +32,8 @@ export const ok = (name, pass, detail = "") => {
   console.log(pass ? "ok  " : "FAIL", name, pass ? "" : detail);
 };
 export const open = async (name, width, height = 900, options = {}) => {
-  const page = await browser.newPage({ viewport: { width, height }, ...options });
+  const page = await (await browser.newContext({ viewport: { width, height }, ...options })).newPage();
+  page.on("close", () => page.context().pages().length || page.context().close().catch(() => {}));
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => ok(name + " page error", false, e.message));
   page.on("response", (r) => r.status() >= 400 && ok("missing file", false, r.url()));

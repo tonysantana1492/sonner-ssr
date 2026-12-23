@@ -14,6 +14,9 @@ import { write } from "./copy.js";
 import { parseNotification } from "sonner-ssr/json";
 
 
+// One welcome for each tab: someone who comes back from the docs has already read it. A browser that keeps nothing welcomes again.
+const firstTime = () => { try { if (sessionStorage.getItem('welcomed')) return false; sessionStorage.setItem('welcomed', '1'); } catch {} return true; };
+
 export class Home extends Component {
 state = { v: 7, from: 6, shown: 7, auto: false, near: false, hold: false, edited: null, custom: null, fault: '', copiedJson: false, shot: null, set: { type: 'Message', theme: 'Light', extra: 'None', time: '6 s', fuse: 'On', closer: 'On', buzz: 'On', glow: 'On', rule: 'Off', pile: 'Stacked', most: '3', spot: 'top-right' }, bar: false, kind: 'welcome', beat: 0, hot: null, told: 'Ready', playing: false, width: 1440, copied: false, mode: 'ssr', view: 'done', savedAt: 1, step: 'fail', at: 62, said: {}, stack: 'Next.js', back: 'Next.js', past: false, kind2: 'All', took: '', online: true, seen: null, care: 'typing', stars: 0 };
 timers = new Set();
@@ -21,7 +24,7 @@ order = ['msg', 'stop', 'ok', 'file', 'warn', 'info', 'deploy'];
 later(ms, fn) { const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms); this.timers.add(t); return t; }
 componentDidMount() { requestAnimationFrame(() => this.glideAll()); document.fonts?.ready.then(() => this.glideAll()); addEventListener('resize', this.onGlide = () => this.glideAll());
 this.motion = matchMedia('(prefers-reduced-motion: reduce)');
-if (!this.motion.matches) { this.setState({ auto: true }); this.loop = this.later(900, () => { if (scrollY < 200 && !document.hidden) this.send('welcome'); }); this.hint = this.later(2300, () => this.dockEl?.wave()); }
+if (!this.motion.matches) { this.setState({ auto: true }); this.loop = this.later(900, () => { if (scrollY < 200 && !document.hidden && firstTime()) this.send('welcome'); }); this.hint = this.later(2300, () => this.dockEl?.wave()); }
 this.onMotion = () => { if (this.motion.matches) { this.pause(); this.setState({ auto: false }); } };
 this.motion.addEventListener('change', this.onMotion);
 }
