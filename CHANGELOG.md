@@ -1,6 +1,8 @@
-# Unreleased
+# 2.5.1
 
 - On phones, a button of a notification no longer shows the colored square of the browser when a finger presses it. It dims inside its own shape, in React, in the Web Component, in the agent panel and in the Inbox. Your own JSX keeps what your page decides.
+
+[Website](https://tonysantana1492.github.io/sonner-ssr/) · [npm](https://www.npmjs.com/package/sonner-ssr/v/2.5.1)
 
 # 2.5.0
 
