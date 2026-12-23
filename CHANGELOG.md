@@ -1,4 +1,4 @@
-# Unreleased
+# 2.5.0
 
 Live jobs and server
 
@@ -48,6 +48,8 @@ Command line
 
 - `init` recognises the `Toaster` of another library and mounts `Notifications` next to it. It follows a `Toaster` of your project to the library behind it.
 - `init` and `doctor` find the package and the lockfile of a workspace. `init` does not edit a layout with `use cache`.
+
+[Motion guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.0/docs/motion.md) · [Website](https://tonysantana1492.github.io/sonner-ssr/) · [npm](https://www.npmjs.com/package/sonner-ssr/v/2.5.0)
 
 # 2.4.0
 
