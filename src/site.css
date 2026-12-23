@@ -4,6 +4,9 @@
 @import "./console.css";
 @import "./run.css";
 body{margin:0;background:#f5f5f7}
+/* Phones paint a blue square over what a finger presses. What is pressed dims inside its own shape instead. */
+html{-webkit-tap-highlight-color:transparent}
+:where(a,button,[role=button],summary):where(:not(.pick,.fly,.fl *)):active{opacity:.6}
 pre{scrollbar-width:thin;scrollbar-color:#4a515d transparent}[role=group]{scrollbar-width:none}
 .sheet{scrollbar-width:thin;scrollbar-color:#4a515d transparent}.sheet textarea::selection{background:rgba(122,184,255,0.35)}
 a{color:#0a5fdc}a:hover{color:#14171c}
