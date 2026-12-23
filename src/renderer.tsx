@@ -1,5 +1,6 @@
 'use client';
 import {
+  createContext,
   isValidElement,
   useImperativeHandle,
   type MouseEvent,
@@ -82,7 +83,15 @@ export interface ToastT extends ToastOptions {
   promise?: PromiseLike<unknown> | (() => PromiseLike<unknown>);
 }
 export type Arrangement = { position?: Position; theme?: 'light' | 'dark'; limit?: number };
-type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: { cue?: string } };
+// What a card keeps when it mounts again, because it follows a dialog or returns from the queue.
+type Memory = {
+  cue?: string;
+  shown?: number;
+  time?: { version: number; ms: number; left: number } | undefined;
+  card?: { shown?: unknown };
+};
+export const Felt = createContext<Memory | null>(null);
+type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: Memory };
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
   haptics?: boolean;
@@ -278,6 +287,9 @@ function renderContent(value: Content) {
 function classes(...names: (string | undefined)[]) {
   return names.filter(Boolean).join(' ');
 }
+// The names of our own entrances. Other animations on a card belong to the application.
+const entrance = /^(ssr-|transform$|opacity$)/;
+type Running = Animation & Partial<CSSAnimation & CSSTransition>;
 const interactive = 'button,a,input,textarea,select,summary,[contenteditable]';
 function Notice({
   item,
@@ -339,14 +351,18 @@ function Notice({
     const stack = node.parentElement ?? node;
     let hover = stack.matches(':hover') && matchMedia('(hover:hover)').matches,
       pressed = false;
-    let left = ms,
-      start = 0,
+    const { felt, version } = item;
+    if (felt.time?.version !== version || felt.time.ms !== ms) felt.time = { version, ms, left: ms };
+    const time = felt.time;
+    for (const a of (node.getAnimations?.({ subtree: true }) ?? []) as Running[])
+      if (a.animationName === 'demo-progress') a.currentTime = ms - time.left;
+    let start = 0,
       timer: number | undefined;
     function stop() {
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
-        left -= performance.now() - start;
+        time.left -= performance.now() - start;
       }
     }
     function sync() {
@@ -362,7 +378,7 @@ function Notice({
         return;
       start = performance.now();
       // A longer wait overflows the timer of the browser, which would then fire at once.
-      timer = window.setTimeout(() => expire(item, true), Math.min(left, 2 ** 31 - 1));
+      timer = window.setTimeout(() => expire(item, true), Math.min(time.left, 2 ** 31 - 1));
     }
     sync();
     resume.current = sync;
@@ -481,59 +497,73 @@ function Notice({
           expire(item);
       }}
     >
-      {item.jsx ?? (
-        <>
-          {icon != null && icon !== false && (
-            <span
-              key={item.type}
-              data-icon=""
-              aria-hidden="true"
-              className={classes(names.icon, item.type === 'loading' ? names.loader : undefined)}
-            >
-              {icon}
-            </span>
-          )}
-          <div data-content="" className={names.content}>
-            <div data-title="" className={names.title}>
-              {renderContent(item.title)}
-            </div>
-            {item.description != null && (
-              <div data-description="" className={classes(names.description, data.descriptionClassName)}>
-                {renderContent(item.description)}
-              </div>
+      <Felt value={item.felt}>
+        {item.jsx ?? (
+          <>
+            {icon != null && icon !== false && (
+              <span
+                key={item.type}
+                data-icon=""
+                aria-hidden="true"
+                className={classes(names.icon, item.type === 'loading' ? names.loader : undefined)}
+              >
+                {icon}
+              </span>
             )}
-          </div>
-          {button('cancel')}
-          {button('action')}
-          {dismissible && (data.closeButton ?? options.closeButton) && (
-            <button
-              type="button"
-              data-close-button=""
-              className={names.closeButton}
-              aria-label={data.closeButtonAriaLabel ?? 'Dismiss notification'}
-              onClick={() => expire(item)}
-            >
-              {options.icons?.close ?? '×'}
-            </button>
-          )}
-        </>
-      )}
+            <div data-content="" className={names.content}>
+              <div data-title="" className={names.title}>
+                {renderContent(item.title)}
+              </div>
+              {item.description != null && (
+                <div data-description="" className={classes(names.description, data.descriptionClassName)}>
+                  {renderContent(item.description)}
+                </div>
+              )}
+            </div>
+            {button('cancel')}
+            {button('action')}
+            {dismissible && (data.closeButton ?? options.closeButton) && (
+              <button
+                type="button"
+                data-close-button=""
+                className={names.closeButton}
+                aria-label={data.closeButtonAriaLabel ?? 'Dismiss notification'}
+                onClick={() => expire(item)}
+              >
+                {options.icons?.close ?? '×'}
+              </button>
+            )}
+          </>
+        )}
+      </Felt>
     </li>
   );
 }
 // A modal can make every sibling of its portal inert, including a global live region.
 const dialogs = 'dialog[open],[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
 const hosts = new Set<() => void>();
-let modal: Element | undefined, frame: number | undefined, observer: MutationObserver | undefined;
+let modal: Element | undefined,
+  frame: number | undefined,
+  observer: MutationObserver | undefined,
+  size: ResizeObserver | undefined;
 function scan() {
   if (!hosts.size) return;
   const next = Array.from(document.querySelectorAll(dialogs))
     .reverse()
     .find(
-      (el) => !el.closest('[hidden],[inert],[aria-hidden="true"],[data-sonner-toaster]') && el.getClientRects().length,
+      (el) =>
+        !el.closest('[hidden],[inert],[aria-hidden="true"],[data-sonner-toaster]') &&
+        el.getClientRects().length &&
+        getComputedStyle(el).visibility === 'visible',
     );
   if (next === modal) return;
   modal = next;
+  // CSS alone can close it. Its box then goes away without a DOM change.
+  size?.disconnect();
+  if (next) {
+    size = new ResizeObserver(scan);
+    size.observe(next);
+  }
   for (const fn of hosts) fn();
 }
 const opens = (n: Node) => n instanceof Element && (n.matches(dialogs) || n.querySelector(dialogs));
@@ -569,24 +599,27 @@ function watch(fn: () => void) {
     hosts.delete(fn);
     if (hosts.size) return;
     observer?.disconnect();
+    size?.disconnect();
     modal = undefined;
   };
 }
 function useModalHost(scoped: boolean) {
   const anchor = useRef<HTMLSpanElement>(null);
-  const [host, setHost] = useState<Element | null>(null);
+  // True when the open dialog already holds this viewport.
+  const [host, setHost] = useState<Element | boolean>(false);
   useEffect(() => {
     if (scoped) return;
-    const update = () => setHost(modal && !modal.contains(anchor.current) ? modal : null);
+    const update = () => setHost(modal?.contains(anchor.current) || modal || false);
     const stop = watch(update);
     update();
     return stop;
   }, [scoped]);
-  return { anchor, host: scoped ? null : host };
+  return { anchor, held: !scoped && host };
 }
 
 export function Toaster(props: ToasterProps) {
-  const { anchor, host } = useModalHost(props.id !== undefined);
+  const { anchor, held } = useModalHost(props.id !== undefined);
+  const host = held === true ? false : held;
   const { toasts } = useSonner();
   const position = props.position ?? 'bottom-right';
   const edge = (offset: Insets | undefined, fallback: number, side: string) => {
@@ -602,6 +635,13 @@ export function Toaster(props: ToasterProps) {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, [props.theme]);
+  // A dialog can transform, animate or clip what it holds. The top layer keeps the place of the viewport.
+  const lifted = props.popover || held;
+  const placed = useRef(host);
+  const moved = placed.current !== host;
+  useEffect(() => {
+    placed.current = host;
+  }, [host]);
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     const id = props.id;
@@ -669,7 +709,8 @@ export function Toaster(props: ToasterProps) {
           if (place === position) list.current = el;
           if (!el) return;
           if (el === opened && depth < 2) setOpened(null);
-          if (props.popover && el.showPopover && !el.matches(':popover-open')) el.showPopover();
+          else if (el !== opened && opened?.dataset.place === place) setOpened(el);
+          if (lifted && el.isConnected && el.showPopover && !el.matches(':popover-open')) el.showPopover();
           // Grid siblings share an anchor, so removing one never jumps the rest.
           const layout = (resize = false) => {
             let y = 0;
@@ -691,6 +732,21 @@ export function Toaster(props: ToasterProps) {
             el.style.setProperty('--end', y + 'px');
           };
           layout();
+          // A card that waits its turn gets its whole reading time when it returns.
+          for (const item of scoped)
+            if (where(item) === place && !visible.includes(item)) {
+              item.felt.time = undefined;
+              if (item.felt.card) item.felt.card.shown = undefined;
+            }
+          // Following a dialog mounts every card again. Its entrance goes on from where it was.
+          const now = performance.now();
+          visible.forEach((item, i) => {
+            item.felt.shown ??= now;
+            if (!moved) return;
+            for (const a of (el.children[i]?.getAnimations() ?? []) as Running[])
+              if (entrance.test(a.id || a.animationName || a.transitionProperty || ''))
+                a.currentTime = now - item.felt.shown;
+          });
           const observer = new ResizeObserver(() => layout(true));
           for (const card of el.children) observer.observe(card);
           return () => {
@@ -698,7 +754,7 @@ export function Toaster(props: ToasterProps) {
             if (list.current === el) list.current = null;
           };
         }}
-        popover={props.popover ? 'manual' : undefined}
+        popover={lifted ? 'manual' : undefined}
         data-stack={!props.expand && opened?.dataset.place !== place}
         data-place={place}
         onPointerEnter={(e) => e.currentTarget.toggleAttribute('data-touch', e.pointerType === 'touch')}

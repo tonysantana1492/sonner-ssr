@@ -40,7 +40,7 @@ export function createPresetAdapter(variant = "glass", {onAction, design = {}, s
     const quick=design.quick && design.quick.id && event.metadata?.studio===design.quick.id ? design.quick : null;
     const actions=quick || disclosure(variant, event);
     const content =
-      actions ? h(Quick,{key:event.id+":"+event.issuedAt,event,quick:actions,
+      actions ? h(Quick,{key:event.id+":"+event.issuedAt,instance:event.id+":"+event.issuedAt,event,quick:actions,
         simulate:quick?simulate:(action)=>onAction?.(action.value,event),
         close:()=>toast.dismiss(event.id)}) :
       variant === "progress" ? h(Fragment,null,event.title,h("span",{className:"toast-fill","aria-hidden":true})) : event.title;

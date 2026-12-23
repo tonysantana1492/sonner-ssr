@@ -18,6 +18,11 @@ Cards
 
 - `haptics` on any `Toaster` and on `<sonner-notifications>` vibrates Android phones when a card arrives or its news changes, with a pattern for each type. Off by default. `behavior.vibrate` and the `haptics` option of a toast decide for one card.
 - Light runs along the filled part of a progress bar while the work goes on, so a job that takes long between two numbers never looks finished. It rests at 100, on errors and warnings, and with reduced motion.
+- When the global `Toaster` follows a dialog that is transformed or animated, such as a side drawer, its toasts keep their place on the screen. They no longer leave with the drawer, and enter once when it closes.
+- A card that follows a dialog goes on where it was: its reading time and countdown, the open section, the message of its last action and an action that is still running. A stack opened with a tap stays open.
+- An action that ends while its card waits behind the visible limit closes that card.
+- A `Toaster` mounted inside the open dialog keeps its place on the screen too.
+- A dialog closed with CSS alone, with `display` or `visibility`, no longer hides the toasts it holds, and one that stays hidden in the page no longer attracts them.
 - JSON cards and plain toasts share one stack per position, whatever their theme, limit or mobile position. They no longer cover each other.
 - The `id` of a document names its card in React too, so sending it again updates the card.
 - A live card that someone closes stays closed until the next state or the result.

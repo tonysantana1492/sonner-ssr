@@ -20,7 +20,7 @@ for (const [file, name] of entries) {
   const bytes = result.outputFiles.reduce((sum, f) => sum + f.contents.length, 0);
   const gzip = result.outputFiles.reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
-  const budget = { renderer: 6400, web: 15250, next: 9200, sonner: 7650, 'studio-client': 17800 }[name] ?? 4096;
+  const budget = { renderer: 6850, web: 15250, next: 9650, sonner: 8100, 'studio-client': 18350 }[name] ?? 4096;
   if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
 }
 

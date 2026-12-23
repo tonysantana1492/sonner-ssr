@@ -1,3 +1,9 @@
+/* Browsers give a popover its own text color. In a layer, any style of the page still wins. */
+@layer sonner-ssr {
+  .ssr-native {
+    color: inherit;
+  }
+}
 .ssr-native {
   inset: auto;
   border: 0;
@@ -16,6 +22,10 @@
   width: min(356px, 100% - 2 * var(--edge));
   font: 14px/1.45 system-ui;
   pointer-events: none;
+}
+/* A drawer that CSS hides does not hide the toasts it holds. */
+.ssr-native:popover-open {
+  visibility: visible;
 }
 .ssr-native[data-y-position='bottom'] {
   bottom: max(var(--v), env(safe-area-inset-bottom));
