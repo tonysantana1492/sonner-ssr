@@ -5,8 +5,15 @@
 <link>https://tonysantana1492.github.io/sonner-ssr/</link>
 <description>What changes in each version of Sonner SSR.</description>
 <language>en</language>
-<lastBuildDate>Wed, 23 Dec 2026 12:23:16 GMT</lastBuildDate>
+<lastBuildDate>Wed, 23 Dec 2026 14:06:20 GMT</lastBuildDate>
 <atom:link href="https://tonysantana1492.github.io/sonner-ssr/feed.xml" rel="self" type="application/rss+xml"/>
+<item>
+<title>Sonner SSR 2.5.1</title>
+<link>https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.5.1</link>
+<guid isPermaLink="true">https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.5.1</guid>
+<pubDate>Wed, 23 Dec 2026 14:06:20 GMT</pubDate>
+<description>&lt;ul>&lt;li>On phones, a button of a notification no longer shows the colored square of the browser when a finger presses it. It dims inside its own shape, in React, in the Web Component, in the agent panel and in the Inbox. Your own JSX keeps what your page decides.&lt;/li>&lt;/ul></description>
+</item>
 <item>
 <title>Sonner SSR 2.5.0</title>
 <link>https://github.com/tonysantana1492/sonner-ssr/releases/tag/v2.5.0</link>

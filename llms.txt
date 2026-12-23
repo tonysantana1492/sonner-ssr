@@ -1,22 +1,22 @@
-# Sonner SSR 2.5.0
+# Sonner SSR 2.5.1
 
 > Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.
 
 ## Official sources
 - [Skill for coding assistants, always the latest](https://raw.githubusercontent.com/tonysantana1492/sonner-ssr/main/skills/sonner-ssr/SKILL.md)
 - [Approvals and forms](https://tonysantana1492.github.io/sonner-ssr/docs/approvals-and-forms.html)
-- [Local Qwen tasks, forms and server authorization](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.0/docs/agents.md)
+- [Local Qwen tasks, forms and server authorization](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/agents.md)
 - [Playground with editable examples](https://tonysantana1492.github.io/sonner-ssr/playground.html)
 - [Notification schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
 - [Flow schema](https://tonysantana1492.github.io/sonner-ssr/flow.schema.json)
-- [Web Component and framework examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.0/docs/web.md)
+- [Web Component and framework examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/web.md)
 - [Documentation](https://tonysantana1492.github.io/sonner-ssr/docs/)
 - [Install](https://tonysantana1492.github.io/sonner-ssr/docs/)
 - [Quick start](https://tonysantana1492.github.io/sonner-ssr/docs/)
 - [Custom adapters](https://tonysantana1492.github.io/sonner-ssr/docs/your-own-design.html)
 - [Delivery and security](https://tonysantana1492.github.io/sonner-ssr/docs/limits-and-security.html)
-- [Versioned source and README](https://github.com/tonysantana1492/sonner-ssr/tree/v2.5.0)
-- [Registry](https://www.npmjs.com/package/sonner-ssr/v/2.5.0)
+- [Versioned source and README](https://github.com/tonysantana1492/sonner-ssr/tree/v2.5.1)
+- [Registry](https://www.npmjs.com/package/sonner-ssr/v/2.5.1)
 
 ## Guides
 - [Toast after redirect in Next.js](https://tonysantana1492.github.io/sonner-ssr/docs/toast-after-redirect-in-next-js.html)
