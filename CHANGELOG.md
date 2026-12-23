@@ -1,3 +1,7 @@
+# Unreleased
+
+- On phones, a button of a notification no longer shows the colored square of the browser when a finger presses it. It dims inside its own shape, in React, in the Web Component, in the agent panel and in the Inbox. Your own JSX keeps what your page decides.
+
 # 2.5.0
 
 Live jobs and server
