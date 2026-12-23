@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const pkg = JSON.parse(readFileSync("node_modules/sonner-ssr/package.json", "utf8"));
-if (pkg.name !== "sonner-ssr" || pkg.version !== "2.4.0") throw Error("Unexpected sonner-ssr version");
+if (pkg.name !== "sonner-ssr" || pkg.version !== "2.5.0") throw Error("Unexpected sonner-ssr version");
 
 const shared = { bundle: true, jsx: "automatic", charset: "utf8", define: { "process.env.NODE_ENV": '"production"' } };
 const server = "node_modules/.site-server.mjs";

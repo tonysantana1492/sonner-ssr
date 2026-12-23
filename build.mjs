@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const pkg = JSON.parse(
   readFileSync("node_modules/sonner-ssr/package.json", "utf8"),
 );
-if (pkg.name !== "sonner-ssr" || pkg.version !== "2.4.0")
+if (pkg.name !== "sonner-ssr" || pkg.version !== "2.5.0")
   throw Error("Unexpected playground package");
 const deps = ["sonner-ssr", "react", "react-dom"];
 const licenses = deps
