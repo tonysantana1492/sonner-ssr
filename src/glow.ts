@@ -142,8 +142,10 @@ export function glow(card: HTMLElement, type: string, accent?: string, host = ca
   colors.forEach((c, i) => {
     halo.addColorStop(i / 2, 'rgb(' + c + ')');
   });
-  const began = performance.now();
+  let began = 0;
   const draw = () => {
+    // The light shares the clock of the entrance, which starts further on when a card follows a dialog.
+    began ||= performance.now() - Number(clock?.currentTime ?? 0);
     const t = (performance.now() - began) / TIME;
     if (t > 2 || !panel.isConnected) return canvas.remove();
     place();
@@ -214,6 +216,7 @@ export function glow(card: HTMLElement, type: string, accent?: string, host = ca
       ],
       { duration: TIME, delay: WAIT, fill: 'backwards' },
     );
+  const clock = enter ?? panel.getAnimations()[0];
   const bar = panel.querySelector<HTMLElement>('.qa-progress');
   if (bar) play(bar, [{ opacity: 0 }, { opacity: 0, offset: 0.55 }, {}], { duration: 1300, easing: 'ease-out' });
   return {

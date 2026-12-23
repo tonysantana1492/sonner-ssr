@@ -82,7 +82,7 @@ export interface ToastT extends ToastOptions {
   promise?: PromiseLike<unknown> | (() => PromiseLike<unknown>);
 }
 export type Arrangement = { position?: Position; theme?: 'light' | 'dark'; limit?: number };
-type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: { cue?: string } };
+type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: { cue?: string; shown?: number } };
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
   haptics?: boolean;
@@ -278,6 +278,9 @@ function renderContent(value: Content) {
 function classes(...names: (string | undefined)[]) {
   return names.filter(Boolean).join(' ');
 }
+// The names of our own entrances. Other animations on a card belong to the application.
+const entrance = /^(ssr-|transform$|opacity$)/;
+type Running = Animation & Partial<CSSAnimation & CSSTransition>;
 const interactive = 'button,a,input,textarea,select,summary,[contenteditable]';
 function Notice({
   item,
@@ -602,6 +605,13 @@ export function Toaster(props: ToasterProps) {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, [props.theme]);
+  // A dialog can transform, animate or clip what it holds. The top layer keeps the place of the viewport.
+  const lifted = props.popover || host;
+  const placed = useRef(host);
+  const moved = placed.current !== host;
+  useEffect(() => {
+    placed.current = host;
+  }, [host]);
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     const id = props.id;
@@ -669,7 +679,7 @@ export function Toaster(props: ToasterProps) {
           if (place === position) list.current = el;
           if (!el) return;
           if (el === opened && depth < 2) setOpened(null);
-          if (props.popover && el.showPopover && !el.matches(':popover-open')) el.showPopover();
+          if (lifted && el.isConnected && el.showPopover && !el.matches(':popover-open')) el.showPopover();
           // Grid siblings share an anchor, so removing one never jumps the rest.
           const layout = (resize = false) => {
             let y = 0;
@@ -691,6 +701,15 @@ export function Toaster(props: ToasterProps) {
             el.style.setProperty('--end', y + 'px');
           };
           layout();
+          // Following a dialog mounts every card again. Its entrance goes on from where it was.
+          const now = performance.now();
+          visible.forEach((item, i) => {
+            item.felt.shown ??= now;
+            if (!moved) return;
+            for (const a of (el.children[i]?.getAnimations() ?? []) as Running[])
+              if (entrance.test(a.id || a.animationName || a.transitionProperty || ''))
+                a.currentTime = now - item.felt.shown;
+          });
           const observer = new ResizeObserver(() => layout(true));
           for (const card of el.children) observer.observe(card);
           return () => {
@@ -698,7 +717,7 @@ export function Toaster(props: ToasterProps) {
             if (list.current === el) list.current = null;
           };
         }}
-        popover={props.popover ? 'manual' : undefined}
+        popover={lifted ? 'manual' : undefined}
         data-stack={!props.expand && opened?.dataset.place !== place}
         data-place={place}
         onPointerEnter={(e) => e.currentTarget.toggleAttribute('data-touch', e.pointerType === 'touch')}

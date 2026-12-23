@@ -485,6 +485,100 @@ const tests = {
     });
     assert.deepEqual(state, { idle: 0, out: Array(6).fill(true) });
   },
+  async 'a dialog that moves or clips does not take its toasts with it'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(Toaster, { position: 'top-center' }));
+      const drawer = document.createElement('section');
+      drawer.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
+      drawer.style.color = 'rgb(1, 2, 3)';
+      const panel = drawer.firstChild;
+      panel.style = 'position:fixed;inset:0 0 0 auto;width:300px;overflow:hidden;transform:translateX(0)';
+      document.body.append(drawer);
+      await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
+      toast.success('Saved', { duration: Infinity });
+      await sleep(600);
+      const place = () => {
+        const { left, width, top } = cards()[0].getBoundingClientRect();
+        return [left + width / 2, width, top].map(Math.round);
+      };
+      const out = [place()];
+      panel.style.transform = 'translateX(100%)';
+      out.push(place());
+      toast.custom(() => h('b', null, 'Own'), { id: 'own', duration: Infinity });
+      await until(() => cards().length === 2);
+      const { color } = getComputedStyle(cards()[0].querySelector('b'));
+      return { out, color, inside: !!cards()[0].closest('[role=dialog]') };
+    });
+    assert.deepEqual(state, { out: Array(2).fill([500, 356, 24]), color: 'rgb(1, 2, 3)', inside: true });
+  },
+  async 'a toast enters once when its dialog closes'(page) {
+    const state = await page.evaluate(async () => {
+      const box = document.createElement('div');
+      const run = async (wait, expand, update) => {
+        const unmount = mount(h(Toaster, { position: 'top-center', expand }));
+        box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
+        document.body.append(box);
+        await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
+        toast.success('First', { id: 'first', duration: Infinity });
+        toast.success('Second', { id: 'second', duration: Infinity });
+        const frames = [];
+        const start = performance.now();
+        let closed = false;
+        while (performance.now() - start < wait + 600) {
+          await new Promise(requestAnimationFrame);
+          if (!closed && performance.now() - start > wait) {
+            closed = true;
+            if (update) toast.success('Sent', { id: 'second', duration: Infinity });
+            box.remove();
+          }
+          const now = cards().map((el) => [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top]);
+          if (now.length) frames.push(now);
+        }
+        const moved = !cards()[0].closest('[role=dialog]');
+        toast.dismiss();
+        await until(() => !document.querySelector('[data-sonner-toast]'));
+        unmount();
+        // It never fades or travels back, whether it had arrived or was on its way. WebKit can report
+        // one stale frame as a transition ends, so a restart has to last two.
+        const behind = (now, was) => now[0] < was[0] - 0.01 || now[1] < was[1] - 1;
+        const restarts = frames
+          .slice(2)
+          .flatMap((after, i) =>
+            after.filter((card, n) => [card, frames[i + 1][n]].every((x) => behind(x, frames[i][n]))),
+          );
+        return { moved, restarts: restarts.length };
+      };
+      return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
+    });
+    assert.deepEqual(state, Array(4).fill({ moved: true, restarts: 0 }));
+  },
+  async 'a light does not run again when its dialog closes, and a queued card still enters'(page) {
+    const state = await page.evaluate(async () => {
+      render(h('div', null, h(JsonHost), h(Toaster, { id: 'one', visibleToasts: 1 })));
+      const box = document.createElement('div');
+      box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
+      document.body.append(box);
+      const inside = () => cards()[0]?.closest('[role=dialog]');
+      const light = () => document.querySelectorAll('[data-light]').length;
+      showNotification(card('Lit', { behavior: { sticky: true }, appearance: { glow: true } }));
+      const lights = [await until(light)];
+      await until(() => inside() && !light());
+      box.remove();
+      await until(() => inside() === null);
+      await sleep(50);
+      lights.push(light());
+      const first = () => document.querySelector('[data-toast-id=first]');
+      toast('First', { id: 'first', toasterId: 'one', duration: Infinity });
+      await until(first);
+      await sleep(500);
+      toast('Second', { id: 'second', toasterId: 'one', duration: Infinity });
+      await until(() => !first());
+      toast.dismiss('second');
+      for (let i = 0; i < 300 && !first(); i++) await new Promise(requestAnimationFrame);
+      return { lights, enters: Number(getComputedStyle(first()).opacity) < 1 };
+    });
+    assert.deepEqual(state, { lights: [1, 0], enters: true });
+  },
   async 'a clicked button does not hold the other toasts'(page) {
     await page.evaluate(async () => {
       render(h(JsonHost));

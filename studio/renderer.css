@@ -1,3 +1,9 @@
+/* Browsers give a popover its own text color. In a layer, any style of the page still wins. */
+@layer sonner-ssr {
+  .ssr-native {
+    color: inherit;
+  }
+}
 .ssr-native {
   inset: auto;
   border: 0;
