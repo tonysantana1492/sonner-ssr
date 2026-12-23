@@ -86,6 +86,44 @@ await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port + '/';
 
 const tests = {
+  async 'a pressed button dims inside its own shape, without the square of the browser'(page) {
+    const look = (el) => {
+      const { webkitTapHighlightColor: tap, opacity } = getComputedStyle(el);
+      return { tap, opacity };
+    };
+    const show = {
+      quick: () => showNotification(card('Hi', { behavior: { sticky: true } }, window.reply)),
+      plain: () => toast('Plain', { duration: Infinity, action: { label: 'Reply', onClick() {} } }),
+      web: () => host().show(card('Hi', { behavior: { sticky: true } }, window.reply)),
+      own: () => toast.custom(() => h('button', null, 'Reply'), { duration: Infinity }),
+    };
+    for (const [name, run] of Object.entries(show)) {
+      await page.reload();
+      await page.evaluate(outputFiles[0].text);
+      await page.evaluate(async () => {
+        window.reply = [{ kind: 'actions', items: [{ type: 'custom', label: 'Reply', value: 'r' }] }];
+        render(h(JsonHost));
+        await sleep(50);
+      });
+      await page.evaluate(run);
+      await page.waitForTimeout(900);
+      const button = page.getByRole('button', { name: 'Reply' });
+      const rest = await button.evaluate(look);
+      const { x, y, width, height } = await button.boundingBox();
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      // The page may still be fading the button to its new state.
+      const end = name === 'own' ? '1' : '0.6';
+      const pressed = await button.evaluate(async (el, end) => {
+        await until(() => getComputedStyle(el).opacity === end);
+        return getComputedStyle(el).opacity;
+      }, end);
+      await page.mouse.up();
+      // A page decides about its own JSX. Firefox has no such square.
+      if (rest.tap) assert.equal(rest.tap === 'rgba(0, 0, 0, 0)', name !== 'own', name + ' ' + rest.tap);
+      assert.deepEqual([rest.opacity, pressed], ['1', end], name);
+    }
+  },
   async 'one stack per position, whatever the theme and limit'(page) {
     const rects = await page.evaluate(async () => {
       render(h(JsonHost));

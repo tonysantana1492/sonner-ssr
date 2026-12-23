@@ -145,6 +145,13 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+/* Phones paint a colored square over what a finger presses. A pressed button dims inside its own shape instead. */
+.ssr-native [data-styled='true'] {
+  -webkit-tap-highlight-color: transparent;
+}
+.ssr-native [data-styled='true'] button:active {
+  opacity: 0.6;
+}
 .ssr-native [data-loading] {
   display: inline-block;
   animation: ssr-spin 0.85s linear infinite;

@@ -1,4 +1,4 @@
-:host{display:block;height:0;color-scheme:light dark}
+:host{display:block;height:0;color-scheme:light dark;-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box}
 .stack{position:fixed;z-index:var(--sonner-z-index,2147483646);display:flex;flex-direction:column;gap:6px;width:min(356px,100vw - 28px);pointer-events:none;max-height:calc(100dvh - 44px)}
 [data-place^=top]{top:max(22px,env(safe-area-inset-top))}
@@ -12,6 +12,7 @@
 .qa-card{flex:1;margin:-10px;padding:10px;max-height:calc(100dvh - 52px);overflow:auto}
 [data-close-button]{cursor:pointer;font-size:19px}
 button:disabled{cursor:wait}
+button:active{opacity:.6}
 @media(forced-colors:active){.demo-toast,button{border:1px solid ButtonText!important}}
 .json-block-icon svg{stroke:var(--tone);height:auto}
 
