@@ -301,8 +301,18 @@ const tests = {
       );
       await sleep(600);
     });
+    // A hover waits for frames, and WebKit can stop painting for seconds on a busy machine while the time runs out.
+    const point = async (web) => {
+      const at = await page.evaluate((web) => {
+        const root = web ? el.shadowRoot : document;
+        for (const a of root.getAnimations()) a.finish();
+        const { left, top, width, height } = cards(root)[0].getBoundingClientRect();
+        return [left + width / 2, top + height / 2];
+      }, web);
+      await page.mouse.move(...at);
+    };
     const count = () => page.evaluate(() => [cards().length, cards(el.shadowRoot).length]);
-    await page.locator('ol [data-sonner-toast]').first().hover();
+    await point(false);
     await page.waitForTimeout(2200);
     assert.deepEqual(await count(), [3, 0]);
     await page.evaluate(async () => {
@@ -310,7 +320,7 @@ const tests = {
         el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
       await sleep(600);
     });
-    await page.locator('sonner-notifications [data-sonner-toast]').first().hover();
+    await point(true);
     // The fourth React card waited behind the limit, so it starts its time later.
     await page.waitForTimeout(3800);
     assert.deepEqual(await count(), [0, 3]);
