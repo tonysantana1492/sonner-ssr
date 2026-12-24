@@ -8,6 +8,7 @@ import {
 } from './json.js';
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
 import { openStream } from './stream.js';
+import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, view } from './json-view.js';
 import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
@@ -348,7 +349,7 @@ function makeCard(
 function register() {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return;
   class Host extends HTMLElement implements SonnerNotifications {
-    static observedAttributes = ['src', 'notification', 'realtime'] as const;
+    static observedAttributes = ['src', 'notification', 'realtime', 'session-key'] as const;
     #root = this.attachShadow({ mode: 'open' });
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
@@ -367,7 +368,7 @@ function register() {
     }
     connectedCallback() {
       // Recover properties assigned by a framework before the element was upgraded.
-      for (const key of Host.observedAttributes)
+      for (const key of ['src', 'notification', 'realtime'] as const)
         if (Object.hasOwn(this, key)) {
           const value = this[key];
           Reflect.deleteProperty(this, key);
@@ -664,13 +665,18 @@ function register() {
     }
     #connect() {
       this.#disconnect();
-      for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
+      const reset = () => {
+        this.#seen.clear();
+        for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
+      };
+      reset();
       if (!this.src && !this.realtime) return;
-      const url = new URL(this.src || '/api/sonner-ssr/realtime', location.href);
+      const url = new URL(this.src || defaultRealtimeUrl, location.href);
       if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
         throw Error('Expected same-origin live URL');
-      this.#stream = openStream(url, {
-        message: (data) => {
+      const handlers = {
+        reset,
+        message: (data: string) => {
           try {
             this.#receive(data, url.href);
           } catch (error) {
@@ -678,7 +684,10 @@ function register() {
           }
         },
         error: () => this.#emit('error', Error('Live stream disconnected')),
-      });
+      };
+      this.#stream = this.realtime
+        ? openRealtime(url.href, handlers, this.getAttribute('session-key') || undefined)
+        : openStream(url, handlers);
     }
   }
   customElements.define(tag, Host);

@@ -1,166 +1,203 @@
-import { actions, parseFrame, type Frame } from './flow.js';
+import { actions, parseFrame, progress } from './flow.js';
 import { composeNotification, type NotificationJSON, type MessageInput } from './json.js';
+import { memoryBroker, recipientKey, type RealtimeBroker } from './realtime-brokers.js';
+export {
+  memoryBroker,
+  redisBroker,
+  redisStreamsBroker,
+  postgresBroker,
+  postgresSchema,
+  type RealtimeBroker,
+} from './realtime-brokers.js';
 
-type Listener = (frame: Frame) => void;
-type Cleanup = () => void | Promise<void>;
-
-export interface RealtimeBroker {
-  publish(recipient: string, frame: Frame): void | Promise<void>;
-  subscribe(recipient: string, listener: Listener): Cleanup | Promise<Cleanup>;
-}
-
-function recipientKey(value: string) {
-  if (typeof value !== 'string' || !value.trim() || value.length > 256) throw TypeError('Invalid recipient');
-  return value;
-}
-
-// Only connected recipients are retained. No offline storage or process-to-process delivery.
-export function memoryBroker(): RealtimeBroker {
-  const channels = new Map<string, Set<Listener>>();
-  return {
-    publish(recipient, frame) {
-      for (const listener of channels.get(recipient) ?? []) listener(structuredClone(frame));
-    },
-    subscribe(recipient, listener) {
-      const listeners = channels.get(recipient) ?? new Set<Listener>();
-      channels.set(recipient, listeners);
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-        if (!listeners.size && channels.get(recipient) === listeners) channels.delete(recipient);
-      };
-    },
-  };
-}
-
-export function redisBroker(
-  publisher: { publish(channel: string, value: string): Promise<unknown> },
-  subscriber: {
-    subscribe(channel: string, listener: (value: string) => void): Promise<unknown>;
-    unsubscribe(channel: string, listener: (value: string) => void): Promise<unknown>;
-  },
-  onError: (error: unknown) => void,
-): RealtimeBroker {
-  const channel = (recipient: string) => 'sonner-ssr:realtime:' + encodeURIComponent(recipientKey(recipient));
-  return {
-    async publish(recipient, frame) {
-      await publisher.publish(channel(recipient), JSON.stringify(frame));
-    },
-    async subscribe(recipient, listener) {
-      const topic = channel(recipient);
-      const receive = (value: string) => {
-        try {
-          listener(checkedFrame(value));
-        } catch (error) {
-          onError(error);
-        }
-      };
-      await subscriber.subscribe(topic, receive);
-      return async () => {
-        await subscriber.unsubscribe(topic, receive);
-      };
-    },
-  };
-}
-
-function checkedFrame(input: unknown): Frame {
-  const frame = parseFrame(input);
-  // Interactive business actions still use the existing authorized job routes.
-  if (frame.notification && actions(frame.notification).some((action) => action.type === 'custom'))
-    throw TypeError('Custom actions require an authorized live job route');
-  return frame;
-}
-
+export type Recipient = string | { tenantId: string; userId: string };
+type Identity = Recipient | { userId: string; tenantId?: string; sessionKey: string };
+type DocumentInput = MessageInput | NotificationJSON;
+type Targets = Recipient | readonly Recipient[];
+type MaybePromise<T> = T | Promise<T>;
+type Audience = (id: string) => MaybePromise<readonly Recipient[]>;
+type Directory = { organization?: Audience; group?: Audience };
 export type RealtimeOptions = {
-  /** Return a trusted, tenant-qualified user ID from the application's authenticated session. */
-  authorize: (request: Request) => string | null | Promise<string | null>;
-  /** Reconnect periodically so the session and permissions are checked again. */
+  authorize: (request: Request) => MaybePromise<Identity | null | undefined>;
   maxConnectionMs?: number;
+  revalidateMs?: number;
   onError?: (error: unknown) => void;
 };
-
-export function createRealtime(broker: RealtimeBroker = memoryBroker()) {
-  async function publish(recipient: string, input: unknown) {
-    await broker.publish(recipientKey(recipient), checkedFrame(input));
+function address(value: Identity) {
+  if (typeof value === 'string') return 'u:' + recipientKey(value);
+  const user = recipientKey(value.userId);
+  return value.tenantId === undefined ? 'u:' + user : 't:' + JSON.stringify([recipientKey(value.tenantId), user]);
+}
+function session(value: Identity) {
+  return typeof value === 'object' && 'sessionKey' in value ? recipientKey(value.sessionKey) : '';
+}
+function check(doc: NotificationJSON | null) {
+  if (doc && actions(doc).some((a) => a.type === 'custom'))
+    throw TypeError('Custom actions require an authorized live job route');
+  return doc;
+}
+const cursorPattern = /^[a-zA-Z0-9_-]{1,100}$/;
+type Stop = () => void | Promise<void>;
+export function createRealtime(broker: RealtimeBroker = memoryBroker(), directory: Directory = {}) {
+  async function publish(recipient: Recipient, input: unknown) {
+    const frame = parseFrame(input);
+    check(frame.notification);
+    await broker.publish(address(recipient), frame);
   }
-  async function send(recipient: string, input: MessageInput | NotificationJSON) {
-    const id = 'rt_' + crypto.randomUUID();
-    await publish(recipient, {
-      id,
+  const invalidate = (recipient: Recipient) =>
+    publish(recipient, {
+      id: 'revoked_' + crypto.randomUUID(),
       seq: 1,
-      state: 'message',
+      state: 'revoked',
       sentAt: Date.now(),
       done: true,
-      notification: composeNotification(input),
+      notification: null,
     });
+  function targets(input: Targets) {
+    const users: readonly Recipient[] = Array.isArray(input) ? input : [input as Recipient];
+    return [...new Set(users.map(address))];
+  }
+  async function write(keys: string[], id: string, seq: number, doc: NotificationJSON | null, done: boolean) {
+    const frame = { id, seq, notification: check(doc), state: 'message', sentAt: Date.now(), done };
+    // Keep fan-out bounded even when a group resolver returns many users.
+    for (let i = 0; i < keys.length; i += 64)
+      await Promise.all(keys.slice(i, i + 64).map((key) => broker.publish(key, frame)));
+  }
+  async function send(recipient: Targets, input: DocumentInput) {
+    const id = 'rt_' + crypto.randomUUID();
+    await write(targets(recipient), id, 1, composeNotification(input), true);
     return id;
   }
-  /** One writer per notification. Calls are serialized even when the broker is asynchronous. */
-  async function start(recipient: string, input: MessageInput | NotificationJSON) {
-    const id = 'rt_' + crypto.randomUUID();
-    let seq = 1;
-    let finished = false;
-    let tail: Promise<void> = Promise.resolve();
-    await publish(recipient, {
-      id,
-      seq,
-      state: 'message',
-      sentAt: Date.now(),
-      done: false,
-      notification: composeNotification(input),
-    });
-    function change(notification: NotificationJSON | null, done: boolean) {
+  async function start(recipient: Targets, input: DocumentInput) {
+    const keys = targets(recipient),
+      id = 'rt_' + crypto.randomUUID();
+    let last = composeNotification(input),
+      seq = 1,
+      finished = false,
+      tail = Promise.resolve();
+    await write(keys, id, seq, last, false);
+    function change(value: NotificationJSON | number | null, done: boolean) {
       const task = tail.then(async () => {
         if (finished) throw Error('Notification closed');
-        await publish(recipient, {
-          id,
-          seq: seq + 1,
-          state: 'message',
-          sentAt: Date.now(),
-          done,
-          notification,
-        });
-        seq++;
+        const doc = typeof value === 'number' ? progress(last, value) : value;
+        await write(keys, id, ++seq, doc, done);
+        if (doc) last = doc;
         finished = done;
       });
       tail = task.catch(() => {});
       return task;
     }
+    const finish = async (input: DocumentInput) => change(composeNotification(input), true);
     return {
       id,
-      update: async (input: MessageInput | NotificationJSON) => change(composeNotification(input), false),
-      finish: async (input: MessageInput | NotificationJSON) => change(composeNotification(input), true),
+      update: async (input: DocumentInput) => change(composeNotification(input), false),
+      progress: (percent: number) => change(percent, false),
+      finish,
       dismiss: () => change(null, true),
+      success: (title: string) => finish({ type: 'success', title }),
+      error: (title: string) => finish({ type: 'error', title }),
     };
   }
-  function routes({ authorize, maxConnectionMs = 60_000, onError = console.error }: RealtimeOptions) {
-    if (!Number.isSafeInteger(maxConnectionMs) || maxConnectionMs < 1000 || maxConnectionMs > 300_000)
-      throw RangeError('Expected a connection lifetime of 1–300 seconds');
+  function select(resolve: () => MaybePromise<Targets>) {
+    const message = async (input: DocumentInput) => send(await resolve(), input);
+    return {
+      send: message,
+      success: (title: string) => message({ type: 'success', title }),
+      info: (title: string) => message({ type: 'info', title }),
+      error: (title: string) => message({ type: 'error', title }),
+      warning: (title: string) => message({ type: 'warning', title }),
+      loading: async (title: string) => start(await resolve(), { type: 'info', title, behavior: { sticky: true } }),
+    };
+  }
+  function audience(kind: keyof Directory, id: string) {
+    return select(() => {
+      const lookup = directory[kind];
+      if (!lookup) throw Error('Configure an authorized ' + kind + ' resolver');
+      return lookup(recipientKey(id));
+    });
+  }
+  const notify = Object.assign((recipient: Targets) => select(() => recipient), {
+    organization: (id: string) => audience('organization', id),
+    group: (id: string) => audience('group', id),
+  });
+
+  function routes({
+    authorize,
+    maxConnectionMs = 60000,
+    revalidateMs = 15000,
+    onError = console.error,
+  }: RealtimeOptions) {
+    for (const n of [maxConnectionMs, revalidateMs])
+      if (!Number.isSafeInteger(n) || n < 1000 || n > 300000) throw RangeError('Expected a duration of 1–300 seconds');
     return {
       async GET(request: Request) {
         const owner = await authorize(request);
-        if (!owner) return new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } });
-        const recipient = recipientKey(owner);
-        const encode = new TextEncoder();
-        let closed = false;
-        let cleanup: Cleanup | undefined;
-        let timer: ReturnType<typeof setInterval> | undefined;
-        let expiry: ReturnType<typeof setTimeout> | undefined;
+        const params = new URL(request.url).searchParams;
+        const headers = {
+          'Cache-Control': 'private, no-store, no-transform',
+          'X-Accel-Buffering': 'no',
+          Vary: 'Cookie, Authorization',
+          'Content-Type': 'text/event-stream; charset=utf-8',
+        };
+        const expected = params.get('session');
+        if (!owner || (expected !== null && expected !== session(owner))) {
+          if (expected !== null || request.headers.has('last-event-id') || params.has('after'))
+            return new Response('event: revoked\ndata: 1\n\n', { headers });
+          return new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } });
+        }
+        const key = address(owner),
+          version = session(owner);
+        if (params.has('check') && expected)
+          return new Response(null, {
+            status: 204,
+            headers: { 'Cache-Control': 'private, no-store', 'X-Sonner-Session': 'ok' },
+          });
+        const after = request.headers.get('last-event-id') || params.get('after');
+        if (after && !cursorPattern.test(after)) return new Response(null, { status: 400 });
+        let closed = false,
+          cleanup: Stop | undefined,
+          checking = false;
+        let expiry: ReturnType<typeof setTimeout> | undefined, timer: ReturnType<typeof setInterval> | undefined;
         let controller: ReadableStreamDefaultController<Uint8Array>;
-        function release(stop: Cleanup) {
-          void Promise.resolve().then(stop).catch(onError);
+        const encoder = new TextEncoder();
+        function release(fn: Stop) {
+          void Promise.resolve().then(fn).catch(onError);
         }
         function stop(close = true) {
           if (closed) return;
           closed = true;
-          clearInterval(timer);
           clearTimeout(expiry);
+          clearInterval(timer);
           request.signal.removeEventListener('abort', abort);
           if (cleanup) release(cleanup);
           if (close) controller.close();
         }
         function abort() {
           stop();
+        }
+        function error(e: unknown) {
+          stop();
+          onError(e);
+        }
+        function emit(text: string) {
+          if (!closed) controller.enqueue(encoder.encode(text + '\n\n'));
+        }
+        function revoke() {
+          emit('event: revoked\ndata: 1');
+          stop();
+        }
+        async function verify() {
+          if (checking || closed) return;
+          checking = true;
+          try {
+            const current = await authorize(request);
+            if (!current || address(current) !== key || session(current) !== version) return revoke();
+            if ((controller.desiredSize ?? 0) > 0) emit(': keepalive');
+          } catch (e) {
+            error(e);
+          } finally {
+            checking = false;
+          }
         }
         const body = new ReadableStream<Uint8Array>({
           async start(value) {
@@ -169,50 +206,64 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker()) {
             request.signal.addEventListener('abort', abort, { once: true });
             expiry = setTimeout(abort, maxConnectionMs);
             try {
-              const unsubscribe = await broker.subscribe(recipient, (input) => {
-                if (closed) return;
-                try {
-                  // Never let a lagging browser grow an unbounded queue.
-                  if ((controller.desiredSize ?? 0) < -32) return stop();
-                  const frame = checkedFrame(input);
-                  controller.enqueue(encode.encode('data: ' + JSON.stringify(frame) + '\n\n'));
-                } catch (error) {
-                  onError(error);
-                  stop();
-                }
-              });
+              let ready = false;
+              const unsubscribe = await broker.subscribe(
+                key,
+                (input, cursor) => {
+                  if (closed) return;
+                  try {
+                    if ((controller.desiredSize ?? 0) < -128) return stop();
+                    const frame = parseFrame(input);
+                    check(frame.notification);
+                    if (frame.state === 'revoked' && frame.notification === null) return revoke();
+                    if (cursor && !cursorPattern.test(cursor)) throw Error('Invalid cursor');
+                    emit((cursor ? 'id: ' + cursor + '\n' : '') + 'data: ' + JSON.stringify(frame));
+                  } catch (e) {
+                    error(e);
+                  }
+                },
+                {
+                  ...(after && { after }),
+                  error,
+                  ready(cursor, reset) {
+                    if (!cursorPattern.test(cursor)) throw Error('Invalid cursor');
+                    ready = true;
+                    emit('id: ' + cursor + '\nevent: ' + (reset ? 'reset' : 'ready') + '\ndata: 1');
+                  },
+                },
+              );
               if (closed) return release(unsubscribe);
               cleanup = unsubscribe;
-              controller.enqueue(encode.encode(': connected\n\n'));
-              timer = setInterval(() => {
-                if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode(': keepalive\n\n'));
-              }, 15_000);
-            } catch (error) {
-              onError(error);
-              stop();
+              if (!ready) emit(': connected');
+              timer = setInterval(verify, revalidateMs);
+            } catch (e) {
+              error(e);
             }
           },
           cancel() {
             stop(false);
           },
         });
-        return new Response(body, {
-          headers: {
-            'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'private, no-store, no-transform',
-            'X-Accel-Buffering': 'no',
-            Vary: 'Cookie, Authorization',
-          },
-        });
+        return new Response(body, { headers });
       },
     };
   }
-  return { send, start, publish, routes };
+  return { send, start, publish, notify, routes, invalidate };
 }
-
-// Next.js may bundle publishers and route handlers separately; share the opt-in
-// default broker within a single JS runtime, not across replicas.
 const key = Symbol.for('sonner-ssr.realtime.v1');
-const registry = globalThis as typeof globalThis & { [key]?: ReturnType<typeof createRealtime> };
-registry[key] ??= createRealtime();
-export const notifications = registry[key];
+const registry = globalThis as typeof globalThis & { [key]?: RealtimeBroker };
+const defaultBroker = registry[key] ?? memoryBroker();
+registry[key] = defaultBroker;
+export const notifications = createRealtime(defaultBroker);
+export const notify = notifications.notify;
+export function defineConfig({
+  auth,
+  broker,
+  organization,
+  group,
+  ...options
+}: Omit<RealtimeOptions, 'authorize'> & Directory & { auth: RealtimeOptions['authorize']; broker?: RealtimeBroker }) {
+  const directory = { ...(organization && { organization }), ...(group && { group }) };
+  const api = broker || group || organization ? createRealtime(broker ?? defaultBroker, directory) : notifications;
+  return { ...api, ...api.routes({ ...options, authorize: auth }) };
+}

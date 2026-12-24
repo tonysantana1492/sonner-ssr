@@ -238,14 +238,20 @@ Use local paths starting with a single slash. The promise helper returns the ope
 
 ## Global realtime notifications (unreleased)
 
-Mount `<Toaster realtime />` from `sonner-ssr/json/next` in Next.js, `<RealtimeToaster />` from `sonner-ssr/realtime/client` in React, or `<sonner-notifications realtime></sonner-notifications>` in other browser frameworks. Configure one authenticated SSE endpoint, then send to a trusted recipient from the server:
+In a Next.js App Router project using this branch, run `npx sonner-ssr init --realtime`, connect your session in `sonner.config.ts`, then run `npx sonner-ssr doctor --realtime`. The generated route denies requests until you implement authentication. The CLI keeps one host and enables realtime on supported layouts.
 
 ```ts
-import { notifications } from 'sonner-ssr/realtime/server';
-await notifications.send(recipient, { type: 'success', title: 'Your report is ready' });
+import { notify } from './sonner.config';
+
+await notify(userId).success('Report ready');
+const job = await notify(userId).loading('Exporting');
+await job.progress(60);
+await job.success('Export complete');
 ```
 
-[Setup, updates, Redis and other backends](docs/realtime.md). The default broker delivers to connected clients in one runtime; distributed deployments need a shared broker. Existing redirect and job-specific APIs are unchanged.
+React and Next.js can use `<Toaster realtime />`. Vue, Svelte, Angular and HTML can use `<sonner-notifications realtime></sonner-notifications>`. All need an authenticated streaming endpoint. Use a verified public session version to share a connection across tabs.
+
+[Setup, tenant isolation, groups, reconnection and brokers](docs/realtime.md). Memory replay is bounded and local to one runtime. For distributed deployments, use Redis Streams, PostgreSQL, your own broker or live-only Redis Pub/Sub.
 
 ## Live notifications and flows
 

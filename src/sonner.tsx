@@ -1,9 +1,7 @@
 'use client';
 export {
   toast,
-  Toaster,
   useSonner,
-  type ToasterProps,
   type ToastOptions,
   type ExternalToast,
   type Action,
@@ -12,9 +10,35 @@ export {
   type ToastToDismiss,
 } from './renderer.js';
 import { useEffect, useState } from 'react';
-import { toast, Toaster, type ToasterProps } from './renderer.js';
+import { toast, Toaster as Renderer, type ToasterProps as BaseProps } from './renderer.js';
+import type { RealtimeOption } from './realtime-stream.js';
 import { FlashReceiver, type ReceiverProps } from './client.js';
 import type { Adapter, Durations, Flash } from './core.js';
+export interface ToasterProps extends BaseProps {
+  realtime?: RealtimeOption;
+}
+export function Toaster({ realtime, ...props }: ToasterProps) {
+  const url = typeof realtime === 'object' ? realtime.url : undefined;
+  const sessionKey = typeof realtime === 'object' ? realtime.sessionKey : undefined;
+  const enabled = !!realtime;
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true,
+      dispose: (() => void) | undefined;
+    const report = (error: unknown) =>
+      window.dispatchEvent(new CustomEvent('sonner-ssr:realtime-error', { detail: error }));
+    void import('./realtime-client.js')
+      .then(({ connectRealtime }) => {
+        if (active) dispose = connectRealtime(url, report, sessionKey);
+      })
+      .catch(report);
+    return () => {
+      active = false;
+      dispose?.();
+    };
+  }, [enabled, url, sessionKey]);
+  return <Renderer {...props} />;
+}
 
 export interface SonnerOptions {
   durations?: Durations;

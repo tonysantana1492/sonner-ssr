@@ -31,3 +31,19 @@ const broker: RealtimeBroker = {
 void createRealtime(broker).routes({ authorize: () => null });
 // @ts-expect-error invalid notification type
 void notifications.send('tenant:user', { type: 'unknown', title: 'Ready' });
+import { Toaster as NextToaster } from 'sonner-ssr/next';
+import { Toaster as ReactToaster } from 'sonner-ssr/sonner';
+import { defineConfig } from 'sonner-ssr/realtime/server';
+import { notify } from 'sonner-ssr/server';
+const system = defineConfig({
+  auth: () => ({ userId: '1', tenantId: 't', sessionKey: 'non-secret' }),
+  organization: async () => [{ userId: '1', tenantId: 't' }],
+});
+void system.notify.organization('t').warning('Maintenance');
+void notify('1')
+  .loading('Preparing')
+  .then((job) => job.progress(35));
+void NextToaster({ realtime: true, richColors: true });
+void ReactToaster({ realtime: { sessionKey: 'public-version' } });
+// @ts-expect-error tenants must be paired with a user
+void notify({ tenantId: 't' });

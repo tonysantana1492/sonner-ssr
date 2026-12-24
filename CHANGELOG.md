@@ -1,6 +1,8 @@
 # Unreleased
 
-- Opt-in authenticated global realtime SSE delivery: send and update notifications by recipient, with a memory broker, optional Redis adapter, and one receiver per mounted app. Existing redirect and individual job routes are unchanged. Delivery is best effort; see docs/realtime.md.
+- Add `init --realtime`, `doctor --realtime` and `notify(recipient)` for authenticated SSE notifications, progress, groups and tenant-aware delivery. The app supplies authentication and audience permissions.
+- Recover recent updates after reconnect, invalidate sessions, and share a connection across compatible tabs with an explicit public session version. Add optional Redis Streams and PostgreSQL adapters alongside memory and Redis Pub/Sub.
+- Keep the ordinary Toaster compatible through a lazy realtime import. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
 
 # 2.5.1
 

@@ -1,108 +1,140 @@
-# User-wide realtime notifications
+# Realtime notifications
 
-One authenticated SSE connection per mounted receiver (normally one per browser tab) carries all the user's notifications, independent of the page or task. No polling, socket server or runtime dependency is required. This is separate from the signed redirect transport and individual live job routes.
+Send multiple notifications and progress updates over one authenticated server-sent event (SSE) stream. Each recipient can have several tasks in flight. Use [live jobs](flows.md) when a button must run a business operation on your server.
 
 ## Next.js App Router
 
-In the authenticated shared layout, replace the existing notification host with the JSON Next Toaster. Keep only one host.
+Use a package build that includes this feature. From your application root, preview the changes and run setup.
+
+```sh
+npx sonner-ssr init --realtime --dry-run
+npx sonner-ssr init --realtime
+```
+
+The CLI adds the receiver and stylesheet, sets up the existing flash secret if missing, creates `sonner.config.ts` and adds `app/api/sonner-ssr/realtime/route.ts`. It also supports `src/app` and JavaScript layouts. It leaves existing config and route contents intact. Review custom wrappers and layouts it cannot identify.
+
+**Connect your session.** The generated callback returns null until you edit it. Derive the recipient from a verified session, never query parameters. Here `getSession` is your application's server-side function.
+
+```ts
+// sonner.config.ts
+import { defineConfig } from 'sonner-ssr/realtime/server';
+import { getSession } from './lib/auth';
+
+export const notifications = defineConfig({
+  async auth(request) {
+    const session = await getSession(request);
+    return session ? session.userId : null;
+  },
+});
+export const notify = notifications.notify;
+```
+
+Run `npx sonner-ssr doctor --realtime` to check the local package, layout, endpoint, config and unedited auth stub. These are static checks. Verify real sessions on the running site. Keep the receiver inside the authenticated UI. If the layout is public, enable it only while signed in and remount on login.
+
+For manual installation, mount one existing `<Toaster realtime />` or `<Notifications realtime />` from `sonner-ssr/next`, import `sonner-ssr/presets.css` and export `const GET = notifications.GET` from the route. The Next.js flash receiver also needs the [signing secret](../README.md#manual-setup). The JSON Next Toaster accepts the same flag. For an SSE-only app without flash cookies, mount the React client below.
+
+## Send, update and dismiss
+
+```ts
+import { notify } from './sonner.config';
+
+await notify(userId).success('Report ready');
+await notify([userA, userB]).info('New document available');
+
+const job = await notify(userId).loading('Generating PDF');
+try {
+  await job.progress(25);
+  await generateReport();
+  await job.success('PDF ready');
+} catch (error) {
+  await job.error('Could not generate PDF');
+  throw error;
+}
+```
+
+The returned handle supports `progress`, `update`, `finish`, `success`, `error` and `dismiss`. Keep one writer per handle. Updates are serialized and the last state closes the card lifecycle. For custom designs, use `notify(userId).send(doc)` or `notifications.start(userId, doc)`. Local quick actions work. Custom business actions require authorization through [live job routes](flows.md). Global SSE uses GET only.
+
+The default in-process sender is also available as `notify` from `sonner-ssr/server` in Next.js or `sonner-ssr/realtime/server` in other server runtimes. **Import the configured sender everywhere when using a custom broker or directory.** Never expose it as an unauthenticated server action.
+
+## Tenants, groups and sessions
+
+Use structured tenant and user IDs on both sides. Provide authorized directory lookups for groups and organizations. They must check the caller's permissions and return only allowed recipients. The list is deduplicated and resolved when a notification starts. Stop an ongoing task if its audience changes.
+
+```ts
+const notifications = defineConfig({
+  async auth(request) {
+    const session = await getSession(request);
+    if (!session) return null;
+    return { tenantId: session.tenantId, userId: session.userId, sessionKey: session.publicVersion };
+  },
+  organization: id => authorizedOrganizationMembers(id),
+  group: id => authorizedGroupMembers(id),
+});
+await notifications.notify({ tenantId, userId }).info('New document');
+await notifications.notify.organization(tenantId).warning('Maintenance tonight');
+await notifications.notify.group(teamId).success('Export ready');
+```
+
+Use an opaque, **non-secret** session version unique to each login and tenant to share a connection between tabs. Never use an access token, cookie, session credential or raw user ID. The version is visible in the URL and browser channel name. Supply the same version in `auth` and `<Toaster realtime={{ sessionKey: publicVersion }} />`. The server checks the current session for each joining tab. Web Locks elects one tab. BroadcastChannel forwards frames and the latest cursor. Another tab takes over when the leader closes. Without the version or supported browser APIs, use one stream per mounted receiver.
+
+On sign-out, revoke the application session first. Call `notifications.invalidate(recipient)` to close all connected streams for that recipient, including other devices. This does not revoke application credentials. For local sign-out, unmount or change the receiver key. `disconnectRealtime()` from `sonner-ssr/realtime/client` clears all realtime receivers in this window and their sharing peers. Remount to reconnect. Web clients can dispatch `window.dispatchEvent(new Event('sonner-ssr:logout'))`.
+
+The server calls `auth(request)` on connect and every 15 seconds by default. The original request still has its initial cookies. Check current revocation state in your session store. A stateless token check alone cannot detect a later logout. The server rotates the connection after 60 seconds to obtain fresh credentials. Configure `revalidateMs` and `maxConnectionMs` from 1000 to 300000 ms. Match hosting limits, disable proxy buffering, and enforce your application's connection and rate limits.
+
+## React and other clients
 
 ```tsx
 import 'sonner-ssr/presets.css';
-import { Toaster } from 'sonner-ssr/json/next';
+import { Toaster } from 'sonner-ssr/sonner';
 
-// Inside the authenticated layout:
 <Toaster realtime />
 ```
 
-Create `app/api/sonner-ssr/realtime/route.ts` once:
+Alternatively use `<RealtimeToaster />` from `sonner-ssr/realtime/client` for the JSON host, or add only `<RealtimeNotifications />` alongside an existing JsonHost. Both accept `url` and `sessionKey`. Use `realtime={{url: '/api/notifications'}}` on the ordinary Toaster to change the endpoint.
 
-```ts
-import { notifications } from 'sonner-ssr/realtime/server';
-import { authenticatedUser } from '@/lib/auth'; // Your existing authentication helper
-
-export const { GET } = notifications.routes({
-  async authorize(request) {
-    const user = await authenticatedUser(request);
-    return user ? JSON.stringify([user.tenantId, user.id]) : null;
-  },
-});
-```
-
-Use your actual session implementation. The recipient is derived server-side; the browser does not supply a user ID. Use the identical unambiguous tenant/user key when sending. In a single-tenant application the trusted user ID alone is sufficient.
-
-From a server action, webhook handler or background worker in the same runtime:
-
-```ts
-import { notifications } from 'sonner-ssr/realtime/server';
-
-await notifications.send(recipient, {
-  type: 'success',
-  title: 'Your report is ready',
-});
-```
-
-Use `<Toaster realtime={{ url: '/api/notifications', sessionKey }} />` for a custom same-origin endpoint or an opaque session version. Never put tokens or secrets in that prop. Unmount the receiver immediately at logout and remount with a different key on account changes. A public layout should enable realtime only while authenticated.
-
-## Long-running updates
-
-```ts
-const card = await notifications.start(recipient, {
-  type: 'info', title: 'Preparing report', behavior: { sticky: true },
-});
-await card.update({ type: 'info', title: 'Uploading report', behavior: { sticky: true } });
-await card.finish({ type: 'success', title: 'Report ready' });
-// Or await card.dismiss() to close it.
-```
-
-Each call sends a full validated snapshot with the same ID and an increasing sequence. Calls on one handle are serialized. For a cross-process worker, use a shared broker and one authoritative writer per notification. Advanced publishers can use `notifications.publish(recipient, frame)` with their own stable IDs, sequence and state. Native links, copy and other local actions are supported; custom business actions must still use the authorized per-job flow routes in [flows.md](flows.md). This global endpoint is read-only.
-
-## React (without Next.js)
-
-```tsx
-import 'sonner-ssr/presets.css';
-import { RealtimeToaster } from 'sonner-ssr/realtime/client';
-
-<RealtimeToaster />
-```
-
-If you already mount `JsonHost`, add only `<RealtimeNotifications />` from the same entry. Both accept an optional `url` and opaque `sessionKey`. For a non-React client integration, use the standalone Web Component.
-
-## Vue, Svelte, Angular and HTML
-
-Import `sonner-ssr/web` once in the browser entry and mount:
+Vue, Svelte, Angular and HTML use the existing [Web Component](web.md). Import `sonner-ssr/web` once and mount:
 
 ```html
 <sonner-notifications realtime></sonner-notifications>
 ```
 
-The default endpoint is `/api/sonner-ssr/realtime`. Override it with the `src` attribute. Vue and Angular require the existing custom-element configuration described in [web.md](web.md). The connection automatically closes when the element is removed. Remount the element on account changes; do not keep an old user's receiver mounted. Without `realtime`, `src` retains its original single-job semantics.
+Optional attributes are `src` and `session-key`. Remove the element on logout. Without `realtime`, `src` keeps its single-job behavior. The standalone web bundle includes the transport. The regular React Toaster dynamically imports realtime when enabled. Bundlers without code splitting may include it up front.
 
-## Backend outside Next.js
+## Brokers and recovery
 
-Node frameworks that adapt Fetch Request/Response can mount `notifications.routes({ authorize }).GET` on the default path (or a custom same-origin path) using their usual streaming response adapter. Do not buffer or collect the response body. The default broker is scoped to one JavaScript runtime.
+| Broker | Setup | Recovery window |
+| --- | --- | --- |
+| Memory | Default, one runtime | 64 frames per recipient, two minutes, 8 MiB estimated serialized data across recipients |
+| Redis Pub/Sub | Connected publisher and dedicated subscriber | Live only |
+| Redis Streams | Connected command client and dedicated subscriber | 128 frames per recipient, key expires after five idle minutes |
+| PostgreSQL | Query client, dedicated LISTEN connection and migration | 64 frames per recipient, ignored after five idle minutes |
+| Custom | Implement RealtimeBroker | Depends on adapter |
 
-PHP, Python, Java, Go and other servers can implement the same wire protocol: authenticate the connection using your existing session, subscribe the trusted recipient to your application's event bus and return an unbuffered SSE response with `Content-Type: text/event-stream` and `Cache-Control: private, no-store, no-transform`. Send one UTF-8 data line followed by a blank line for each event:
-
-```text
-data: {"id":"rt_123","seq":1,"state":"message","sentAt":1797753600000,"done":true,"notification":{"version":1,"type":"success","content":[{"kind":"title","text":"Report ready"}]}}
-
-```
-
-A terminal frame closes a card's lifecycle, not the global stream. Heartbeats are SSE comments. Reusing an ID with an increasing sequence updates the same card; `done:true, notification:null` dismisses it. Use globally unique IDs, and authorize the recipient on every connection. Keep credentials on the backend; put the SSE endpoint behind the application's same-origin reverse proxy.
-
-## Multiple processes and serverless
-
-The default memory broker is useful for development and a single long-lived process. It cannot connect Next.js serverless invocations or independent workers by itself. Configure a distributed broker once and import that same configured instance everywhere instead of the default singleton:
+Memory cannot bridge isolated workers, serverless instances or restarts. Configure the same broker namespace for senders and gateways in each deployment. Give different applications and environments distinct namespaces. Use trusted stores with access controls. The library adds no database driver dependency.
 
 ```ts
-import { createRealtime, redisBroker } from 'sonner-ssr/realtime/server';
-import { publisher, subscriber } from './redis'; // Connected node-redis clients; dedicated subscriber
+import { redisStreamsBroker, defineConfig } from 'sonner-ssr/realtime/server';
+import { publisher, subscriber } from './redis';
 
-export const notifications = createRealtime(redisBroker(publisher, subscriber, console.error));
+export const notifications = defineConfig({
+  auth: getAuthenticatedRecipient,
+  broker: redisStreamsBroker(publisher, subscriber, 'app-production'),
+});
+export const notify = notifications.notify;
 ```
 
-Use your own `RealtimeBroker` implementation for other message buses. With Redis or an equivalent broker, the publisher and SSE gateway share the same channel namespace. Configure Redis authentication, isolation and a trusted application-wide namespace/environment; separate applications should not share the same broker namespace.
+The Streams adapter uses node-redis string replies and an atomic Lua append, TTL and wake-up. For ephemeral delivery, use `redisBroker(publisher, subscriber, console.error, namespace)`. For PostgreSQL, apply the exported `postgresSchema` in a migration, then use `await postgresBroker(pool, listener, namespace)` with a dedicated connected node-postgres listener. Keep the listener connected and recreate the adapter on connection loss. Call `await broker.close()` at shutdown. Schedule deletion of expired rows according to your retention policy. Idle expiry only limits replay. Never place secrets in frames or identifiers.
 
-The route sends keepalive comments every 15 seconds and ends connections after 60 seconds by default (configurable 1–300 seconds via `maxConnectionMs`) so reconnects recheck the session. Adapt this to host streaming duration limits. Receivers use existing bounded EventSource retry logic. Slow clients are disconnected rather than buffering an unlimited queue. The application must apply its own rate and connection limits and revoke sessions. A stream already authorized can remain open until its configured expiration; immediate client-side logout requires unmounting it.
+Fresh subscriptions begin at the current tail. Automatic reconnects use the SSE Last-Event-ID header or an `after` cursor when creating a new EventSource. The server coalesces missed progress into the latest snapshot per card. An expired or unknown cursor triggers a reset to clear stale cards. A full page reload starts fresh. Delivery is bounded and best effort. A successful send confirms publication only. For durable inboxes, audit trails or guaranteed delivery use an application-owned persistent queue.
 
-Delivery is **best effort to currently connected clients**, not a persistent inbox or exactly-once delivery. Offline messages, subscribe/reconnect gaps and broker failures may lose events. Redis pub/sub does not replay. Use application-owned durable storage and a replay-capable gateway when every event must be delivered. `send` confirms publication, not that a browser displayed it; use your existing job protocol for business acknowledgments. Static hosting alone cannot run the SSE server.
+## Backends outside Next.js
+
+Mount the Fetch-compatible `notifications.GET(request)` behind an authenticated, unbuffered same-origin route at `/api/sonner-ssr/realtime`. Other languages can serve the same protocol with `Content-Type: text/event-stream` and `Cache-Control: private, no-store, no-transform`. Each event ends with a blank line.
+
+```text
+id: stream-42
+data: {"id":"report","seq":1,"state":"message","sentAt":1797753600000,"done":true,"notification":{"version":1,"type":"success","content":[{"kind":"title","text":"Report ready"}]}}
+
+```
+
+Use a distinct stream cursor and a monotonically increasing per-card sequence. A terminal frame keeps the global connection open. To dismiss a card, send `done:true` with `notification:null`. Named SSE events `ready` and `reset` carry the cursor, and `revoked` clears the UI and disconnects. Include a data line such as `data: 1` for each control event. For cross-tab sharing, authorize the public session version on every request, including the probe with `check=1`, which returns status 204 and `X-Sonner-Session: ok` only for a verified matching session.
