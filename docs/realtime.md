@@ -56,6 +56,10 @@ The returned handle supports `progress`, `update`, `finish`, `success`, `error` 
 
 The default in-process sender is also available as `notify` from `sonner-ssr/server` in Next.js or `sonner-ssr/realtime/server` in other server runtimes. **Import the configured sender everywhere when using a custom broker or directory.** Never expose it as an unauthenticated server action.
 
+## Optional email, SMS and mobile push
+
+[Configure SES and SNS](aws.md) on the server to enable `notify(userId).via('realtime', 'email', 'sms').success('Report ready')` or set defaults. The browser needs no AWS settings. Only terminal job messages use external channels. Handle errors from the final send separately from errors in the underlying task to avoid sending a second result after partial delivery.
+
 ## Tenants, groups and sessions
 
 Use structured tenant and user IDs on both sides. Provide authorized directory lookups for groups and organizations. They must check the caller's permissions and return only allowed recipients. The list is deduplicated and resolved when a notification starts. Stop an ongoing task if its audience changes.

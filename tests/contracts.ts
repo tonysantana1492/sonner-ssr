@@ -47,3 +47,25 @@ void NextToaster({ realtime: true, richColors: true });
 void ReactToaster({ realtime: { sessionKey: 'public-version' } });
 // @ts-expect-error tenants must be paired with a user
 void notify({ tenantId: 't' });
+
+import { createDelivery } from 'sonner-ssr/channels';
+import { ses, sns } from 'sonner-ssr/channels/aws';
+const clients = { async sendEmail() {}, async publish() {} };
+const configured = defineConfig({
+  auth: () => '1',
+  delivery: createDelivery({
+    defaults: ['realtime', 'email'],
+    resolve: (user) => ({
+      email: ses(clients, 'from@example.org', 'to@example.org'),
+      sms: user === '1' ? sns(clients, { phoneNumber: '+12025550123' }) : null,
+    }),
+  }),
+});
+void configured.notify('1').via('realtime', 'email', 'sms').success('Sent');
+void configured.notify.group('team').via('sns').loading('Working');
+// @ts-expect-error an explicit channel selection must not be empty
+void configured.notify('1').via();
+// @ts-expect-error unsupported channel name
+void configured.notify('1').via('typo');
+// @ts-expect-error a publish request must have exactly one destination
+void sns(clients, { phoneNumber: '+12025550123', topicArn: 'topic' });

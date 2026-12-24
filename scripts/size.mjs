@@ -15,6 +15,7 @@ const entries = [
   'next',
   'realtime-server',
   'realtime-client',
+  'channels-aws',
 ].map((n) => ['dist/' + n + '.js', n]);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
@@ -49,6 +50,7 @@ for (const [file, name] of entries) {
       server: 7200,
       'realtime-server': 6800,
       'realtime-client': 20100,
+      'channels-aws': 1100,
     }[name] ?? 4096;
   if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
 }

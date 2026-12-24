@@ -1,5 +1,6 @@
 # Unreleased
 
+- Add optional [SES and SNS adapters](docs/aws.md), per-recipient preferences, delivery defaults and `notify(userId).via(...)`. AWS clients stay in the server application.
 - Add `init --realtime`, `doctor --realtime` and `notify(recipient)` for authenticated SSE notifications, progress, groups and tenant-aware delivery. The app supplies authentication and audience permissions.
 - Recover recent updates after reconnect, invalidate sessions, and share a connection across compatible tabs with an explicit public session version. Add optional Redis Streams and PostgreSQL adapters alongside memory and Redis Pub/Sub.
 - Keep the ordinary Toaster compatible through a lazy realtime import. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).

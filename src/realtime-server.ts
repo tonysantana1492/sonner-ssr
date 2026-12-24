@@ -1,3 +1,4 @@
+import type { Delivery, DeliveryChannel } from './channels.js';
 import { actions, parseFrame, progress } from './flow.js';
 import { composeNotification, type NotificationJSON, type MessageInput } from './json.js';
 import { memoryBroker, recipientKey, type RealtimeBroker } from './realtime-brokers.js';
@@ -16,7 +17,7 @@ type DocumentInput = MessageInput | NotificationJSON;
 type Targets = Recipient | readonly Recipient[];
 type MaybePromise<T> = T | Promise<T>;
 type Audience = (id: string) => MaybePromise<readonly Recipient[]>;
-type Directory = { organization?: Audience; group?: Audience };
+type Directory = { organization?: Audience; group?: Audience; delivery?: Delivery };
 export type RealtimeOptions = {
   authorize: (request: Request) => MaybePromise<Identity | null | undefined>;
   maxConnectionMs?: number;
@@ -53,34 +54,55 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
       done: true,
       notification: null,
     });
-  function targets(input: Targets) {
+  // Low-level send/start use null to bypass configured defaults and remain realtime-only.
+  function targets(input: Targets, selected?: readonly DeliveryChannel[] | null) {
     const users: readonly Recipient[] = Array.isArray(input) ? input : [input as Recipient];
-    return [...new Set(users.map(address))];
+    if (selected !== null && directory.delivery) return directory.delivery(users, address, selected);
+    if (selected && (!selected.length || selected.some((channel) => channel !== 'realtime')))
+      throw Error('Configure delivery for external channels');
+    return { keys: [...new Set(users.map(address))] };
   }
-  async function write(keys: string[], id: string, seq: number, doc: NotificationJSON | null, done: boolean) {
+  async function write(
+    { keys, deliver }: ReturnType<typeof targets>,
+    id: string,
+    seq: number,
+    doc: NotificationJSON | null,
+    done: boolean,
+  ) {
     const frame = { id, seq, notification: check(doc), state: 'message', sentAt: Date.now(), done };
+    if (done && doc && deliver) return deliver(doc, (key) => broker.publish(key, frame));
     // Keep fan-out bounded even when a group resolver returns many users.
     for (let i = 0; i < keys.length; i += 64)
       await Promise.all(keys.slice(i, i + 64).map((key) => broker.publish(key, frame)));
   }
   async function send(recipient: Targets, input: DocumentInput) {
+    return sendTo(targets(recipient, null), input);
+  }
+  async function sendTo(to: ReturnType<typeof targets>, input: DocumentInput) {
     const id = 'rt_' + crypto.randomUUID();
-    await write(targets(recipient), id, 1, composeNotification(input), true);
+    await write(to, id, 1, composeNotification(input), true);
     return id;
   }
   async function start(recipient: Targets, input: DocumentInput) {
-    const keys = targets(recipient),
-      id = 'rt_' + crypto.randomUUID();
+    return startFor(targets(recipient, null), input);
+  }
+  async function startFor(to: ReturnType<typeof targets>, input: DocumentInput) {
+    const id = 'rt_' + crypto.randomUUID();
     let last = composeNotification(input),
       seq = 1,
       finished = false,
       tail = Promise.resolve();
-    await write(keys, id, seq, last, false);
+    await write(to, id, seq, last, false);
     function change(value: NotificationJSON | number | null, done: boolean) {
       const task = tail.then(async () => {
         if (finished) throw Error('Notification closed');
         const doc = typeof value === 'number' ? progress(last, value) : value;
-        await write(keys, id, ++seq, doc, done);
+        // Some irreversible deliveries can succeed even if another channel rejects.
+        if (done && to.deliver) {
+          check(doc);
+          finished = true;
+        }
+        await write(to, id, ++seq, doc, done);
         if (doc) last = doc;
         finished = done;
       });
@@ -99,17 +121,22 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
     };
   }
   function select(resolve: () => MaybePromise<Targets>) {
-    const message = async (input: DocumentInput) => send(await resolve(), input);
-    return {
-      send: message,
-      success: (title: string) => message({ type: 'success', title }),
-      info: (title: string) => message({ type: 'info', title }),
-      error: (title: string) => message({ type: 'error', title }),
-      warning: (title: string) => message({ type: 'warning', title }),
-      loading: async (title: string) => start(await resolve(), { type: 'info', title, behavior: { sticky: true } }),
-    };
+    function methods(selected?: readonly DeliveryChannel[]) {
+      const audience = async () => targets(await resolve(), selected);
+      const message = async (input: DocumentInput) => sendTo(await audience(), input);
+      return {
+        send: message,
+        success: (title: string) => message({ type: 'success', title }),
+        info: (title: string) => message({ type: 'info', title }),
+        error: (title: string) => message({ type: 'error', title }),
+        warning: (title: string) => message({ type: 'warning', title }),
+        loading: async (title: string) =>
+          startFor(await audience(), { type: 'info', title, behavior: { sticky: true } }),
+      };
+    }
+    return { ...methods(), via: (...channels: [DeliveryChannel, ...DeliveryChannel[]]) => methods(channels) };
   }
-  function audience(kind: keyof Directory, id: string) {
+  function audience(kind: 'organization' | 'group', id: string) {
     return select(() => {
       const lookup = directory[kind];
       if (!lookup) throw Error('Configure an authorized ' + kind + ' resolver');
@@ -261,9 +288,11 @@ export function defineConfig({
   broker,
   organization,
   group,
+  delivery,
   ...options
 }: Omit<RealtimeOptions, 'authorize'> & Directory & { auth: RealtimeOptions['authorize']; broker?: RealtimeBroker }) {
-  const directory = { ...(organization && { organization }), ...(group && { group }) };
-  const api = broker || group || organization ? createRealtime(broker ?? defaultBroker, directory) : notifications;
+  const directory = { ...(organization && { organization }), ...(group && { group }), ...(delivery && { delivery }) };
+  const api =
+    broker || group || organization || delivery ? createRealtime(broker ?? defaultBroker, directory) : notifications;
   return { ...api, ...api.routes({ ...options, authorize: auth }) };
 }

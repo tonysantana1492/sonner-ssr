@@ -249,6 +249,12 @@ await job.progress(60);
 await job.success('Export complete');
 ```
 
+For [optional Amazon SES email and SNS delivery](docs/aws.md), configure destinations and preferences once on the server. Then use the defaults or choose channels per call.
+
+```ts
+await notify(userId).via('realtime', 'email', 'sms').success('Report ready');
+```
+
 React and Next.js can use `<Toaster realtime />`. Vue, Svelte, Angular and HTML can use `<sonner-notifications realtime></sonner-notifications>`. All need an authenticated streaming endpoint. Use a verified public session version to share a connection across tabs.
 
 [Setup, tenant isolation, groups, reconnection and brokers](docs/realtime.md). Memory replay is bounded and local to one runtime. For distributed deployments, use Redis Streams, PostgreSQL, your own broker or live-only Redis Pub/Sub.

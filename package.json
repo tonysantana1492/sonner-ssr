@@ -94,6 +94,10 @@
       "types": "./dist/smart.d.ts",
       "import": "./dist/smart.js"
     },
+    "./channels/aws": {
+      "types": "./dist/channels-aws.d.ts",
+      "import": "./dist/channels-aws.js"
+    },
     "./channels": {
       "types": "./dist/channels.d.ts",
       "import": "./dist/channels.js"
