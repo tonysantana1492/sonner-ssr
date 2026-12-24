@@ -236,6 +236,17 @@ await toast.promise(saveProfile(), {
 
 Use local paths starting with a single slash. The promise helper returns the operation result when no redirect is requested. It queues a failure message and rethrows ordinary errors. Handle expected failures in your action so a response reaches the browser. Next.js control-flow errors propagate. Use `sonner-ssr/actions` for live loading indicators.
 
+## Global realtime notifications (unreleased)
+
+Mount `<Toaster realtime />` from `sonner-ssr/json/next` in Next.js, `<RealtimeToaster />` from `sonner-ssr/realtime/client` in React, or `<sonner-notifications realtime></sonner-notifications>` in other browser frameworks. Configure one authenticated SSE endpoint, then send to a trusted recipient from the server:
+
+```ts
+import { notifications } from 'sonner-ssr/realtime/server';
+await notifications.send(recipient, { type: 'success', title: 'Your report is ready' });
+```
+
+[Setup, updates, Redis and other backends](docs/realtime.md). The default broker delivers to connected clients in one runtime; distributed deployments need a shared broker. Existing redirect and job-specific APIs are unchanged.
+
 ## Live notifications and flows
 
 Use React 19 with or without Next.js. Any backend can send the JSON documents and SSE frames over HTTP. See [other backends](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md#other-backends) for the wire format. The Next.js cookie and Server Action helpers are optional.

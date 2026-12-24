@@ -15,3 +15,19 @@ createFlash('info', 'oops', { metadata: { run: () => null } });
 void toast.info({ title: 'bad' });
 // @ts-expect-error invalid kind
 createFlash('pending', 'Loading');
+
+import { notifications, createRealtime, type RealtimeBroker } from 'sonner-ssr/realtime/server';
+import { RealtimeToaster } from 'sonner-ssr/realtime/client';
+import { Toaster as JsonToaster } from 'sonner-ssr/json/next';
+void notifications.send('tenant:user', { type: 'success', title: 'Ready' });
+void JsonToaster({ realtime: { sessionKey: 'opaque-session-version' } });
+void RealtimeToaster({ url: '/api/notifications' });
+const broker: RealtimeBroker = {
+  publish() {},
+  subscribe() {
+    return () => {};
+  },
+};
+void createRealtime(broker).routes({ authorize: () => null });
+// @ts-expect-error invalid notification type
+void notifications.send('tenant:user', { type: 'unknown', title: 'Ready' });

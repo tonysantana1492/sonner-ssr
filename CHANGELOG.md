@@ -1,3 +1,7 @@
+# Unreleased
+
+- Opt-in authenticated global realtime SSE delivery: send and update notifications by recipient, with a memory broker, optional Redis adapter, and one receiver per mounted app. Existing redirect and individual job routes are unchanged. Delivery is best effort; see docs/realtime.md.
+
 # 2.5.1
 
 - On phones, a button of a notification no longer shows the colored square of the browser when a finger presses it. It dims inside its own shape, in React, in the Web Component, in the agent panel and in the Inbox. Your own JSX keeps what your page decides.

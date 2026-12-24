@@ -24,6 +24,7 @@ export interface WebAction {
 export interface SonnerNotifications extends HTMLElement {
   notification: NotificationJSON | string | null;
   src: string;
+  realtime: boolean;
   show(input: unknown): string;
   dismiss(id?: string): void;
   receive(input: unknown): boolean;
@@ -347,7 +348,7 @@ function makeCard(
 function register() {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return;
   class Host extends HTMLElement implements SonnerNotifications {
-    static observedAttributes = ['src', 'notification'] as const;
+    static observedAttributes = ['src', 'notification', 'realtime'] as const;
     #root = this.attachShadow({ mode: 'open' });
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
@@ -413,6 +414,12 @@ function register() {
     set src(value: string) {
       if (value) this.setAttribute('src', value);
       else this.removeAttribute('src');
+    }
+    get realtime() {
+      return this.hasAttribute('realtime');
+    }
+    set realtime(value: boolean) {
+      this.toggleAttribute('realtime', value);
     }
     #emit(type: string, detail: unknown, cancelable = false) {
       return this.dispatchEvent(
@@ -645,7 +652,7 @@ function register() {
       if (notification && !frame.done && last?.closed === state) entry.closed = state;
       else if (notification) this.#put(id, notification, undefined, { seq, url, state });
       else this.dismiss(id);
-      if (url && frame.done) this.#stream?.();
+      if (url && frame.done && !this.realtime) this.#stream?.();
       this.#seen.set(id, entry);
       if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
       return true;
@@ -658,8 +665,8 @@ function register() {
     #connect() {
       this.#disconnect();
       for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
-      if (!this.src) return;
-      const url = new URL(this.src, location.href);
+      if (!this.src && !this.realtime) return;
+      const url = new URL(this.src || '/api/sonner-ssr/realtime', location.href);
       if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
         throw Error('Expected same-origin live URL');
       this.#stream = openStream(url, {

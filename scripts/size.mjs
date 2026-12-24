@@ -60,7 +60,8 @@ console.log(
   br,
   'Brotli',
 );
-assert(br <= 13750, 'web exceeds Brotli budget');
+// Allow the opt-in global SSE receiver's attribute and default route (25 bytes of headroom).
+assert(br <= 13775, 'web exceeds Brotli budget');
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {
