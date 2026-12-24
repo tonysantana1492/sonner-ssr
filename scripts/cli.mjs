@@ -282,7 +282,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         updated = updated.slice(0, at) + ' realtime' + updated.slice(at);
         console.log('Enable realtime in', layout);
       }
-      if (!updated.includes('sonner-ssr/presets.css')) updated = "import 'sonner-ssr/presets.css';\n" + updated;
+      if (!updated.includes('sonner-ssr/presets.css')) {
+        // Directives such as 'use client' only count before the first import.
+        const [head] = updated.match(/^(?:(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:'use [^'\n]+'|"use [^"\n]+");?)*/);
+        updated =
+          head + (head && '\n') + "import 'sonner-ssr/presets.css';\n" + updated.slice(head.length).replace(/^\n/, '');
+      }
       for (const part of [
         app.split('/')[0],
         app,

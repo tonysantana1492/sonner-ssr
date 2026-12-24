@@ -208,3 +208,18 @@ test('realtime init configures one host, refuses conflicting routes and preserve
     assert.equal(readFileSync(route, 'utf8'), 'export function GET(){}');
   }
 });
+
+test('realtime init keeps the directives of a client layout first', (t) => {
+  for (const head of ["'use client';\n", '// Shared layout\n"use client"\n', "/* Shared */ 'use client';"]) {
+    const layout =
+      head +
+      "import { Toaster, SonnerReceiver } from 'sonner-ssr/sonner';\nexport default function L(){return <html><body><SonnerReceiver /><Toaster /></body></html>}";
+    const app = project(t, layout, { 'node_modules/sonner-ssr/dist/realtime-server.js': '' });
+    const setup = app.run('init', '--realtime');
+    assert.equal(setup.status, 0, setup.stderr);
+    const updated = app.layout();
+    assert.ok(updated.startsWith(head.trimEnd()), updated);
+    assert.match(updated, /\nimport 'sonner-ssr\/presets\.css';\n/);
+    assert.match(updated, /<Toaster realtime \/>/);
+  }
+});

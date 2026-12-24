@@ -1,4 +1,5 @@
 import type { Delivery, DeliveryChannel } from './channels.js';
+import { type ChannelError, publishAll } from './fanout.js';
 import { actions, parseFrame, progress } from './flow.js';
 import { composeNotification, type NotificationJSON, type MessageInput } from './json.js';
 import { memoryBroker, recipientKey, type RealtimeBroker } from './realtime-brokers.js';
@@ -60,20 +61,21 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
     if (selected !== null && directory.delivery) return directory.delivery(users, address, selected);
     if (selected && (!selected.length || selected.some((channel) => channel !== 'realtime')))
       throw Error('Configure delivery for external channels');
-    return { keys: [...new Set(users.map(address))] };
+    return { users: new Map(users.map((user) => [address(user), user])) };
   }
   async function write(
-    { keys, deliver }: ReturnType<typeof targets>,
+    { users, deliver }: ReturnType<typeof targets>,
     id: string,
     seq: number,
     doc: NotificationJSON | null,
     done: boolean,
   ) {
     const frame = { id, seq, notification: check(doc), state: 'message', sentAt: Date.now(), done };
-    if (done && doc && deliver) return deliver(doc, (key) => broker.publish(key, frame));
-    // Keep fan-out bounded even when a group resolver returns many users.
-    for (let i = 0; i < keys.length; i += 64)
-      await Promise.all(keys.slice(i, i + 64).map((key) => broker.publish(key, frame)));
+    const publish = (key: string) => broker.publish(key, frame);
+    if (done && doc && deliver) return deliver(doc, publish);
+    const errors = await publishAll(users, publish);
+    if (errors.length && users.size === 1) throw errors[0]?.cause;
+    if (errors.length) throw new AggregateError(errors, 'One or more notification deliveries failed');
   }
   async function send(recipient: Targets, input: DocumentInput) {
     return sendTo(targets(recipient, null), input);
@@ -92,17 +94,32 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
       seq = 1,
       finished = false,
       tail = Promise.resolve();
-    await write(to, id, seq, last, false);
+    // Emails and texts cannot be taken back, so only the first result sends them.
+    let sent = false;
+    try {
+      await write(to, id, seq, last, false);
+    } catch (e) {
+      // Nobody gets a handle to close the cards that did arrive.
+      await write(to, id, ++seq, null, true).catch(() => {});
+      throw e;
+    }
     function change(value: NotificationJSON | number | null, done: boolean) {
       const task = tail.then(async () => {
-        if (finished) throw Error('Notification closed');
+        if (finished || (sent && !done)) throw Error('Notification closed');
         const doc = typeof value === 'number' ? progress(last, value) : value;
-        // Some irreversible deliveries can succeed even if another channel rejects.
-        if (done && to.deliver) {
-          check(doc);
-          finished = true;
+        check(doc);
+        const { users, deliver } = to;
+        const external = done && doc && deliver && !sent;
+        if (external) sent = true;
+        try {
+          await write(external ? to : { users }, id, ++seq, doc, done);
+        } catch (e) {
+          // The browser part can be repeated. A job with only external failures is over.
+          finished =
+            !!external &&
+            !(e instanceof AggregateError && e.errors.some((x: ChannelError) => x.channel === 'realtime'));
+          throw e;
         }
-        await write(to, id, ++seq, doc, done);
         if (doc) last = doc;
         finished = done;
       });
@@ -202,6 +219,11 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         function abort() {
           stop();
         }
+        // The browser waits seconds before it reconnects. A planned end has nothing to wait for.
+        function rotate() {
+          emit('retry: ' + Math.round(100 + Math.random() * 200));
+          stop();
+        }
         function error(e: unknown) {
           stop();
           onError(e);
@@ -231,7 +253,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
             controller = value;
             if (request.signal.aborted) return stop();
             request.signal.addEventListener('abort', abort, { once: true });
-            expiry = setTimeout(abort, maxConnectionMs);
+            expiry = setTimeout(rotate, maxConnectionMs);
             try {
               let ready = false;
               const unsubscribe = await broker.subscribe(
@@ -255,13 +277,13 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
                   ready(cursor, reset) {
                     if (!cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     ready = true;
-                    emit('id: ' + cursor + '\nevent: ' + (reset ? 'reset' : 'ready') + '\ndata: 1');
+                    emit('retry: 3000\nid: ' + cursor + '\nevent: ' + (reset ? 'reset' : 'ready') + '\ndata: 1');
                   },
                 },
               );
               if (closed) return release(unsubscribe);
               cleanup = unsubscribe;
-              if (!ready) emit(': connected');
+              if (!ready) emit('retry: 3000\n: connected');
               timer = setInterval(verify, revalidateMs);
             } catch (e) {
               error(e);

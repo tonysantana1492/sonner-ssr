@@ -18,10 +18,10 @@ export function connectRealtime(url = defaultRealtimeUrl, onError?: (error: unkn
           return;
         }
         ids.add(frame.id);
-        const oldest = ids.values().next().value;
-        if (ids.size > 256 && oldest) {
-          toast.dismiss(oldest);
-          ids.delete(oldest);
+        // Forget the cards that already left. The renderer limits those that are open.
+        if (ids.size > 256) {
+          const open = new Set(toast.getToasts().map((item) => item.id));
+          for (const id of ids) if (!open.has(id)) ids.delete(id);
         }
       },
     });

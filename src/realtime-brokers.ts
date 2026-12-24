@@ -20,22 +20,28 @@ function topic(namespace: string, recipient: string) {
   return 'sonner-ssr:realtime:' + encodeURIComponent(recipientKey(namespace)) + ':' + encodeURIComponent(recipient);
 }
 
+// What a journal still holds. base is the cursor right before the first row, or '0' when nothing is known.
+type Journal = { rows: Entry[]; base: string };
+
 // A fresh connection starts at the current tail. Reconnects replay only newer
 // snapshots, coalescing progress ticks by card, never by per-card sequence alone.
-function replay(rows: Entry[], listener: Listener, resume?: Resume) {
+// Expiry alone is not a gap: the client missed something only if it saw neither a stored row nor base.
+function replay({ rows, base }: Journal, listener: Listener, resume?: Resume) {
   const after = resume?.after;
-  const tail = rows.at(-1)?.cursor ?? '0';
-  const index = after === '0' ? -1 : rows.findIndex((row) => row.cursor === after);
-  const missing = !!after && after !== '0' && index === -1;
-  resume?.ready(!after || missing ? tail : after, missing);
-  if (after && !missing) {
-    const latest = new Map<string, Entry>();
-    for (const row of rows.slice(index + 1)) {
-      latest.delete(row.frame.id);
-      latest.set(row.frame.id, row);
-    }
-    for (const row of latest.values()) listener(row.frame, row.cursor);
+  const tail = rows.at(-1)?.cursor ?? base;
+  if (!after) {
+    resume?.ready(tail, false);
+    return tail;
   }
+  const index = rows.findIndex((row) => row.cursor === after);
+  const missing = index === -1 && after !== base;
+  resume?.ready(missing ? base : after, missing);
+  const latest = new Map<string, Entry>();
+  for (const row of rows.slice(index + 1)) {
+    latest.delete(row.frame.id);
+    latest.set(row.frame.id, row);
+  }
+  for (const row of latest.values()) listener(row.frame, row.cursor);
   return tail;
 }
 
@@ -46,6 +52,8 @@ export function memoryBroker({ limit = 64, ttlMs = 120_000, maxBytes = 8 * 1024 
   type Item = Entry & { expires: number; bytes: number; owner: string };
   const journal = new Map<string, Set<Item>>();
   const all = new Set<Item>();
+  // The last cursor dropped for each recipient tells an expired journal from a missed update.
+  const bases = new Map<string, string>();
   let bytes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function drop(item: Item) {
@@ -54,6 +62,10 @@ export function memoryBroker({ limit = 64, ttlMs = 120_000, maxBytes = 8 * 1024 
     const rows = journal.get(item.owner);
     rows?.delete(item);
     if (!rows?.size) journal.delete(item.owner);
+    bases.delete(item.owner);
+    bases.set(item.owner, item.cursor);
+    const oldest = bases.keys().next().value;
+    if (bases.size > 10_000 && oldest !== undefined) bases.delete(oldest);
   }
   function prune() {
     const now = Date.now();
@@ -94,7 +106,8 @@ export function memoryBroker({ limit = 64, ttlMs = 120_000, maxBytes = 8 * 1024 
     },
     subscribe(owner, listener, resume) {
       prune();
-      replay(Array.from(journal.get(owner) ?? []), (f, id) => listener(structuredClone(f), id), resume);
+      const stored = { rows: Array.from(journal.get(owner) ?? []), base: bases.get(owner) ?? '0' };
+      replay(stored, (f, id) => listener(structuredClone(f), id), resume);
       const listeners = channels.get(owner) ?? new Set<Listener>();
       channels.set(owner, listeners);
       listeners.add(listener);
@@ -142,7 +155,7 @@ export function redisBroker(
 function journalBroker(
   namespace: string,
   append: (key: string, frame: Frame) => Promise<void>,
-  read: (key: string, cursor?: string) => Promise<Entry[]>,
+  read: (key: string, cursor?: string) => Promise<Journal>,
   watch: (key: string, wake: () => void) => Promise<Cleanup>,
 ): RealtimeBroker {
   return {
@@ -156,9 +169,9 @@ function journalBroker(
       async function drain() {
         do {
           dirty = false;
-          const rows = await read(key, cursor);
+          const stored = await read(key, cursor);
           if (stopped) return;
-          cursor = replay(rows, listener, {
+          cursor = replay(stored, listener, {
             ...(cursor && { after: cursor }),
             ready(id, reset) {
               if (cursor === undefined || reset || initial) resume?.ready(id, reset);
@@ -202,22 +215,35 @@ export function redisStreamsBroker(
   subscriber: Subscriber,
   namespace = 'default',
 ): RealtimeBroker {
-  const append = `local id=redis.call('XADD',KEYS[1],'MAXLEN',128,'*','frame',ARGV[1])
+  // Each entry names the one before it. The last id outlives the stream, in the same cluster slot.
+  const last = (key: string) => '{' + key + '}:last';
+  const append = `local id=redis.call('XADD',KEYS[1],'MAXLEN',128,'*','frame',ARGV[1],'prev',redis.call('GET',KEYS[2]) or '0')
 redis.call('EXPIRE',KEYS[1],300)
+redis.call('SET',KEYS[2],id,'EX',86400)
 redis.call('PUBLISH',KEYS[1],id)
 return id`;
   return journalBroker(
     'streams:' + namespace,
     async (key, frame) => {
-      await client.sendCommand(['EVAL', append, '1', key, JSON.stringify(frame)]);
+      await client.sendCommand(['EVAL', append, '2', key, last(key), JSON.stringify(frame)]);
     },
     async (key, cursor) => {
       const command =
         cursor === undefined
           ? ['XREVRANGE', key, '+', '-', 'COUNT', '1']
           : ['XRANGE', key, /^\d+-\d+$/.test(cursor) ? cursor : '-', '+'];
-      const rows = (await client.sendCommand(command)) as [string, [string, string]][];
-      return rows.map(([cursor, [, raw]]) => ({ cursor, frame: JSON.parse(raw) }));
+      const load = async () => (await client.sendCommand(command)) as [string, string[]][];
+      let rows = await load(),
+        base = '0';
+      if (!rows.length) {
+        base = ((await client.sendCommand(['GET', last(key)])) as string | null) ?? base;
+        // An update can land between the two reads.
+        rows = await load();
+      }
+      return {
+        base: rows[0]?.[1][3] ?? base,
+        rows: rows.map(([cursor, [, raw = '']]) => ({ cursor, frame: JSON.parse(raw) })),
+      };
     },
     async (key, wake) => {
       await subscriber.subscribe(key, wake);
@@ -229,12 +255,14 @@ return id`;
 }
 
 // Run this migration once, outside request handling. One row per recipient
-// serializes concurrent publishers and keeps the last 64 frames.
+// serializes concurrent publishers and keeps the last 64 frames. Each event
+// names the one before it, which tells an idle recipient from a missed update.
 export const postgresSchema = `CREATE TABLE IF NOT EXISTS sonner_realtime (
   topic text PRIMARY KEY, events jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
 )`;
+type Stored = Entry & { prev?: string | null };
 export async function postgresBroker(
-  db: { query(sql: string, params: string[]): Promise<{ rows: { events: Entry[] }[] }> },
+  db: { query(sql: string, params: string[]): Promise<{ rows: { events: Stored[]; tail?: string | null }[] }> },
   connection: {
     query(sql: string): Promise<unknown>;
     on(event: 'notification', fn: (event: { channel: string; payload?: string }) => void): unknown;
@@ -255,18 +283,23 @@ export async function postgresBroker(
         `INSERT INTO sonner_realtime(topic,events) VALUES ($1, jsonb_build_array($2::jsonb))
         ON CONFLICT(topic) DO UPDATE SET updated_at=now(), events=
         (CASE WHEN sonner_realtime.updated_at <= now() - interval '5 minutes' THEN '[]'::jsonb WHEN jsonb_array_length(sonner_realtime.events)>=64 THEN sonner_realtime.events - 0
-        ELSE sonner_realtime.events END) || excluded.events
+        ELSE sonner_realtime.events END) || jsonb_build_array((excluded.events->0) || jsonb_build_object('prev', sonner_realtime.events->-1->>'cursor'))
         RETURNING pg_notify('sonner_realtime', topic)`,
         [key, JSON.stringify({ cursor: crypto.randomUUID(), frame })],
       );
     },
-    async (key) =>
-      (
+    async (key) => {
+      const [row] = (
         await db.query(
-          "SELECT events FROM sonner_realtime WHERE topic=$1 AND updated_at > now() - interval '5 minutes'",
+          `SELECT events->-1->>'cursor' AS tail,
+          CASE WHEN updated_at > now() - interval '5 minutes' THEN events ELSE '[]'::jsonb END AS events
+          FROM sonner_realtime WHERE topic=$1`,
           [key],
         )
-      ).rows[0]?.events ?? [],
+      ).rows;
+      const rows = row?.events ?? [];
+      return { rows, base: (rows[0] ? rows[0].prev : row?.tail) ?? '0' };
+    },
     async (key, wake) => {
       const listeners = handlers.get(key) ?? new Set();
       handlers.set(key, listeners);

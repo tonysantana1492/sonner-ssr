@@ -22,6 +22,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined, release: (() => void) | undefined;
   const abort = new AbortController();
+  // An address that never worked gets four more tries. One that did is tried until the page closes.
   let retries = 0,
     limit = 4;
   function stop() {
@@ -33,6 +34,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     abort.abort();
     release?.();
     window.removeEventListener('sonner-ssr:logout', logout);
+    window.removeEventListener('online', wake);
+    document.removeEventListener('visibilitychange', wake);
   }
   function logout() {
     if (closed) return;
@@ -40,7 +43,15 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     stop();
     handlers.reset();
   }
+  // The network or the person came back, so do not sit out the rest of a delay.
+  function wake() {
+    if (timer === undefined || document.visibilityState === 'hidden') return;
+    clearTimeout(timer);
+    connect();
+  }
   window.addEventListener('sonner-ssr:logout', logout);
+  window.addEventListener('online', wake);
+  document.addEventListener('visibilitychange', wake);
   function accept(type: string, data: string, id: string) {
     if (closed) return;
     if (type === 'revoked') {
@@ -53,6 +64,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     if (id) cursor = id;
   }
   function connect() {
+    timer = undefined;
     if (closed) return;
     const target = new URL(endpoint);
     if (cursor) target.searchParams.set('after', cursor);
@@ -67,13 +79,14 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     for (const type of ['ready', 'reset', 'revoked']) current.addEventListener(type, receive as EventListener);
     current.onopen = () => {
       retries = 0;
-      limit = 20;
+      limit = Infinity;
     };
     current.onerror = (e) => {
       if (closed || source !== current) return;
       if (current.readyState === 2 && retries < limit) {
         source = undefined;
-        timer = setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++));
+        // Spread the pages of everyone, or they all return in the same instant.
+        timer = setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++) * (1 + Math.random() / 4));
       }
       handlers.error(e);
     };
@@ -89,6 +102,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       connect();
       return;
     }
+    // The server accepted this session, and other tabs will depend on this one.
+    limit = Infinity;
     channel = new BroadcastChannel(name);
     channel.onmessage = ({ data }) => {
       if (source || !Array.isArray(data) || data[0] === 'join') return;

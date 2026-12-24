@@ -47,8 +47,8 @@ for (const [file, name] of entries) {
       next: 10300,
       sonner: 8600,
       'studio-client': 20100,
-      server: 7200,
-      'realtime-server': 6800,
+      server: 7650,
+      'realtime-server': 7300,
       'realtime-client': 20100,
       'channels-aws': 1100,
     }[name] ?? 4096;

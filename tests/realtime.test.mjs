@@ -200,6 +200,8 @@ test('the reconnect cursor is global per recipient, coalesces progress and keeps
   const wrong = await GET(new Request('https://app.test/stream?after=' + cursor, { headers: { cookie: 'b' } }));
   const other = wrong.body.getReader();
   assert.match(await read(other), /event: reset/);
+  // Nothing tells which of them this page saw, so it gets what is stored.
+  assert.equal((await frame(other)).notification.content[0].text, 'Other');
   await api.notify('b').info('Next');
   assert.equal((await frame(other)).notification.content[0].text, 'Next');
   await other.cancel();
@@ -217,9 +219,11 @@ test('an expired cursor clears stale UI and custom tenant and session scopes sta
   const event = await read(reader);
   assert.match(event, /First/);
   await reader.cancel();
-  for (const n of ['Second', 'Third']) await api.notify(who).info(n);
+  for (const n of ['Second', 'Third', 'Fourth']) await api.notify(who).info(n);
   const next = (await GET(new Request(url + 'a1&after=' + event.split('\n')[0].slice(4)))).body.getReader();
   assert.match(await read(next), /event: reset/);
+  assert.match(await read(next), /Third/);
+  assert.match(await read(next), /Fourth/);
   await api.invalidate(who);
   assert.match(await read(next), /event: revoked/);
   assert.equal((await next.read()).done, true);
@@ -255,7 +259,7 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
     {
       async sendCommand([cmd, ...args]) {
         if (cmd === 'EVAL') {
-          rows.push([rows.length + 1 + '-0', ['frame', args[3]]]);
+          rows.push([rows.length + 1 + '-0', ['frame', args[4]]]);
           wake?.();
           return;
         }

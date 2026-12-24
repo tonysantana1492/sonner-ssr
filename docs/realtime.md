@@ -52,6 +52,8 @@ try {
 }
 ```
 
+If a group send cannot reach someone, the others still get it. The call rejects with an `AggregateError`, and each `ChannelError` in `.errors` names its `recipient`. Send again to those recipients only. A send to one recipient rejects with the error of the broker. When `loading` rejects, the cards that did arrive are dismissed.
+
 The returned handle supports `progress`, `update`, `finish`, `success`, `error` and `dismiss`. Keep one writer per handle. Updates are serialized and the last state closes the card lifecycle. For custom designs, use `notify(userId).send(doc)` or `notifications.start(userId, doc)`. Local quick actions work. Custom business actions require authorization through [live job routes](flows.md). Global SSE uses GET only.
 
 The default in-process sender is also available as `notify` from `sonner-ssr/server` in Next.js or `sonner-ssr/realtime/server` in other server runtimes. **Import the configured sender everywhere when using a custom broker or directory.** Never expose it as an unauthenticated server action.
@@ -83,7 +85,7 @@ Use an opaque, **non-secret** session version unique to each login and tenant to
 
 On sign-out, revoke the application session first. Call `notifications.invalidate(recipient)` to close all connected streams for that recipient, including other devices. This does not revoke application credentials. For local sign-out, unmount or change the receiver key. `disconnectRealtime()` from `sonner-ssr/realtime/client` clears all realtime receivers in this window and their sharing peers. Remount to reconnect. Web clients can dispatch `window.dispatchEvent(new Event('sonner-ssr:logout'))`.
 
-The server calls `auth(request)` on connect and every 15 seconds by default. The original request still has its initial cookies. Check current revocation state in your session store. A stateless token check alone cannot detect a later logout. The server rotates the connection after 60 seconds to obtain fresh credentials. Configure `revalidateMs` and `maxConnectionMs` from 1000 to 300000 ms. Match hosting limits, disable proxy buffering, and enforce your application's connection and rate limits.
+The server calls `auth(request)` on connect and every 15 seconds by default. The original request still has its initial cookies. Check current revocation state in your session store. A stateless token check alone cannot detect a later logout. The server rotates the connection after 60 seconds to obtain fresh credentials. It asks the browser to return within a fraction of a second. A page that was connected keeps trying after an outage, at most every 38 seconds, and at once when the network returns or the tab becomes visible. Configure `revalidateMs` and `maxConnectionMs` from 1000 to 300000 ms. Match hosting limits, disable proxy buffering, and enforce your application's connection and rate limits.
 
 ## React and other clients
 
@@ -109,7 +111,7 @@ Optional attributes are `src` and `session-key`. Remove the element on logout. W
 | Broker | Setup | Recovery window |
 | --- | --- | --- |
 | Memory | Default, one runtime | 64 frames per recipient, two minutes, 8 MiB estimated serialized data across recipients |
-| Redis Pub/Sub | Connected publisher and dedicated subscriber | Live only |
+| Redis Pub/Sub | Connected publisher and dedicated subscriber | None. A message sent while a page reconnects is lost, also during the short planned rotation |
 | Redis Streams | Connected command client and dedicated subscriber | 128 frames per recipient, key expires after five idle minutes |
 | PostgreSQL | Query client, dedicated LISTEN connection and migration | 64 frames per recipient, ignored after five idle minutes |
 | Custom | Implement RealtimeBroker | Depends on adapter |
@@ -127,9 +129,9 @@ export const notifications = defineConfig({
 export const notify = notifications.notify;
 ```
 
-The Streams adapter uses node-redis string replies and an atomic Lua append, TTL and wake-up. For ephemeral delivery, use `redisBroker(publisher, subscriber, console.error, namespace)`. For PostgreSQL, apply the exported `postgresSchema` in a migration, then use `await postgresBroker(pool, listener, namespace)` with a dedicated connected node-postgres listener. Keep the listener connected and recreate the adapter on connection loss. Call `await broker.close()` at shutdown. Schedule deletion of expired rows according to your retention policy. Idle expiry only limits replay. Never place secrets in frames or identifiers.
+The Streams adapter uses node-redis string replies and an atomic Lua append, TTL and wake-up. For ephemeral delivery, use `redisBroker(publisher, subscriber, console.error, namespace)`. For PostgreSQL, apply the exported `postgresSchema` in a migration, then use `await postgresBroker(pool, listener, namespace)` with a dedicated connected node-postgres listener. Keep the listener connected and recreate the adapter on connection loss. Call `await broker.close()` at shutdown. Schedule deletion of expired rows according to your retention policy, and keep them longer than your longest quiet job. Idle expiry only limits replay. Never place secrets in frames or identifiers.
 
-Fresh subscriptions begin at the current tail. Automatic reconnects use the SSE Last-Event-ID header or an `after` cursor when creating a new EventSource. The server coalesces missed progress into the latest snapshot per card. An expired or unknown cursor triggers a reset to clear stale cards. A full page reload starts fresh. Delivery is bounded and best effort. A successful send confirms publication only. For durable inboxes, audit trails or guaranteed delivery use an application-owned persistent queue.
+Fresh subscriptions begin at the current tail. Automatic reconnects use the SSE Last-Event-ID header or an `after` cursor when creating a new EventSource. The server coalesces missed progress into the latest snapshot per card. A quiet period is not a gap: a page that already saw the last update keeps its cards after the stored ones expire, for up to a day with Redis Streams, and while the row exists with PostgreSQL. If updates were lost or the cursor is unknown, a reset clears the cards and the stored updates follow. A full page reload starts fresh. Delivery is bounded and best effort. A successful send confirms publication only. For durable inboxes, audit trails or guaranteed delivery use an application-owned persistent queue.
 
 ## Backends outside Next.js
 
