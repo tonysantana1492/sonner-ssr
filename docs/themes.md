@@ -1,6 +1,6 @@
 # Match a project's design system
 
-In React and Next.js, start with the `Toaster`. Its toasts already follow the theme variables of Sonner, such as `--normal-bg` and `--border-radius`, and `<Toaster appearance={{ accent: '#2459d3', radius: 12 }} />` gives one design to the messages of the server and to the cards that bring none.
+In React and Next.js, start with the `Toaster`. Its toasts already follow the theme variables of Sonner, such as `--normal-bg` and `--border-radius`, and `<Toaster appearance={{ accent: '#2459d3', radius: 12 }} />` gives one design to the messages of the server and to the cards that bring none, with the glass preset unless you add another one.
 
 The helpers of `sonner-ssr/json` go further. In a browser they read the computed CSS variables of an element, including the ones it inherits, and write them into the card. By default they read the document root. They work with the Web Component and with React, and add no code to the standalone web entry.
 

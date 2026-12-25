@@ -49,7 +49,7 @@ await toast.send({
 });
 ```
 
-The light uses the color of the type, or `appearance.accent` if you set one. It follows `appearance.radius` and any of the six positions. It runs once per card. Updating the same ID does not repeat it, and an update in the first moments keeps the light on the new card. With `appearance.motion`, the card keeps that entrance and the light runs around it. To light every message of the server, use `<Toaster appearance={{ glow: true }} />`.
+The light uses the color of the type, or `appearance.accent` if you set one. It follows `appearance.radius` and any of the six positions. It runs once per card. Updating the same ID does not repeat it, and an update in the first moments keeps the light on the new card. With `appearance.motion`, the card keeps that entrance and the light runs around it. `<Toaster appearance={{ glow: true }} />` lights the messages of the server that bring no `appearance`. They get the glass preset with it, unless you add another one.
 
 The light is a canvas next to the card. It removes itself, takes no clicks and is hidden from assistive technology. Browsers without `roundRect` on canvas, and pages in the background, show the card with its usual entrance.
 

@@ -1,6 +1,6 @@
 # Unreleased · 3.0
 
-One `toast` and one `Toaster`. The import says where the code runs: `sonner-ssr` is the browser, `sonner-ssr/next` the layout and `sonner-ssr/server` your Server Actions. Twelve entries replace 29, and the names of 2.x are gone. `npx sonner-ssr doctor` lists the ones that your project still uses.
+One `toast` and one `Toaster`. The import says where the code runs: `sonner-ssr` is the browser, `sonner-ssr/next` the layout and `sonner-ssr/server` your Server Actions. Twelve entries replace 29, and the names of 2.x are gone. `npx sonner-ssr doctor` lists the old entries and components that your project still imports, and the type check finds the rest.
 
 ```tsx
 // Before
@@ -24,6 +24,8 @@ import { toast } from 'sonner-ssr/server';
 | `sonner-ssr/flow`, `/theme`, `/designer` | `sonner-ssr/json` |
 | `sonner-ssr/agent/server` | `sonner-ssr/agent` |
 | `NotificationPreview` from `sonner-ssr/json/client` | `sonner-ssr/devtools` |
+| `createTransport`, `Delivery`, `Reader` and `Writer` from `sonner-ssr/server` | `sonner-ssr/transport` |
+| The types `Options`, `Kind` and `Adapter` from `sonner-ssr` | `FlashOptions`, `FlashKind` and `FlashAdapter` |
 
 **What goes away**
 
@@ -42,7 +44,9 @@ import { toast } from 'sonner-ssr/server';
 | `design`, `suggest`, `template` from `/designer`, and `agentPrompt` from `/flow` | `designFlow`, `suggestFlow`, `flowTemplate` and `flowPrompt` from `sonner-ssr/json` |
 | `Toaster` from `/studio` | `appearance` on the `Toaster` |
 | The `design` prop of `NotificationCenter` | `appearance` |
-| The `defaults` prop of `Notifications` | `durations={{ error: 8000 }}` |
+| The `defaults` prop of the `Toaster` of `sonner-ssr/next` | `durations={{ error: 8000 }}` |
+| The `viewport` prop of `Notifications`, and `server` of the `Toaster` of `/studio` | Their contents, as props of `Toaster` |
+| The `ttl` prop of the receivers | `createServer({ ttl })`, where the message is sent |
 | `sonner-ssr/presets.css` | Nothing. Cards bring their styles |
 | `createInbox`, `createLiveReceiver`, `postAction`, `isFlash`, `actions`, `progress`, `walk`, `validId`, `validName` | Internal |
 
