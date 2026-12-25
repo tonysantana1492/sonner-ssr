@@ -9,16 +9,14 @@ const bundle = await build({
     contents: `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {Toaster,toast as native} from 'sonner-ssr';
-import {toast,registerActions} from 'sonner-ssr/actions';
-import {NotificationCenter} from 'sonner-ssr/center';
-import 'sonner-ssr/presets.css';
+import {NotificationCenter,Toaster,registerActions,toast as native} from 'sonner-ssr';
 registerActions({undo:async event=>document.body.dataset.undo=event.title});
 window.native=native;
 window.custom=()=>native.custom(id=><button onClick={()=>native.dismiss(id)}>Custom {id}</button>,{id:'content'});
 function send(){
- const id=toast.loading('Saving');
- setTimeout(()=>toast.update(id,{type:'success',title:'Published',duration:9000,design:{preset:'glass'},actions:[{label:'Undo',type:'undo'},{type:'copy',label:'Copy',value:'Shared',close:false}]}),120);
+ const id='publish';
+ native.loading('Saving',{id});
+ setTimeout(()=>native.send({id,type:'success',title:'Published',behavior:{duration:9000,startExpanded:true},appearance:{preset:'glass'},actions:[{label:'Undo',type:'undo'},{type:'copy',label:'Copy',value:'Shared',close:false}]}),120);
 }
 const root=createRoot(document.querySelector('main'));
 window.configure=props=>root.render(<>{props&&<Toaster closeButton {...props}/>}<NotificationCenter storageKey="test"/><button onClick={send}>Test</button></>);window.configure({});`,

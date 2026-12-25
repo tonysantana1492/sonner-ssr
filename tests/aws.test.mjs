@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDelivery, createNotifier, ChannelError } from 'sonner-ssr/channels';
-import { ses, sms, sns } from 'sonner-ssr/channels/aws';
-import { defineConfig, createRealtime } from 'sonner-ssr/realtime/server';
+import { ChannelError, createDelivery, createNotifier, ses, sms, sns } from 'sonner-ssr/channels';
+import { defineConfig, createRealtime } from 'sonner-ssr/realtime';
 import { flowTemplate } from 'sonner-ssr/json';
 
 const from = 'alerts@example.org',

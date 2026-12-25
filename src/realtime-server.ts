@@ -308,8 +308,7 @@ const key = Symbol.for('sonner-ssr.realtime.v1');
 const registry = globalThis as typeof globalThis & { [key]?: RealtimeBroker };
 const defaultBroker = registry[key] ?? memoryBroker();
 registry[key] = defaultBroker;
-export const notifications = createRealtime(defaultBroker);
-export const notify = notifications.notify;
+/** What `sonner.config` exports: `notify` for your code, and `GET` for the route of the browser. */
 export function defineConfig({
   auth,
   broker,
@@ -319,7 +318,7 @@ export function defineConfig({
   ...options
 }: Omit<RealtimeOptions, 'authorize'> & Directory & { auth: RealtimeOptions['authorize']; broker?: RealtimeBroker }) {
   const directory = { ...(organization && { organization }), ...(group && { group }), ...(delivery && { delivery }) };
-  const api =
-    broker || group || organization || delivery ? createRealtime(broker ?? defaultBroker, directory) : notifications;
+  // One broker in memory for the whole process, which survives the reloads of `next dev`.
+  const api = createRealtime(broker ?? defaultBroker, directory);
   return { ...api, ...api.routes({ ...options, authorize: auth }) };
 }

@@ -1,5 +1,5 @@
 'use client';
-import { LiveNotifications } from 'sonner-ssr/live/client';
+import { LiveNotifications } from 'sonner-ssr';
 import { useState } from 'react';
 export default function LivePage() {
   const [id, set] = useState('');

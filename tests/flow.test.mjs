@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { parseFlow, flowPrompt, parseFrame } from 'sonner-ssr/flow';
-import { createJob, liveRoutes, toast } from 'sonner-ssr/live/server';
-import { flowTemplate, designFlow } from 'sonner-ssr/json';
+import { designFlow, flowPrompt, flowTemplate, parseFlow, parseFrame } from 'sonner-ssr/json';
+import { createJob, live, liveRoutes } from 'sonner-ssr/realtime';
 import { createNotifier, email, push } from 'sonner-ssr/channels';
-import { createLiveReceiver } from 'sonner-ssr/live/client';
-import { toast as native } from 'sonner-ssr/sonner';
+import { toast } from 'sonner-ssr';
+import { createLiveReceiver } from '../dist/live-receiver.js';
 test('flows round trip, including buttons, variants and nested content', async () => {
   for (const key of ['export', 'approval', 'rating']) {
     const flow = flowTemplate(key);
@@ -52,19 +51,19 @@ test('stream snapshots resume on reconnect and close on termination', async () =
   assert.throws(() => job.progress(10));
 });
 test('live jobs preserve identity, skip stale frames and allow dismissal', () => {
-  const job = toast.live('Report');
+  const job = live('Report');
   const receive = createLiveReceiver();
   const first = job.snapshot();
   assert.ok(receive(first));
   assert.ok(receive(job.progress(32)));
   assert.equal(receive(first), false);
-  assert.equal(native.getToasts().filter((x) => x.id === first.id).length, 1);
+  assert.equal(toast.getToasts().filter((x) => x.id === first.id).length, 1);
   assert.ok(receive(job.success('Ready')));
-  native.dismiss(first.id);
+  toast.dismiss(first.id);
   const retry = createJob(flowTemplate());
   receive(retry.snapshot());
   receive(retry.action('cancel', 1));
-  assert.ok(!native.getToasts().some((x) => x.id === retry.snapshot().id));
+  assert.ok(!toast.getToasts().some((x) => x.id === retry.snapshot().id));
 });
 test('action routes enforce owner, origin, state, sequence and exclusive handler', async () => {
   const job = createJob(flowTemplate('approval'));
@@ -133,7 +132,7 @@ test('MCP lists tools, validates and exports an agent handoff over stdio', () =>
 });
 
 test('WebSocket adapter rejects malformed frames, ignores stale messages and detaches', async () => {
-  const { connectSocket } = await import('sonner-ssr/live/client');
+  const { connectSocket } = await import('sonner-ssr');
   const source = new EventTarget();
   const frames = [],
     errors = [];
@@ -164,7 +163,7 @@ test('DevTools checks nested titles and low contrast', async () => {
   assert.deepEqual(inspectNotification(doc), ['Low text contrast']);
 });
 test('large valid flow and notification files remain importable via AI and JSON', async () => {
-  const { formatFlow } = await import('sonner-ssr/flow');
+  const { formatFlow } = await import('sonner-ssr/json');
   const { formatNotification, parseNotification } = await import('sonner-ssr/json');
   const state = {
     notification: {

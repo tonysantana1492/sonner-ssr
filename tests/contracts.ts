@@ -15,7 +15,6 @@ import { createServer, toast, type SendOptions, type ServerOptions } from 'sonne
 void ({ ttl: 60, templates: {} } satisfies ServerOptions);
 void ({ redirect: '/' } satisfies SendOptions);
 import { createNotifier } from 'sonner-ssr/channels';
-import { FlashToaster } from 'sonner-ssr/next';
 const state = createFlash('success', 'profile.saved', { metadata: { locale: 'fr', count: 3 } });
 export function useExample() {
   useFlash(state, { translate: (message) => message });
@@ -31,7 +30,6 @@ void createNotifier({ inbox: inboxChannel });
 void NotificationInbox({ scope: 'reader' });
 // @ts-expect-error appearance replaces it
 void NotificationCenter({ design: {} });
-void FlashToaster({ durations: { warning: 5000 } });
 void toast.success('Saved', { toasterId: 'editor', redirect: '/profile' });
 void toast.send({ type: 'success', title: 'Sent' }, { redirect: '/orders' });
 void toast.template('release', { name: 'Ada' }, { redirect: '/' });
@@ -60,12 +58,10 @@ void Toaster({ appearance: { preset: 'unknown' } });
 // @ts-expect-error invalid kind
 createFlash('pending', 'Loading');
 
-import { notifications, createRealtime, type RealtimeBroker } from 'sonner-ssr/realtime/server';
-import { RealtimeToaster } from 'sonner-ssr/realtime/client';
-import { Toaster as JsonToaster } from 'sonner-ssr/json/next';
+import { createRealtime, defineConfig, type RealtimeBroker } from 'sonner-ssr/realtime';
+const notifications = createRealtime();
 void notifications.send('tenant:user', { type: 'success', title: 'Ready' });
-void JsonToaster({ realtime: { sessionKey: 'opaque-session-version' } });
-void RealtimeToaster({ url: '/api/notifications' });
+void Toaster({ realtime: { url: '/api/notifications', sessionKey: 'public-version' } });
 const broker: RealtimeBroker = {
   publish() {},
   subscribe() {
@@ -76,8 +72,6 @@ void createRealtime(broker).routes({ authorize: () => null });
 // @ts-expect-error invalid notification type
 void notifications.send('tenant:user', { type: 'unknown', title: 'Ready' });
 import { FlashReceiver as NextReceiver, Toaster as NextToaster } from 'sonner-ssr/next';
-import { Toaster as ReactToaster } from 'sonner-ssr/sonner';
-import { defineConfig } from 'sonner-ssr/realtime/server';
 const system = defineConfig({
   auth: () => ({ userId: '1', tenantId: 't', sessionKey: 'non-secret' }),
   organization: async () => [{ userId: '1', tenantId: 't' }],
@@ -102,12 +96,10 @@ void NextReceiver({ templates: {}, durations: { error: 8000 }, dedupeMs: 800 });
 void NextToaster({ defaults: { error: { duration: 8000 } } });
 // @ts-expect-error its props belong to the Toaster
 void NextToaster({ viewport: { position: 'top-center' } });
-void ReactToaster({ realtime: { sessionKey: 'public-version' } });
 // @ts-expect-error tenants must be paired with a user
 void notify({ tenantId: 't' });
 
-import { createDelivery } from 'sonner-ssr/channels';
-import { ses, sns } from 'sonner-ssr/channels/aws';
+import { createDelivery, ses, sns } from 'sonner-ssr/channels';
 const clients = { async sendEmail() {}, async publish() {} };
 const configured = defineConfig({
   auth: () => '1',

@@ -13,23 +13,23 @@ The types in `node_modules/sonner-ssr/dist/*.d.ts` belong to the installed versi
 
 | What happened | Use | From |
 | --- | --- | --- |
-| Something was saved, then a redirect | `toast.success(title, { redirect })` | `sonner-ssr/json/server` |
-| The same, with a picture, link or button | `toast.send(document, { redirect })` | `sonner-ssr/json/server` |
-| Something changed and the page stays | The same calls without `redirect` | `sonner-ssr/json/server` |
-| Undo, or a button that calls a Server Action | `toast.send` with an action that has a `value`, and `registerActions` | `sonner-ssr/json/server`, `sonner-ssr/actions` |
-| Work that takes more than a few seconds | `createJob`, `liveRoutes` and `LiveNotifications` | `sonner-ssr/live/server`, `sonner-ssr/live/client` |
-| Only the browser knows, such as “Copied” | `toast.success(title)` | `sonner-ssr/sonner` |
-| A document the browser already has, with no server button | `showNotification(document)` | `sonner-ssr/json/client` |
+| Something was saved, then a redirect | `toast.success(title, { redirect })` | `sonner-ssr/server` |
+| The same, with a picture, link or button | `toast.send(card, { redirect })` | `sonner-ssr/server` |
+| Something changed and the page stays | The same calls without `redirect` | `sonner-ssr/server` |
+| Undo, or a button that calls a Server Action | `toast.send` with an action that has a `value`, and `registerActions` | `sonner-ssr/server`, `sonner-ssr` |
+| Work that takes more than a few seconds | `createJob`, `liveRoutes` and `LiveNotifications` | `sonner-ssr/realtime`, `sonner-ssr` |
+| Only the browser knows, such as “Copied” | `toast.success(title)`, or `toast.send(card)` for a card | `sonner-ssr` |
 | Vue, Svelte, Angular or plain HTML | `<sonner-notifications>` | `sonner-ssr/web` |
+
+`sonner-ssr` is for Client Components, and `sonner-ssr/server` for Server Actions and Route Handlers. Both have a `toast`.
 
 ## Set up Next.js
 
 1. `npm install sonner-ssr`.
-2. Mount one receiver in the shared root layout, a Server Component. This one shows every kind in the table, so remove any other `Toaster`, `Notifications` or `FlashReceiver`.
+2. Mount one `Toaster` in the shared root layout, a Server Component. It shows every kind in the table, so remove any other `Toaster` or `FlashReceiver`. There is no stylesheet to import.
 
 ```tsx
-import 'sonner-ssr/presets.css';
-import { Toaster } from 'sonner-ssr/json/next';
+import { Toaster } from 'sonner-ssr/next';
 // inside <body>, after {children}
 <Toaster />
 ```
@@ -37,17 +37,19 @@ import { Toaster } from 'sonner-ssr/json/next';
 3. Set `SONNER_SSR_SECRET` on the server: `openssl rand -hex 32`, the same value on every replica, never in Git and never `NEXT_PUBLIC_`. Without it, sending throws.
 4. For live jobs, set `APP_ORIGIN` to the exact address people type, without a final slash: `http://localhost:3000` in development too. Behind `next start` or a proxy the request carries another address, and buttons would answer 403.
 
-`npx sonner-ssr init` also installs and creates the secret, but it mounts `Notifications` from `sonner-ssr/next`, which supports global realtime via the realtime prop. Use the JSON receiver above for signed JSON designs. `npx sonner-ssr doctor` checks the setup.
+`npx sonner-ssr init` does steps 1 to 3, and `npx sonner-ssr doctor` checks the setup.
 
-For user-wide live notifications on a build with `sonner-ssr/realtime/server`, run `npx sonner-ssr init --realtime --dry-run` before installation. Connect auth in sonner.config.ts and run `npx sonner-ssr doctor --realtime`. Import notify from the configured server module, use the same tenant and user IDs for auth and delivery, and clear the receiver on logout. Never pass credentials as sessionKey. Multiple workers need a shared broker. Keep business commands on authorized job routes.
+The `Toaster` takes every prop of Sonner, such as `position`, `richColors` and `closeButton`. `durations={{ error: 8000 }}` sets the time of each kind, and `appearance={{ preset: 'glass' }}` the design of the messages that bring none.
 
-Coming from `sonner`: show the owner `npx sonner-ssr migrate --dry-run` first. It suggests `FlashReceiver`: mount the receiver above instead. Browser-only toasts keep their code and import `toast` from `sonner-ssr/sonner`. Move the ones that follow a save or a redirect to the server.
+For messages to a person on any page, from any part of the server, run `npx sonner-ssr init --realtime --dry-run` first. Connect auth in `sonner.config.ts` and run `npx sonner-ssr doctor --realtime`. Import `notify` from that file, use the same tenant and user IDs for auth and delivery, and call `disconnectRealtime` from `sonner-ssr` on logout. Never pass credentials as `sessionKey`. Multiple workers need a shared broker. Keep business commands on authorized job routes.
+
+Coming from `sonner`: show the owner `npx sonner-ssr migrate --dry-run` first. Browser toasts keep their code and import `toast` from `sonner-ssr`. Move the ones that follow a save or a redirect to the server.
 
 ## After a redirect
 
 ```ts
 'use server';
-import { toast } from 'sonner-ssr/json/server';
+import { toast } from 'sonner-ssr/server';
 
 export async function saveOrder(form: FormData) {
   await orders.save(form);
@@ -59,10 +61,10 @@ The `redirect` option replaces `redirect()` from Next.js, and nothing after it r
 
 ## A button that calls your server
 
-Write the full document so the button is visible. In the short form, `{ type, title, actions }`, buttons stay hidden until the card is opened.
+Write the full card so the button is visible. In the short form, `{ type, title, actions }`, buttons stay hidden until the card is opened.
 
 ```ts
-import { toast } from 'sonner-ssr/json/server';
+import { toast } from 'sonner-ssr/server';
 
 // In the Server Action, after the order is archived:
 revalidatePath('/orders');
@@ -78,21 +80,17 @@ await toast.send({
 });
 ```
 
-Mount the handler in the layout, because the row that was deleted is gone when Undo is pressed. Check in `restoreOrder` that this person may do it, and call `revalidatePath` there too. The id only arrives with messages sent by `toast.send`, not with `showNotification`.
+Mount the handler in the layout, because the row that was deleted is gone when Undo is pressed. Check in `restoreOrder` that this person may do it, and call `revalidatePath` there too.
 
 ```tsx
 'use client';
 import { useEffect } from 'react';
-import { registerActions } from 'sonner-ssr/actions';
-import { decodeNotification } from 'sonner-ssr/json';
+import { registerActions } from 'sonner-ssr';
 import { restoreOrder } from './actions';
 
 export function UndoHandler() {
   useEffect(() => registerActions({
-    'undo-delete': async (event) => {
-      const id = decodeNotification(event)?.id;
-      if (id) await restoreOrder(id);
-    },
+    'undo-delete': (event) => restoreOrder(event.id), // The id of the card.
   }), []);
   return null;
 }
@@ -104,7 +102,7 @@ Draw every state first. `on` says which event leads to which state. `$dismiss` c
 
 ```ts
 // lib/import-job.ts
-import { createJob, type LiveJob } from 'sonner-ssr/live/server';
+import { createJob, type LiveJob } from 'sonner-ssr/realtime';
 
 const flow = {
   version: 1,
@@ -166,7 +164,7 @@ export async function runImport(userId: string, { job, file }: Entry) {
 
 ```ts
 // app/api/import/route.ts
-import { liveRoutes } from 'sonner-ssr/live/server';
+import { liveRoutes } from 'sonner-ssr/realtime';
 import { imports, runImport } from '../../../lib/import-job';
 
 export const dynamic = 'force-dynamic';
@@ -190,7 +188,7 @@ export const { GET, POST } = liveRoutes({
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LiveNotifications } from 'sonner-ssr/live/client';
+import { LiveNotifications } from 'sonner-ssr';
 import { forgetImport } from './actions'; // imports.delete(user.id), if the id is still this one
 
 export function ImportProgress({ jobId }: { jobId: string | null }) {
@@ -231,7 +229,7 @@ After starting a job, call `revalidatePath('/', 'layout')` so the layout passes 
 - Without a job, `resolve` answers 404 and the browser stops trying. Mount `LiveNotifications` only when there is one, and change its `url` for each new job.
 - Jobs live in the memory of one long-running process. For serverless or several replicas, tell the owner and save each state with the third argument of `createJob`, `{ restore, save }`, and a real queue.
 
-One title and a bar is enough? `const job = toast.live('Uploading')` from `sonner-ssr/live/server`, then `job.progress(40)`, `job.success('Uploaded')` or `job.error('Upload failed')`. Same route and same listener.
+One title and a bar is enough? `const job = live('Uploading')` from `sonner-ssr/realtime`, then `job.progress(40)`, `job.success('Uploaded')` or `job.error('Upload failed')`. Same route and same listener.
 
 ## Any other backend
 
@@ -244,7 +242,7 @@ For live updates set `host.src = '/events'`. The server sends frames as server-s
 
 ## Design
 
-A document has `version: 1`, a `type` (`success`, `info`, `warning`, `error`) and `content` blocks: `title`, `description`, `text`, `badge`, `icon`, `avatar`, `image`, `progress`, `row`, `column`, `divider`, `spacer`, `expandable`, `actions`. `behavior` takes `duration`, `sticky`, `closeButton`, `progress` (a countdown line), `vibrate`. `appearance` takes `position`, `theme`, `accent`, `background`, `foreground`, `radius`, `glow`, `limit` (how many show at once). Colours are `#rrggbb`. Cards go to `bottom-right` unless `position` says otherwise. Unknown fields are refused: check with `parseNotification` from `sonner-ssr/json`, or a whole flow with `parseFlow` from `sonner-ssr/flow`.
+A card has `version: 1`, a `type` (`success`, `info`, `warning`, `error`) and `content` blocks: `title`, `description`, `text`, `badge`, `icon`, `avatar`, `image`, `progress`, `row`, `column`, `divider`, `spacer`, `expandable`, `actions`. `behavior` takes `duration`, `sticky`, `closeButton`, `progress` (a countdown line), `vibrate`. `appearance` takes `position`, `theme`, `accent`, `background`, `foreground`, `radius`, `glow`, `limit` (how many show at once). Colours are `#rrggbb`. What `appearance` or `behavior` leave out comes from the `Toaster`. Unknown fields are refused: check with `parseNotification` from `sonner-ssr/json`, or a whole flow with `parseFlow`, from the same place.
 
 To make Android phones vibrate, add `haptics` to the `Toaster` or to `<sonner-notifications>`. It is off by default, and iPhone browsers cannot do it.
 
@@ -254,9 +252,10 @@ The owner can draw it and paste you the JSON: https://tonysantana1492.github.io/
 
 | You see | Why |
 | --- | --- |
+| `toast from 'sonner-ssr' runs in the browser` | Server code imports it from `sonner-ssr/server` |
 | Nothing after the redirect | No `await`, no secret, two receivers, or more than 30 seconds passed |
 | It shows only after a reload | The page was not rendered again: call `router.refresh()` |
-| `toast.send` returns `null` | The cookies are full: 2,300 bytes for one message, 6 waiting. Use a template or `showNotification` |
+| `toast.send` returns `null` | The cookies are full: 2,300 bytes for one message, 6 waiting. Use `toast.template` with small variables |
 | A button in a live card does nothing, and the route answers 403 | `APP_ORIGIN` is missing, or is not the address in the browser |
 | A button answers 409 | `handle` threw, or the card had already changed |
 | The live card does not move | A proxy holds the stream back. Turn off buffering for that route |

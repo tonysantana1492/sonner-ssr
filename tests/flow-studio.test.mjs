@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flowTemplate } from 'sonner-ssr/json';
-import { parseFlow, formatFlow } from 'sonner-ssr/flow';
-import { createJob, redisPublisher, redisSubscriber } from 'sonner-ssr/live/server';
+import { flowTemplate, formatFlow, parseFlow } from 'sonner-ssr/json';
+import { createJob, redisPublisher, redisSubscriber } from 'sonner-ssr/realtime';
 import { resend, webPush, createNotifier } from 'sonner-ssr/channels';
 import { vision } from '../scripts/vision.mjs';
 

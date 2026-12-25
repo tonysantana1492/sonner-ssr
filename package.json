@@ -8,139 +8,55 @@
       "react-server": "./dist/index.server.js",
       "import": "./dist/index.js"
     },
-    "./server": {
-      "types": "./dist/server.d.ts",
-      "import": "./dist/server.js"
-    },
-    "./client": {
-      "types": "./dist/client.d.ts",
-      "import": "./dist/client.js"
-    },
     "./next": {
       "types": "./dist/next.d.ts",
       "import": "./dist/next.js"
     },
-    "./sonner": {
-      "types": "./dist/sonner.d.ts",
-      "import": "./dist/sonner.js"
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
     },
-    "./core": {
-      "types": "./dist/core.d.ts",
-      "import": "./dist/core.js"
-    },
-    "./transport": {
-      "types": "./dist/entry-transport.d.ts",
-      "import": "./dist/entry-transport.js"
-    },
-    "./studio": {
-      "types": "./dist/studio.d.ts",
-      "import": "./dist/studio.js"
-    },
-    "./presets.css": {
-      "types": "./dist/presets-css.d.ts",
-      "default": "./dist/presets.css"
-    },
-    "./actions": {
-      "types": "./dist/actions.d.ts",
-      "import": "./dist/actions.js"
-    },
-    "./center": {
-      "types": "./dist/center.d.ts",
-      "import": "./dist/center.js"
-    },
-    "./web": {
-      "types": "./dist/web.d.ts",
-      "import": "./dist/web.js"
-    },
-    "./json": {
-      "types": "./dist/entry-json.d.ts",
-      "import": "./dist/entry-json.js"
-    },
-    "./json/client": {
-      "types": "./dist/json-client.d.ts",
-      "import": "./dist/json-client.js"
-    },
-    "./json/server": {
-      "types": "./dist/json-server.d.ts",
-      "import": "./dist/json-server.js"
-    },
-    "./json/next": {
-      "types": "./dist/json-next.d.ts",
-      "import": "./dist/json-next.js"
-    },
-    "./notification.schema.json": {
-      "default": "./dist/notification.schema.json"
-    },
-    "./flow": {
-      "types": "./dist/flow.d.ts",
-      "import": "./dist/flow.js"
-    },
-    "./realtime/server": {
-      "types": "./dist/realtime-server.d.ts",
-      "import": "./dist/realtime-server.js"
-    },
-    "./realtime/client": {
-      "types": "./dist/realtime-client.d.ts",
-      "import": "./dist/realtime-client.js"
-    },
-    "./live/server": {
-      "types": "./dist/live-server.d.ts",
-      "import": "./dist/live-server.js"
-    },
-    "./live/client": {
-      "types": "./dist/live-client.d.ts",
-      "import": "./dist/live-client.js"
-    },
-    "./smart": {
-      "types": "./dist/smart.d.ts",
-      "import": "./dist/smart.js"
-    },
-    "./channels/aws": {
-      "types": "./dist/channels-aws.d.ts",
-      "import": "./dist/channels-aws.js"
+    "./realtime": {
+      "types": "./dist/entry-realtime.d.ts",
+      "import": "./dist/entry-realtime.js"
     },
     "./channels": {
       "types": "./dist/entry-channels.d.ts",
       "import": "./dist/entry-channels.js"
     },
-    "./devtools": {
-      "types": "./dist/entry-devtools.d.ts",
-      "import": "./dist/entry-devtools.js"
+    "./json": {
+      "types": "./dist/entry-json.d.ts",
+      "import": "./dist/entry-json.js"
     },
-    "./flow.schema.json": {
-      "default": "./dist/flow.schema.json"
+    "./transport": {
+      "types": "./dist/entry-transport.d.ts",
+      "import": "./dist/entry-transport.js"
     },
-    "./theme": {
-      "types": "./dist/theme.d.ts",
-      "import": "./dist/theme.js"
-    },
-    "./designer": {
-      "types": "./dist/designer.d.ts",
-      "import": "./dist/designer.js"
-    },
-    "./agent": {
-      "types": "./dist/entry-agent.d.ts",
-      "import": "./dist/entry-agent.js"
-    },
-    "./agent/server": {
-      "types": "./dist/agent-server.d.ts",
-      "import": "./dist/agent-server.js"
-    },
-    "./agent/client": {
-      "types": "./dist/agent-client.d.ts",
-      "import": "./dist/agent-client.js"
+    "./web": {
+      "types": "./dist/web.d.ts",
+      "import": "./dist/web.js"
     },
     "./inbox": {
       "types": "./dist/inbox.d.ts",
       "import": "./dist/inbox.js"
     },
-    "./inbox/react": {
-      "types": "./dist/inbox-react.d.ts",
-      "import": "./dist/inbox-react.js"
+    "./agent": {
+      "types": "./dist/entry-agent.d.ts",
+      "import": "./dist/entry-agent.js"
     },
-    "./realtime": {
-      "types": "./dist/entry-realtime.d.ts",
-      "import": "./dist/entry-realtime.js"
+    "./agent/client": {
+      "types": "./dist/agent-client.d.ts",
+      "import": "./dist/agent-client.js"
+    },
+    "./devtools": {
+      "types": "./dist/entry-devtools.d.ts",
+      "import": "./dist/entry-devtools.js"
+    },
+    "./notification.schema.json": {
+      "default": "./dist/notification.schema.json"
+    },
+    "./flow.schema.json": {
+      "default": "./dist/flow.schema.json"
     }
   },
   "main": "./dist/index.js",

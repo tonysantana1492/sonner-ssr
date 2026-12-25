@@ -51,7 +51,7 @@ export async function capture(page, ref) {
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { parseFlow, actions } from 'sonner-ssr/flow';
+import { parseFlow, actions } from '../dist/flow.js';
 const dir = process.env.VISION_OUTPUT || 'build/vision';
 mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch();
@@ -104,7 +104,7 @@ try {
     // Align the origin to CSS pixels so the surrounding grid is not included in the crop.
     await view.evaluate((el) => {
       // Match the reference canvas around transparent corners instead of comparing the playground wallpaper.
-      el.parentElement.style.background = "#a2abbb";
+      el.parentElement.style.background = '#a2abbb';
       const r = el.getBoundingClientRect();
       el.style.left = Math.round(r.x) - r.x + 'px';
       el.style.top = Math.round(r.y) - r.y + 'px';

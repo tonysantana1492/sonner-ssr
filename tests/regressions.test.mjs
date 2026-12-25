@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createJob, liveRoutes, toast as liveToast } from 'sonner-ssr/live/server';
-import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server';
-import { agentTemplate, agentFlow, parseAgent, validateAnswers } from 'sonner-ssr/agent';
-import { suggestFlow, flowTemplate } from 'sonner-ssr/json';
-import { parseFlow, parseFrame } from 'sonner-ssr/flow';
+import { createJob, live, liveRoutes } from 'sonner-ssr/realtime';
+import { agentFlow, agentRoutes, agentTemplate, createAgentJob, parseAgent, validateAnswers } from 'sonner-ssr/agent';
+import { flowTemplate, parseFlow, parseFrame, suggestFlow } from 'sonner-ssr/json';
 import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
 import { createFlash } from '../dist/create-flash.js';
 
@@ -218,7 +216,7 @@ test('ids do not depend on a secure context', (t) => {
 });
 
 test('a finished live job keeps its own document', () => {
-  const job = liveToast.live('Working');
+  const job = live('Working');
   job.progress(12.5);
   assert.equal(job.success('Ready', { behavior: { duration: 9000 } }).notification.behavior.duration, 9000);
 });

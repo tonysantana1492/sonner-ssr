@@ -10,7 +10,7 @@ try {
         contents: `
  import {createElement} from 'react';
  import {createRoot} from 'react-dom/client';
- import {Toaster,toast} from 'sonner-ssr/sonner';
+ import {Toaster,toast} from 'sonner-ssr';
  createRoot(document.body).render(createElement(Toaster));
  window.send=(title)=>toast.success(title,{id:'bench',duration:Infinity});
  `,

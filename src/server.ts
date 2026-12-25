@@ -11,6 +11,7 @@ import {
   type Templates,
   type Variables,
 } from './json.js';
+import { secureByDefault } from './public-flash.js';
 import { createTransport, publicScope, type Config } from './transport.js';
 export type { Config };
 
@@ -32,14 +33,6 @@ function destination(path: string) {
     [...path].some((c) => c.charCodeAt(0) < 32)
   )
     throw new Error('Expected a local redirect path');
-}
-const secureByDefault = () => process.env.NODE_ENV === 'production';
-/**
- * Public messages say nothing about a session, so the browser can read them and the page stays static. A scope or a
- * secret of its own needs the check on the server, which makes the page dynamic.
- */
-export function browserFlash({ scope = publicScope, secret, secure = secureByDefault() }: Partial<Config> = {}) {
-  return scope === publicScope && secret === undefined ? { secure } : undefined;
 }
 export function createServer({ templates = {}, ...options }: ServerOptions = {}) {
   const transport = () =>

@@ -88,7 +88,7 @@ jobs:
           mkdir consumer && cd consumer
           npm init -y
           npm install --no-audit --no-fund "git+https://github.com/tonysantana1492/sonner-ssr.git#$REVISION" react@19.2.9 react-dom@19.2.9 next@16.5.3
-          node --input-type=module -e "import { Notifications } from 'sonner-ssr/next'; import { toast } from 'sonner-ssr/server'; if (!Notifications || !toast.success) process.exit(1)"
+          node --input-type=module -e "import { Toaster } from 'sonner-ssr/next'; import { toast } from 'sonner-ssr/server'; if (!Toaster || !toast.send) process.exit(1)"
 
   backends:
     runs-on: ubuntu-latest

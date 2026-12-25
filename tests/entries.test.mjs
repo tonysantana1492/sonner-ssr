@@ -21,15 +21,16 @@ const entries = {
   './agent/client': 'mountAgent mountWorkspace',
   './devtools': 'NotificationDevTools NotificationPreview inspectNotification',
 };
-// The task that removes the 2.x entries removes these too.
-const leaving = { './server': ['browserFlash'], './next': ['FlashToaster', 'Notifications'] };
 const load = (path) => import(path === '.' ? 'sonner-ssr' : 'sonner-ssr' + path.slice(1));
 
 for (const [path, names] of Object.entries(entries))
   test('sonner-ssr' + path.slice(1) + ' exports what the documentation says', async () => {
-    const found = Object.keys(await load(path)).filter((name) => !leaving[path]?.includes(name));
-    assert.deepEqual(found.sort(), names.split(/\s+/).sort());
+    assert.deepEqual(Object.keys(await load(path)).sort(), names.split(/\s+/).sort());
   });
+test('there are no other entries', () => {
+  const schemas = ['./flow.schema.json', './notification.schema.json'];
+  assert.deepEqual(Object.keys(published).sort(), [...Object.keys(entries), './web', ...schemas].sort());
+});
 test('the Web Component entry has its types', () => {
   // It defines an element, so it only loads in a browser.
   const types = readFileSync(new URL('../' + published['./web'].types, import.meta.url), 'utf8');

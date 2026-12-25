@@ -24,20 +24,19 @@ const { outputFiles } = await build({
 import 'sonner-ssr/web';
 import { createElement as h, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { JsonHost, showNotification } from 'sonner-ssr/json/client';
 import * as root from 'sonner-ssr';
-import { toast as actions, registerActions } from 'sonner-ssr/actions';
-import { LiveNotifications, createLiveReceiver, connectLive } from 'sonner-ssr/live/client';
-import { createJob, live } from 'sonner-ssr/live/server';
+import { createJob, live } from 'sonner-ssr/realtime';
 import { createServer } from 'sonner-ssr/server';
-import { createJsonServer } from 'sonner-ssr/json/server';
 import { mountInbox } from 'sonner-ssr/inbox';
 import { defaultInbox } from 'sonner-ssr/agent';
 import { flowTemplate } from 'sonner-ssr/json';
-import { createPresetAdapter } from './dist/presets.mjs';
+import { showCard } from './dist/cards.js';
+import { createLiveReceiver } from './dist/live-receiver.js';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/create-flash.js';
-const { toast, Toaster, FlashReceiver, useFlash, NotificationCenter, NotificationInbox, createQueue } = root;
+const { toast, Toaster, FlashReceiver, useFlash, NotificationCenter, NotificationInbox, createQueue, LiveNotifications, connectLive, registerActions } = root;
+// Cards in the glass design, with the scheme of the system.
+const GlassToaster = (props) => h(Toaster, { theme: 'system', closeButton: true, appearance: { preset: 'glass' }, ...props });
 function App() {
   const [n, setN] = useState(0);
   window.rerender = () => setN(n + 1);
@@ -54,9 +53,9 @@ function Themed() {
   window.change = setTheme;
   return h(Toaster, { theme });
 }
-Object.assign(window, { h, Form, Themed, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
-  createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createQueue, mountInbox, NotificationInbox, defaultInbox, flowTemplate,
-  createPresetAdapter, deliver, createFlash, FlashReceiver, NotificationCenter,
+Object.assign(window, { h, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
+  createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, NotificationInbox, defaultInbox, flowTemplate,
+  deliver, createFlash, FlashReceiver, NotificationCenter,
   // What a browser keeps after the server answers.
   arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
   look: (el) => ({
@@ -89,13 +88,12 @@ const lazy = await build({
     contents: `
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
-import { JsonHost } from './dist/json-host.js';
 import { FlashReceiver, toast, Toaster } from './dist/index.js';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/create-flash.js';
 import { composeNotification, encodeNotification, notificationTitle } from './dist/json.js';
 const root = createRoot(document.querySelector('main'));
-root.render(h(JsonHost));
+root.render(h(Toaster));
 window.diagnostics = [];
 window.addEventListener('sonner-ssr:diagnostic', (event) => window.diagnostics.push(event.detail));
 Object.assign(window, {
@@ -162,7 +160,7 @@ const tests = {
       return { tap, opacity };
     };
     const show = {
-      quick: () => showNotification(card('Hi', { behavior: { sticky: true } }, window.reply)),
+      quick: () => showCard(card('Hi', { behavior: { sticky: true } }, window.reply)),
       plain: () => toast('Plain', { duration: Infinity, action: { label: 'Reply', onClick() {} } }),
       web: () => host().show(card('Hi', { behavior: { sticky: true } }, window.reply)),
       own: () => toast.custom(() => h('button', null, 'Reply'), { duration: Infinity }),
@@ -172,7 +170,7 @@ const tests = {
       await page.evaluate(outputFiles[0].text);
       await page.evaluate(async () => {
         window.reply = [{ kind: 'actions', items: [{ type: 'custom', label: 'Reply', value: 'r' }] }];
-        render(h(JsonHost));
+        render(h(GlassToaster));
         await sleep(50);
       });
       await page.evaluate(run);
@@ -200,7 +198,7 @@ const tests = {
       titles,
       cards: count,
     } = await page.evaluate(async () => {
-      const { toast: send } = createJsonServer({ secure: false });
+      const { toast: send } = createServer({ secure: false });
       const grouped = card('Grouped', { behavior: { sticky: true, grouping: true } }, [{ kind: 'badge', text: 'New' }]);
       for (const doc of [card('Alone', { behavior: { sticky: true } }), grouped, grouped]) await send.send(doc);
       arrive();
@@ -222,7 +220,7 @@ const tests = {
       const heard = [];
       window.addEventListener('sonner-ssr:delivered', (event) => heard.push(event.detail.title));
       await createServer({ secure: false }).toast.success('Plain');
-      await createJsonServer({ secure: false }).toast.send(card('Card'));
+      await createServer({ secure: false }).toast.send(card('Card'));
       arrive();
       render([h(Toaster, { key: 1 }), h(FlashReceiver, { key: 2, secure: false })]);
       await until(() => cards().length === 2);
@@ -321,7 +319,7 @@ const tests = {
       await route.continue();
     });
     await page.evaluate(async () => {
-      await createJsonServer({ secure: false }).toast.send(card('Order shipped'));
+      await createServer({ secure: false }).toast.send(card('Order shipped'));
       arrive();
     });
     await page.evaluate(() => import('/lazy/app.js'));
@@ -351,11 +349,11 @@ const tests = {
   },
   async 'one stack per position, whatever the theme and limit'(page) {
     const rects = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const sticky = { behavior: { sticky: true } };
-      showNotification(card('Light', { ...sticky, appearance: { theme: 'light' } }));
-      showNotification(card('Dark', { ...sticky, appearance: { theme: 'dark', limit: 5 } }));
+      showCard(card('Light', { ...sticky, appearance: { theme: 'light' } }));
+      showCard(card('Dark', { ...sticky, appearance: { theme: 'dark', limit: 5 } }));
       toast.success('Plain', { duration: Infinity });
       await sleep(700);
       cards()[0].querySelector('button')?.focus();
@@ -619,10 +617,10 @@ const tests = {
   },
   async 'a card brings its styles once'(page) {
     const styles = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
-      showNotification(card('First', { appearance: { preset: 'outline' } }));
-      showNotification(card('Second', { appearance: { preset: 'solid' } }));
+      showCard(card('First', { appearance: { preset: 'outline' } }));
+      showCard(card('Second', { appearance: { preset: 'solid' } }));
       await until(() => cards().length === 2);
       return {
         radius: cards().map((el) => getComputedStyle(el).borderRadius),
@@ -645,9 +643,9 @@ const tests = {
       );
       await page.evaluate(outputFiles[0].text);
       const background = await page.evaluate(async () => {
-        render(h(JsonHost));
+        render(h(GlassToaster));
         await sleep(50);
-        showNotification(card('Mine', { appearance: { preset: 'solid' } }));
+        showCard(card('Mine', { appearance: { preset: 'solid' } }));
         await until(() => cards().length === 1);
         return getComputedStyle(cards()[0]).backgroundColor;
       });
@@ -656,9 +654,9 @@ const tests = {
   },
   async 'open cards follow the width and the color scheme'(page) {
     await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
-      showNotification(
+      showCard(
         card('Placed', {
           appearance: { position: 'top-right', mobile: 'bottom-center', theme: 'system' },
           behavior: { sticky: true },
@@ -680,9 +678,9 @@ const tests = {
   async 'a phone uses the mobile position'(page) {
     await page.setViewportSize({ width: 380, height: 700 });
     const top = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
-      showNotification(
+      showCard(
         card('Hi', { behavior: { sticky: true }, appearance: { position: 'bottom-right', mobile: 'top-center' } }),
       );
       await sleep(700);
@@ -692,11 +690,11 @@ const tests = {
   },
   async 'the document id names the card'(page) {
     const found = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const el = host();
       for (const text of ['v1', 'v2']) {
-        showNotification(card(text, { id: 'order.1', behavior: { sticky: true } }));
+        showCard(card(text, { id: 'order.1', behavior: { sticky: true } }));
         el.show(card(text, { id: 'order.1', behavior: { sticky: true } }));
         await sleep(100);
       }
@@ -711,7 +709,7 @@ const tests = {
   },
   async 'a closed live card stays closed until the next state'(page) {
     const counts = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const el = host(),
         receive = createLiveReceiver(),
@@ -786,7 +784,7 @@ const tests = {
   },
   async 'an update gets its own reading time'(page) {
     const left = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const el = host(),
         receive = createLiveReceiver(),
@@ -823,7 +821,7 @@ const tests = {
   },
   async 'a hidden tab pauses every card'(page) {
     const counts = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       const el = host();
       await sleep(50);
       const hide = (value) => {
@@ -832,7 +830,7 @@ const tests = {
       };
       hide(true);
       const doc = card('Ready', { behavior: { duration: 600 } });
-      showNotification(doc);
+      showCard(doc);
       el.show(doc);
       await sleep(1300);
       const away = [cards().length, cards(el.shadowRoot).length];
@@ -847,16 +845,14 @@ const tests = {
   },
   async 'reading one card holds the whole stack'(page) {
     await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       window.el = host();
       await sleep(50);
       for (const text of ['one', 'two', 'three']) {
         toast(text, { duration: 1500 });
         el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
       }
-      showNotification(
-        card('json', { behavior: { duration: 1500 }, appearance: { position: 'bottom-right', limit: 4 } }),
-      );
+      showCard(card('json', { behavior: { duration: 1500 }, appearance: { position: 'bottom-right', limit: 4 } }));
       await sleep(600);
     });
     // A hover waits for frames, and WebKit can stop painting for seconds on a busy machine while the time runs out.
@@ -888,7 +884,7 @@ const tests = {
   },
   async 'closing a focused card does not hold the others'(page) {
     const left = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       toast('stays', { duration: 1200 });
       toast('closes', { duration: 1200 });
@@ -903,20 +899,21 @@ const tests = {
   },
   async 'an action that updates its card keeps the new one'(page) {
     const text = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       registerActions({
         retry: async (event) => {
           await sleep(50);
-          actions.update(event.id, { type: 'success', title: 'Retried', duration: 20000 });
+          await toast.send({ id: event.id, type: 'success', title: 'Retried', behavior: { duration: 20000 } });
         },
         undo: async () => {},
       });
       const press = async (value) => {
-        actions.update(value, {
+        await toast.send({
+          id: value,
           type: 'error',
           title: 'Failed',
-          duration: 20000,
+          behavior: { duration: 20000, startExpanded: true },
           actions: [{ type: 'custom', label: value, value }],
         });
         await sleep(300);
@@ -931,7 +928,7 @@ const tests = {
   },
   async 'a stream survives a 502'(page) {
     const values = await page.evaluate(async () => {
-      render(h('div', null, h(JsonHost), h(LiveNotifications, { url: '/job/react' })));
+      render(h('div', null, h(GlassToaster), h(LiveNotifications, { url: '/job/react' })));
       const el = host();
       el.src = '/job/web';
       await sleep(3000);
@@ -1015,7 +1012,7 @@ const tests = {
   },
   async 'page changes do not search the whole document, and dialogs still take the toasts'(page) {
     const state = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(100);
       let searches = 0;
       const query = Document.prototype.querySelectorAll;
@@ -1124,13 +1121,13 @@ const tests = {
   },
   async 'a light does not run again when its dialog closes, and a queued card still enters'(page) {
     const state = await page.evaluate(async () => {
-      render(h('div', null, h(JsonHost), h(Toaster, { id: 'one', visibleToasts: 1 })));
+      render(h('div', null, h(GlassToaster), h(Toaster, { id: 'one', visibleToasts: 1 })));
       const box = document.createElement('div');
       box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
       document.body.append(box);
       const inside = () => cards()[0]?.closest('[role=dialog]');
       const light = () => document.querySelectorAll('[data-light]').length;
-      showNotification(card('Lit', { behavior: { sticky: true }, appearance: { glow: true } }));
+      showCard(card('Lit', { behavior: { sticky: true }, appearance: { glow: true } }));
       const lights = [await until(light)];
       await until(() => inside() && !light());
       box.remove();
@@ -1151,14 +1148,14 @@ const tests = {
   },
   async 'reading time goes on when a dialog closes'(page) {
     const lives = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       const box = document.createElement('div');
       box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
       document.body.append(box);
       await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
       const start = performance.now();
       toast('Plain', { id: 'plain', duration: 1600 });
-      showNotification(card('Card', { id: 'json', behavior: { duration: 1600, progress: true } }));
+      showCard(card('Card', { id: 'json', behavior: { duration: 1600, progress: true } }));
       await sleep(1100);
       box.remove();
       await until(() => cards().length === 2 && !cards()[0].closest('[role=dialog]'));
@@ -1176,7 +1173,7 @@ const tests = {
   },
   async 'a card keeps its state and its running action when a dialog closes'(page) {
     const state = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       const box = document.createElement('div');
       box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
       const open = async () => {
@@ -1198,7 +1195,7 @@ const tests = {
         });
       };
       await open();
-      showNotification(
+      showCard(
         card('Order', { behavior: { sticky: true }, expanded: [{ kind: 'text', text: 'Details' }] }, [
           { kind: 'actions', items: [action('Retry', { close: false }), action('Approve')] },
         ]),
@@ -1223,7 +1220,7 @@ const tests = {
   },
   async 'a card behind the limit finishes its action'(page) {
     const left = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       let finish;
       const simulate = () =>
@@ -1232,13 +1229,13 @@ const tests = {
         });
       const items = [{ type: 'custom', label: 'Approve', value: 'approve' }];
       const sticky = { behavior: { sticky: true } };
-      showNotification(card('Order', { id: 'order', ...sticky }, [{ kind: 'actions', items }]), { simulate });
+      showCard(card('Order', { id: 'order', ...sticky }, [{ kind: 'actions', items }]), { simulate });
       const order = () => document.querySelector('[data-toast-id=order]');
       await until(order);
       order().querySelector('.qa-buttons button').click();
       await until(() => finish);
       for (const text of ['One', 'Two', 'Three']) {
-        showNotification(card(text, sticky));
+        showCard(card(text, sticky));
         await sleep(500);
       }
       await until(() => !order());
@@ -1248,8 +1245,7 @@ const tests = {
     });
     assert.equal(left, false);
   },
-  async 'a preset card buzzes once and its bar goes on when a dialog closes'(page) {
-    await page.addStyleTag({ path: 'dist/presets.css' });
+  async 'a card buzzes once and its bar goes on when a dialog closes'(page) {
     const state = await page.evaluate(async () => {
       let buzzes = 0;
       navigator.vibrate = () => buzzes++;
@@ -1258,14 +1254,12 @@ const tests = {
       box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
       document.body.append(box);
       await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
-      const quick = { id: 'q', vibrate: true, sticky: true, actions: [] };
-      const event = (id, more) => ({ version: 1, id, type: 'info', title: id, issuedAt: Date.now(), ...more });
-      createPresetAdapter('glass', { design: { quick } })(event('quick', { metadata: { studio: 'q' } }));
-      createPresetAdapter('progress')(event('bar', { duration: 5000 }));
+      showCard(card('Buzz', { behavior: { vibrate: true, sticky: true } }));
+      showCard(card('Bar', { behavior: { duration: 5000, progress: true } }));
       await sleep(800);
       box.remove();
       await until(() => cards().length === 2 && !cards()[0].closest('[role=dialog]'));
-      const bar = document.querySelector('.toast-fill').getAnimations()[0];
+      const bar = document.querySelector('.qa-progress').getAnimations()[0];
       return { bar: await until(() => bar.currentTime > 700 && bar.currentTime < 5000), buzzes };
     });
     assert.deepEqual(state, { buzzes: 1, bar: true });
@@ -1361,10 +1355,10 @@ const tests = {
   },
   async 'a clicked button does not hold the other toasts'(page) {
     await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const items = [{ type: 'custom', label: 'Pause', value: 'pause', close: false }];
-      showNotification(card('Upload', { behavior: { sticky: true } }, [{ kind: 'actions', items }]), {
+      showCard(card('Upload', { behavior: { sticky: true } }, [{ kind: 'actions', items }]), {
         simulate: () => 'Paused',
       });
       await sleep(500);
@@ -1379,18 +1373,18 @@ const tests = {
   },
   async 'a card sent again starts clean'(page) {
     const text = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const items = [{ type: 'custom', label: 'Retry', value: 'retry', close: false }];
       const order = (title) => card(title, { id: 'order', behavior: { sticky: true } }, [{ kind: 'actions', items }]);
       const simulate = () => {
         throw Error('Card declined');
       };
-      showNotification(order('v1'), { simulate });
+      showCard(order('v1'), { simulate });
       await sleep(400);
       [...document.querySelectorAll('ol button')].find((b) => b.textContent.includes('Retry')).click();
       const declined = await until(() => cards()[0].textContent.includes('declined'));
-      showNotification(order('v2'));
+      showCard(order('v2'));
       await sleep(400);
       return [declined, cards().length, cards()[0].textContent.includes('declined')];
     });
@@ -1455,12 +1449,12 @@ const tests = {
           navigator.vibrate = (beats) => calls.push(beats.length);
           const el = host();
           el.toggleAttribute('haptics', haptics);
-          const unmount = mount(h(JsonHost, { haptics }));
+          const unmount = mount(h(GlassToaster, { haptics }));
           await sleep(50);
           const seen = {};
           for (const [name, show] of [
             ['web', (doc) => el.show(doc)],
-            ['react', (doc) => showNotification(doc)],
+            ['react', (doc) => showCard(doc)],
           ]) {
             const id = name + haptics,
               step = async (text, more, blocks) => {
@@ -1548,7 +1542,7 @@ const tests = {
       navigator.vibrate = () => calls.push(1);
       const el = host();
       el.setAttribute('haptics', '');
-      render(h(JsonHost, { haptics: true }));
+      render(h(GlassToaster, { haptics: true }));
       await sleep(50);
       for (const receive of [(frame) => el.receive(frame), createLiveReceiver()]) {
         for (const [i, text] of ['Uploading 1', 'Uploading 2', 'Checking'].entries()) {
@@ -1583,9 +1577,9 @@ const tests = {
         const doc = card('Invite', { behavior: { sticky: true } }, [{ kind: 'actions', items }]);
         if (web) host().show(doc);
         else {
-          render(h(JsonHost));
+          render(h(GlassToaster));
           await sleep(50);
-          showNotification(doc);
+          showCard(doc);
         }
         await sleep(700);
       }, web);
@@ -1604,9 +1598,9 @@ const tests = {
       const doc = card('Hi', { behavior: { sticky: true, closeButton: false } }, [{ kind: 'actions', items }]);
       const el = host();
       el.show(doc);
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
-      showNotification(doc);
+      showCard(doc);
       await sleep(100);
       const found = [el.shadowRoot, document].map((root) => cards(root)[0]);
       for (const c of found) c.querySelector('.qa-buttons button').click();
@@ -1627,9 +1621,9 @@ const tests = {
           window.root = el.shadowRoot;
           el.show(doc);
         } else {
-          render(h(JsonHost));
+          render(h(GlassToaster));
           await sleep(50);
-          showNotification(doc);
+          showCard(doc);
         }
         await sleep(100);
       }, web);
@@ -1742,7 +1736,7 @@ const tests = {
         });
       const area = document.createElement('div');
       document.body.append(area);
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const left = [];
       for (const done of [false, true]) {
@@ -1785,11 +1779,11 @@ const tests = {
     await page.goto('http://intranet.test/');
     await page.evaluate(outputFiles[0].text);
     const state = await page.evaluate(async () => {
-      render(h(JsonHost));
+      render(h(GlassToaster));
       await sleep(50);
       const items = [{ type: 'copy', label: 'Copy', value: 'x' }];
-      showNotification(card('Hi', { behavior: { closeButton: false } }, [{ kind: 'actions', items }]));
-      actions.loading('Loading');
+      showCard(card('Hi', { behavior: { closeButton: false } }, [{ kind: 'actions', items }]));
+      toast.loading('Loading');
       await sleep(100);
       document.querySelector('.qa-buttons button').click();
       await sleep(100);

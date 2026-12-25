@@ -1,7 +1,7 @@
 import { cpus } from 'node:os';
 import { createFlash } from 'sonner-ssr';
 import { createTransport } from 'sonner-ssr/transport';
-import { createInbox } from 'sonner-ssr/client';
+import { createInbox } from '../dist/client.js';
 import assert from 'node:assert/strict';
 const bus = createTransport({ secret: 'benchmark-only-key-never-use-in-production', scope: 'bench' });
 const N = 10000;

@@ -2,9 +2,9 @@ import { Suspense } from 'react';
 import type { Durations } from './core.js';
 import { decodeNotification, type NotificationJSON, type Templates } from './json.js';
 import { PageReceiver } from './next-client.js';
-import type { RealtimeOption } from './realtime-stream.js';
 import { Toaster as Viewport, type ToasterProps as BrowserToasterProps } from './renderer.js';
-import { browserFlash, createServer } from './server.js';
+import { browserFlash } from './public-flash.js';
+import { createServer } from './server.js';
 
 export interface ReceiveProps {
   /** Only the messages of this scope. The server checks them, so the page is dynamic. */
@@ -66,13 +66,4 @@ export function Toaster({
       />
     </>
   );
-}
-
-export type FlashToasterProps = InboxProps;
-export const FlashToaster = Inbox;
-export function Notifications({
-  viewport,
-  ...props
-}: InboxProps & { realtime?: RealtimeOption; viewport?: BrowserToasterProps }) {
-  return <Toaster closeButtonPosition="right" {...viewport} {...props} />;
 }

@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { parseFlow } from 'sonner-ssr/flow';
-import { parseNotification, composeNotification } from 'sonner-ssr/json';
-import { createJob } from 'sonner-ssr/live/server';
+import { composeNotification, parseFlow, parseNotification } from 'sonner-ssr/json';
+import { createJob } from 'sonner-ssr/realtime';
 
 // The skill is what assistants read, so everything it names must exist in this version.
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');

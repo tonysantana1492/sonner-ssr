@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFlash } from 'sonner-ssr';
+import { createFlash, toast } from 'sonner-ssr';
 import { isFlash } from '../dist/core.js';
 import { createTransport } from 'sonner-ssr/transport';
 import { readFlashCookies } from '../dist/cookies.js';
-import { createInbox } from 'sonner-ssr/client';
-import { sonnerAdapter } from 'sonner-ssr/sonner';
-import { toast } from 'sonner-ssr/sonner';
+import { createInbox } from '../dist/client.js';
+import { deliver } from '../dist/delivery.js';
 const secret = 'random-test-only-key-32-bytes-long';
 const make = (scope = 'demo') => createTransport({ secret, scope });
 function jar() {
@@ -112,10 +111,10 @@ test('replays, independent actions and optional content coalescing', (t) => {
   inbox(createFlash('success', 'OK'), push);
   assert.equal(messages.length, 4);
 });
-test('Sonner uses localized messages, routing, and per-event duration overrides', () => {
-  const show = sonnerAdapter({ durations: { error: 9000 }, translate: (key, m) => m.lang + '-' + key });
-  show(createFlash('error', 'missing', { id: 'missing', toasterId: 'account', metadata: { lang: 'es' } }));
-  show(createFlash('error', 'invalid', { id: 'invalid', metadata: { lang: 'en' }, duration: 3210 }));
+test('the default delivery uses localized messages, routing, and per-event duration overrides', () => {
+  const options = { durations: { error: 9000 }, translate: (key, metadata) => metadata.lang + '-' + key };
+  deliver(createFlash('error', 'missing', { id: 'missing', toasterId: 'account', metadata: { lang: 'es' } }), options);
+  deliver(createFlash('error', 'invalid', { id: 'invalid', metadata: { lang: 'en' }, duration: 3210 }), options);
   const [a, b] = toast.getToasts().reverse().slice(-2);
   assert.deepEqual([a.title, a.toasterId, a.duration, b.duration], ['es-missing', 'account', 9000, 3210]);
 });

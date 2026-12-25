@@ -5,7 +5,7 @@ import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import Popover from '@mui/material/Popover';
 import { Dialog as Modal, DialogTitle as Title, DialogDescription, DialogContent } from 'fixture:dialog';
 import { Toaster } from 'fixture:sonner';
-import { toast } from 'sonner-ssr/sonner';
+import { toast } from 'sonner-ssr';
 
 function Menu() {
   const [anchor, set] = useState(null);

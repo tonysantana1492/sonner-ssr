@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readTheme, themeNotification, themeFlow } from 'sonner-ssr/theme';
-import { flowTemplate } from 'sonner-ssr/json';
-import { parseFlow } from 'sonner-ssr/flow';
+import { flowTemplate, parseFlow, readTheme, themeFlow, themeNotification } from 'sonner-ssr/json';
 
 test('theme extracts only supported tokens and resolves local aliases', () => {
   assert.deepEqual(

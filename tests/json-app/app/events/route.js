@@ -1,4 +1,4 @@
-import { createJob, liveRoutes } from 'sonner-ssr/live/server';
+import { createJob, liveRoutes } from 'sonner-ssr/realtime';
 import { flowTemplate } from 'sonner-ssr/json';
 // Single-process test fixture. Each test receives a different job.
 const jobs = new Map();
