@@ -1,7 +1,5 @@
-import { createFlash } from './create-flash.js';
-import { diagnostic } from './diagnostic.js';
-import { notificationTitle } from './json.js';
-import { showCard } from './cards.js';
+import { emit } from './emit.js';
+import { asFlash, showCard } from './cards.js';
 import { toast } from './renderer.js';
 import { execute } from './quick.mjs';
 import { parseFrame, type Frame } from './flow.js';
@@ -20,7 +18,7 @@ export function frameReceiver(options: LiveOptions) {
   return (f: Frame) => {
     const last = seen.get(f.id);
     if (last && f.seq <= last.seq) {
-      diagnostic('Ignored stale update ' + f.id + ' #' + f.seq);
+      emit('diagnostic', 'Ignored stale update ' + f.id + ' #' + f.seq);
       return false;
     }
     const { notification: doc, id, seq } = f;
@@ -28,7 +26,7 @@ export function frameReceiver(options: LiveOptions) {
     // Someone closed this card. It returns with the next state or the result, not with the next tick.
     if (doc && !f.done && last?.closed === f.state) entry.closed = f.state;
     else if (doc) {
-      const event = createFlash(doc.type, notificationTitle(doc), { id });
+      const event = asFlash(doc, id);
       showCard(doc, {
         event,
         instanceKey: id + ':' + f.state,
@@ -46,7 +44,7 @@ export function frameReceiver(options: LiveOptions) {
     } else toast.dismiss(id);
     seen.set(id, entry);
     if (seen.size > 256) seen.delete(seen.keys().next().value ?? id);
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail: f }));
+    emit('frame', f);
     options.onFrame?.(f);
     return true;
   };

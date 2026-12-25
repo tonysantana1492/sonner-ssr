@@ -33,13 +33,12 @@ import { createServer } from 'sonner-ssr/server';
 import { createJsonServer } from 'sonner-ssr/json/server';
 import { createSmart } from 'sonner-ssr/smart';
 import { mountInbox } from 'sonner-ssr/inbox';
-import { NotificationInbox } from 'sonner-ssr/inbox/react';
 import { defaultInbox } from 'sonner-ssr/agent';
 import { template } from 'sonner-ssr/designer';
 import { createPresetAdapter } from './dist/presets.mjs';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/create-flash.js';
-const { toast, Toaster, FlashReceiver, useFlash } = root;
+const { toast, Toaster, FlashReceiver, useFlash, NotificationCenter, NotificationInbox } = root;
 function App() {
   const [n, setN] = useState(0);
   window.rerender = () => setN(n + 1);
@@ -58,7 +57,7 @@ function Themed() {
 }
 Object.assign(window, { h, Form, Themed, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
-  createPresetAdapter, deliver, createFlash, FlashReceiver,
+  createPresetAdapter, deliver, createFlash, FlashReceiver, NotificationCenter,
   // What a browser keeps after the server answers.
   arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
   look: (el) => ({
@@ -231,6 +230,74 @@ const tests = {
       return { heard, drawn: cards().map((el) => !!el.querySelector('.json-body')) };
     });
     assert.deepEqual(result, { heard: ['Plain', 'Card'], drawn: [true, false] });
+  },
+  async 'the history keeps each message once'(page) {
+    const result = await page.evaluate(async () => {
+      await createServer({ secure: false }).toast.success('Cookie');
+      arrive();
+      // The receiver comes first, and what it receives must still reach the lists.
+      render([
+        h(Toaster, { key: 1 }),
+        h(FlashReceiver, { key: 2, secure: false }),
+        h(NotificationCenter, { key: 3 }),
+        h(NotificationInbox, { key: 4, scope: 'reader' }),
+      ]);
+      await sleep(100);
+      const shadow = [...document.querySelectorAll('main div')].find((el) => el.shadowRoot).shadowRoot;
+      const titles = (buttons) => [...buttons].map((el) => el.firstChild.textContent + (el.childNodes[1]?.data ?? ''));
+      const lists = () => ({
+        center: titles(document.querySelectorAll('.ssr-center>button')),
+        inbox: titles(shadow.querySelectorAll('article button:first-child')),
+      });
+      const receive = createLiveReceiver();
+      const frame = (seq, title, more) =>
+        receive({ id: 'task', seq, state: 'a', sentAt: 1, done: false, notification: card(title), ...more });
+      await toast.send({ type: 'info', title: 'Card' });
+      frame(1, 'Report 1%');
+      toast.success('Copied');
+      await sleep(100);
+      const first = lists();
+      document.querySelector('.ssr-center div button').click();
+      frame(2, 'Report 2%');
+      await sleep(100);
+      const tick = lists();
+      frame(3, 'Report ready', { done: true });
+      await sleep(100);
+      const done = lists();
+      receive({ id: 'task', seq: 4, state: 'a', sentAt: 1, done: true, notification: null });
+      await sleep(100);
+      return { first, tick, done, gone: lists() };
+    });
+    const read = ['Report 2%', 'Card', 'Cookie'];
+    assert.deepEqual(result, {
+      first: { center: ['● Report 1%', '● Card', '● Cookie'], inbox: ['Report 1%', 'Card', 'Cookie'] },
+      tick: { center: read, inbox: read },
+      done: { center: ['● Report ready', 'Card', 'Cookie'], inbox: ['Report ready', 'Card', 'Cookie'] },
+      gone: { center: ['● Report ready', 'Card', 'Cookie'], inbox: ['Card', 'Cookie'] },
+    });
+  },
+  async 'the center shows an old message again'(page) {
+    const result = await page.evaluate(async () => {
+      const { toast: server } = createServer({ secure: false });
+      await server.send({ type: 'success', title: 'Order', description: 'It is on its way' });
+      arrive();
+      render([
+        h(Toaster, { key: 1 }),
+        h(FlashReceiver, { key: 2, secure: false }),
+        h(NotificationCenter, { key: 3, appearance: { preset: 'glass' } }),
+      ]);
+      const entries = () => document.querySelectorAll('.ssr-center>button');
+      await until(() => entries().length && cards().length);
+      toast.dismiss();
+      await until(() => !cards().length);
+      entries()[0].click();
+      await until(() => cards().length);
+      await sleep(100);
+      const [shown] = cards();
+      const text = [...shown.querySelectorAll('.json-block')].map((el) => el.textContent);
+      return { text, glass: shown.className.includes('glass'), type: shown.dataset.type, count: entries().length };
+    });
+    assert.deepEqual(result, { text: ['Order', 'It is on its way'], glass: true, type: 'success', count: 1 });
   },
   async 'an adapter of the app shows the messages alone'(page) {
     const result = await page.evaluate(async () => {

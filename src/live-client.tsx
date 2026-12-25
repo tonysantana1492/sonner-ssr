@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import { diagnostic } from './diagnostic.js';
+import { emit } from './emit.js';
 import { toast } from './renderer.js';
 import { parseFrame } from './flow.js';
 import { openStream } from './stream.js';
@@ -18,14 +18,14 @@ export function connectLive(url: string, options: LiveOptions = {}) {
       current = done ? undefined : id;
       if (done) stop();
     } catch (err) {
-      diagnostic('Invalid update');
+      emit('diagnostic', 'Invalid update');
       options.onError?.(err);
     }
   };
   const stop = openStream(url, {
     message,
     error(e) {
-      diagnostic('Stream disconnected');
+      emit('diagnostic', 'Stream disconnected');
       options.onError?.(e);
     },
   });

@@ -1,5 +1,7 @@
 import {
   FlashReceiver,
+  NotificationCenter,
+  NotificationInbox,
   Toaster,
   createFlash,
   useFlash,
@@ -19,6 +21,10 @@ export function useExample() {
   void FlashReceiver({});
   void FlashReceiver({ durations: { error: 8000 }, secure: false });
 }
+void NotificationCenter({ storageKey: 'reader', appearance: { preset: 'glass' }, limit: 20 });
+void NotificationInbox({ scope: 'reader' });
+// @ts-expect-error appearance replaces it
+void NotificationCenter({ design: {} });
 void FlashToaster({ durations: { warning: 5000 } });
 void toast.success('Saved', { toasterId: 'editor', redirect: '/profile' });
 void toast.send({ type: 'success', title: 'Sent' }, { redirect: '/orders' });

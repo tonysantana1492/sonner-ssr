@@ -286,7 +286,7 @@ export const toast = Object.assign(send('message'), {
       const { type, title, id, description } = card;
       return send(type)(title, { id, description } as ToastOptions);
     }
-    return cards.showCard(card, options);
+    return cards.sendCard(card, options);
   },
   getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,

@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react';
 import { readFlashCookies } from './cookies.js';
 import { isFlash, type Adapter, type Flash } from './core.js';
 import { loadCards } from './card-loader.js';
-import { deliver, wantsGrouping, type ReceiveOptions } from './delivery.js';
+import { emit } from './emit.js';
+import { deliver, outline, wantsGrouping, type ReceiveOptions } from './delivery.js';
 import type { NotificationJSON } from './json.js';
 import type { Delivery } from './transport.js';
 
@@ -65,8 +66,8 @@ function useInbox() {
     const card = Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
     const show = (event: Flash) => {
       deliver(event, { durations, translate }, card);
-      // The history of the page listens to it.
-      window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail: event }));
+      // The history may mount in the same commit, after this receiver. By then it listens.
+      queueMicrotask(() => emit('delivered', outline(event, card)));
     };
     const ms = typeof dedupeMs === 'function' ? dedupeMs(event) : (dedupeMs ?? (wantsGrouping(event, card) ? 800 : 0));
     inbox.current(event, adapter ?? show, { dedupeMs: ms, ...(onEvent && { onEvent }) }, ...identity);

@@ -187,18 +187,19 @@ export function resolveTemplate(templates: Templates, name: string, variables: V
   });
   return parseNotification(json);
 }
-export function notificationTitle(doc: NotificationJSON) {
-  function find(blocks: Block[]): string | undefined {
-    for (const b of blocks) {
-      if (b.kind === 'title') return b.text;
-      if ('children' in b) {
-        const text = find(b.children);
-        if (text) return text;
-      }
-    }
+function firstText(blocks: Block[], kinds: string[]): string | undefined {
+  for (const block of blocks) {
+    if (kinds.includes(block.kind) && 'text' in block && block.text.trim()) return block.text;
+    const text = 'children' in block && firstText(block.children, kinds);
+    if (text) return text;
   }
-  return (find(doc.content) || doc.id || doc.type).slice(0, 240);
 }
+export function notificationTitle(doc: NotificationJSON) {
+  return (firstText(doc.content, ['title']) || doc.id || doc.type).slice(0, 240);
+}
+/** @internal */
+export const notificationDescription = (doc: NotificationJSON) =>
+  firstText(doc.content, ['description', 'text'])?.slice(0, 480);
 export function encodeNotification(input: unknown): Metadata {
   const data = JSON.stringify(input);
   if (data.length > 1760)

@@ -2,21 +2,47 @@
 import { useEffect, useState } from 'react';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
-import { uid } from './uid.js';
-import type { Design } from './studio.js';
-import { createPresetAdapter } from './presets.mjs';
+import { loadCards, type Appearance } from './card-loader.js';
+import type { Frame } from './flow.js';
+import { toast } from './renderer.js';
 const css = `.ssr-center{font:14px system-ui;max-width:360px;padding:12px;border:1px solid #8884;border-radius:14px;max-height:420px;overflow:auto}
 .ssr-center summary{font-weight:600;cursor:pointer}
 .ssr-center button,.ssr-center select{border:none;cursor:pointer;background:transparent;color:inherit;text-align:left;padding:9px;border-radius:8px}
 .ssr-center button:hover{background:#8882}
 .ssr-center>button,.ssr-center small{display:block;width:100%}
 .ssr-center small{opacity:.75;margin-top:4px}`;
-type Entry = { event: Flash; read: boolean };
-type Props = { storageKey?: string; design?: Design; limit?: number };
+/** Realtime messages change. Their sequence tells which one is the latest. */
+type Entry = { event: Flash; read: boolean; seq?: number; sentAt?: number; active?: boolean };
+type Props = {
+  /** Keep the list in this tab, under this name. */
+  storageKey?: string;
+  /** The design of a message that is shown again. */
+  appearance?: Appearance;
+  limit?: number;
+};
+/** The same words with other numbers are progress, not news. */
+const words = (title: string) => title.replace(/\d+/g, '0');
+function merge(entries: Entry[], entry: Entry) {
+  const old = entries.find((x) => x.event.id === entry.event.id);
+  if (old && entry.seq !== undefined && old.seq !== undefined) {
+    if (entry.seq <= old.seq && (entry.sentAt ?? 0) <= (old.sentAt ?? 0)) return entries;
+    if (old.active && entry.active && words(old.event.title) === words(entry.event.title))
+      return entries.map((x) => (x === old ? { ...entry, read: old.read } : x));
+  }
+  return [entry, ...entries.filter((x) => x !== old)];
+}
+function replay({ type, title, description }: Flash, appearance?: Appearance) {
+  const message = { type, title, ...(description && { description }), ...(appearance && { appearance }) };
+  // Not toast.send, which would add it to the list again.
+  loadCards().then(
+    ({ showCard }) => showCard(message),
+    () => toast[type](title, { description }),
+  );
+}
 export function NotificationCenter(props: Props) {
   return <History key={props.storageKey} {...props} />;
 }
-function History({ storageKey, design = {}, limit = 40 }: Props) {
+function History({ storageKey, appearance, limit = 40 }: Props) {
   const [entries, set] = useState<Entry[]>([]);
   const [ready, readySet] = useState(false);
   const [filter, filterSet] = useState('all');
@@ -30,13 +56,23 @@ function History({ storageKey, design = {}, limit = 40 }: Props) {
           set(saved.filter((x) => typeof x?.read === 'boolean' && isFlash(x.event, x.event?.issuedAt)).slice(0, max));
       } catch {}
     readySet(true);
-    function add(e: Event) {
-      const event = (e as CustomEvent<Flash>).detail;
-      if (isFlash(event, event?.issuedAt))
-        set((prev) => [{ event, read: false }, ...prev.filter((x) => x.event.id !== event.id)].slice(0, max));
+    function add(event: Flash, frame?: Partial<Entry>) {
+      if (isFlash(event, event?.issuedAt)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));
     }
-    window.addEventListener('sonner-ssr:delivered', add);
-    return () => window.removeEventListener('sonner-ssr:delivered', add);
+    const deliver = (e: Event) => add((e as CustomEvent<Flash>).detail);
+    const receive = (e: Event) => {
+      const { id, notification, seq, sentAt, done } = (e as CustomEvent<Frame>).detail;
+      if (notification)
+        loadCards()
+          .then(({ asFlash }) => add(asFlash(notification, id), { seq, sentAt, active: !done }))
+          .catch(() => {});
+    };
+    window.addEventListener('sonner-ssr:delivered', deliver);
+    window.addEventListener('sonner-ssr:frame', receive);
+    return () => {
+      window.removeEventListener('sonner-ssr:delivered', deliver);
+      window.removeEventListener('sonner-ssr:frame', receive);
+    };
   }, [key, max]);
   useEffect(() => {
     if (key && ready)
@@ -73,8 +109,8 @@ function History({ storageKey, design = {}, limit = 40 }: Props) {
             type="button"
             key={event.id}
             onClick={() => {
-              set((prev) => prev.map((x) => (x.event.id === event.id ? { event, read: true } : x)));
-              createPresetAdapter(design.preset ?? 'native', { design })({ ...event, id: uid() });
+              set((prev) => prev.map((x) => (x.event.id === event.id ? { ...x, read: true } : x)));
+              replay(event, appearance);
             }}
           >
             {!read && '● '}

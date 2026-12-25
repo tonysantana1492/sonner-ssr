@@ -1,5 +1,6 @@
 'use client';
 import { Component, createRef, type ReactNode, type Ref } from 'react';
+import { emit } from './emit.js';
 import { defaultsFor, type Appearance } from './card-loader.js';
 import { refresh, toast } from './renderer.js';
 import { type Durations, type Flash } from './core.js';
@@ -10,6 +11,7 @@ import {
   composeNotification,
   decodeNotification,
   parseNotification,
+  notificationDescription,
   notificationTitle,
   type Block,
   type IconSource,
@@ -183,9 +185,10 @@ class Carry extends Component<{ doc: NotificationJSON; render: (anchor: Ref<HTML
 const pictured = (contents: Block[]): boolean =>
   contents.some((b) => ['icon', 'avatar', 'image'].includes(b.kind) || ('children' in b && pictured(b.children)));
 // The id in the document names the card, so sending it again updates that card.
-function asFlash(doc: NotificationJSON) {
-  const event = createFlash(doc.type, notificationTitle(doc));
-  return doc.id ? { ...event, id: doc.id } : event;
+export function asFlash(doc: NotificationJSON, id = doc.id) {
+  const description = notificationDescription(doc);
+  const event = createFlash(doc.type, notificationTitle(doc), description ? { description } : {});
+  return id ? { ...event, id } : event;
 }
 export function NotificationPreview({ notification, simulate }: { notification: unknown; simulate?: Simulate }) {
   const doc = parseNotification(notification),
@@ -275,6 +278,14 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       ...(appearance && { place: () => place(appearance) }),
     },
   );
+}
+/** What toast.send does. The history of the page learns about the card. */
+export function sendCard(input: unknown, options?: Pick<CardOptions, 'onClose'>) {
+  const doc = composeNotification(input);
+  const event = asFlash(doc);
+  const id = showCard(doc, { ...options, event });
+  emit('delivered', event);
+  return id;
 }
 const decoded = new WeakMap<Flash, NotificationJSON | undefined>();
 /** The document that a message carries. Undefined, with a warning, when it cannot be read. */

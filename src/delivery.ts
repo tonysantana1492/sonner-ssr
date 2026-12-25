@@ -13,21 +13,21 @@ export interface ReceiveOptions {
 // their cookies are already gone.
 let waiting: Promise<void> | undefined;
 
-/** What an ordinary toast can say of a card: the title is in the message, the rest only in the document. */
-function outline(event: Flash, card?: NotificationJSON): Flash {
+/** A card as a plain message. The title is in the message, the rest only in the document. */
+export function outline(event: Flash, card?: NotificationJSON): Flash {
   let { description } = event;
   try {
     const { id } = JSON.parse(card ? JSON.stringify(card) : (documentText(event) ?? '{}'), (_, value) => {
       if (value?.kind === 'description' || value?.kind === 'text') description ??= value.text;
       return value;
     });
-    return { ...event, ...(id && { id }), ...(description && { description }) };
+    return { ...event, ...(id && { id }), ...(description && { description: description.slice(0, 480) }) };
   } catch {
     return event;
   }
 }
 function show(event: Flash, { translate, durations }: ReceiveOptions, card?: NotificationJSON, cards?: Cards) {
-  const { id, type, toasterId, title, description } = cards || !isRich(event, card) ? event : outline(event, card);
+  const { id, type, toasterId, title, description } = cards ? event : outline(event, card);
   const localize = (text: string) => translate?.(text, event.metadata) ?? text;
   const message = { type, title: localize(title), ...(description && { description: localize(description) }) };
   const doc: MessageInput | NotificationJSON | undefined =
