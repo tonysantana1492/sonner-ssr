@@ -1,5 +1,4 @@
 import { loadCards, loadedCards, type Cards } from './card-loader.js';
-import { diagnostic } from './diagnostic.js';
 import { documentText, type Flash } from './core.js';
 import type { Block, NotificationJSON } from './json.js';
 import { showPlain, type ReceiveOptions } from './plain.js';
@@ -8,15 +7,6 @@ import { showPlain, type ReceiveOptions } from './plain.js';
 // their cookies are already gone.
 let waiting: Promise<void> | undefined;
 
-// A connection can hang without failing. Nobody waits longer than this for the code of the cards.
-const patience = 5000;
-function cardsSoon() {
-  let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(Error('Timed out')), patience);
-  });
-  return Promise.race([loadCards(), late]).finally(() => clearTimeout(timer));
-}
 /** What an ordinary toast can say of a card: the title is in the message, the rest only in the document. */
 function outline(event: Flash, card?: NotificationJSON): Flash {
   const find = (blocks: Block[]): string | undefined => {
@@ -45,12 +35,7 @@ export function deliver(event: Flash, options: ReceiveOptions = {}, card?: Notif
   const rich = card !== undefined || documentText(event) !== undefined;
   const cards = loadedCards();
   if (!waiting && (!rich || cards)) return show(event, options, card, rich ? cards : undefined);
-  const code = rich
-    ? cardsSoon().catch(() => {
-        diagnostic('Card code did not load');
-        return undefined;
-      })
-    : undefined;
+  const code = rich ? loadCards().catch(() => undefined) : undefined;
   const turn = Promise.all([code, waiting])
     .then(([cards]) => show(event, options, card, cards))
     .catch((error) => console.error(error))

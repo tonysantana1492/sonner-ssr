@@ -147,6 +147,8 @@ export function formatNotification(input: unknown) {
 }
 export interface MessageInput {
   type: Kind;
+  /** Sending the same id again updates the card. */
+  id?: string;
   title: string;
   description?: string;
   icon?: string | IconSource;

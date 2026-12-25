@@ -22,6 +22,10 @@ void Toaster(toasterProps);
 const flashKind: FlashKind = 'warning';
 void createFlash(flashKind, 'Low stock');
 void browserToast.loading('Saving');
+void browserToast.send({ type: 'info', title: 'New version available' });
+void browserToast.send({ type: 'success', title: 'Ready', id: 'export-7' }, { onClose: () => undefined });
+// @ts-expect-error an unknown type of card
+void browserToast.send({ type: 'unknown', title: 'Order' });
 // @ts-expect-error an unknown preset
 void Toaster({ appearance: { preset: 'unknown' } });
 // @ts-expect-error invalid kind

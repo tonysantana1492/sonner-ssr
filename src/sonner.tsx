@@ -9,8 +9,8 @@ export {
   type ToastT,
   type ToastToDismiss,
 } from './renderer.js';
-export { Toaster, type ToasterProps } from './toaster.js';
-import { Toaster, type ToasterProps } from './toaster.js';
+export { Toaster, type ToasterProps } from './renderer.js';
+import { Toaster, type ToasterProps } from './renderer.js';
 import { FlashReceiver, type ReceiverProps } from './client.js';
 import { showPlain, type ReceiveOptions } from './plain.js';
 import type { Adapter } from './core.js';

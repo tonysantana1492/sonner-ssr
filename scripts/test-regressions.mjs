@@ -69,6 +69,7 @@ const lazy = await build({
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JsonHost } from './dist/json-host.js';
+import { toast } from './dist/index.js';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/core.js';
 import { composeNotification, encodeNotification, notificationTitle } from './dist/json.js';
@@ -77,6 +78,7 @@ window.diagnostics = [];
 window.addEventListener('sonner-ssr:diagnostic', (event) => window.diagnostics.push(event.detail));
 Object.assign(window, {
   deliver,
+  lazyToast: toast,
   createFlash,
   // The same event that toast.send writes on the server: only the document has the description.
   carrying(title, more) {
@@ -286,6 +288,82 @@ const tests = {
       deliver(carrying('Third', { id: 'late' }));
       return document.querySelector('[data-toast-id=late] .json-body');
     });
+  },
+  async 'toast.send shows and updates a card'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const ids = [await toast.send({ type: 'info', title: 'Preparing', id: 'export-7' })];
+      await until(() => cards().length === 1);
+      const drawn = !!document.querySelector('[data-toast-id=export-7] .json-body');
+      ids.push(await toast.send({ type: 'success', title: 'Ready', id: 'export-7' }));
+      await until(() => cards()[0].textContent.includes('Ready'));
+      return { ids, drawn, texts: cards().map((el) => el.querySelector('.json-body').textContent) };
+    });
+    assert.deepEqual(result, { ids: ['export-7', 'export-7'], drawn: true, texts: ['Ready'] });
+  },
+  async 'two sends before the code arrives leave the last content'(page) {
+    await page.reload();
+    await page.route(cardFile, async (route) => {
+      await new Promise((done) => setTimeout(done, 300));
+      await route.continue();
+    });
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(() =>
+      Promise.all([
+        lazyToast.send({ type: 'info', title: 'Preparing', id: 'export-7' }),
+        lazyToast.send({ type: 'success', title: 'Ready', id: 'export-7' }),
+      ]),
+    );
+    await page.waitForFunction(() => texts().length > 0);
+    const shown = await page.evaluate(() => texts());
+    assert.equal(shown.length, 1);
+    assert.match(shown[0], /Ready/);
+  },
+  async 'toast.send rejects an invalid card'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const reason = await toast.send({ type: 'unknown', title: 'Order' }).catch((error) => error.message);
+      await sleep(100);
+      return { reason, shown: cards().length };
+    });
+    assert.match(result.reason, /type/);
+    assert.equal(result.shown, 0);
+  },
+  async 'toast.send tells who closed the card'(page) {
+    const closed = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const closed = [];
+      const onClose = (name) => ({ onClose: () => closed.push(name) });
+      await toast.send({ type: 'info', title: 'Timed', behavior: { duration: 1000 } }, onClose('time'));
+      await toast.send(
+        { type: 'info', title: 'Closed', id: 'closed', behavior: { closeButton: true } },
+        onClose('button'),
+      );
+      await until(() => document.querySelector('[data-toast-id=closed] [data-close-button]'));
+      document.querySelector('[data-toast-id=closed] [data-close-button]').click();
+      await until(() => cards().length === 0);
+      return { closed, left: cards().length };
+    });
+    assert.deepEqual(closed, { closed: ['button'], left: 0 });
+  },
+  async 'toast.send shows the text when the card code does not load'(page) {
+    await page.reload();
+    await page.route(cardFile, (route) => route.abort());
+    await page.evaluate(() => import('/lazy/app.js'));
+    const result = await page.evaluate(async () => {
+      const id = await lazyToast.send({ type: 'info', title: 'New version', description: 'Reload', id: 'version' });
+      const full = { version: 1, type: 'info', content: [{ kind: 'title', text: 'Whole document' }] };
+      const reason = await lazyToast.send(full).catch((error) => error.constructor.name);
+      return { id, reason };
+    });
+    assert.deepEqual(result, { id: 'version', reason: 'TypeError' });
+    await page.waitForFunction(() => texts().length > 0);
+    const shown = await page.evaluate(() => texts());
+    assert.equal(shown.length, 1);
+    assert.match(shown[0], /New version.*Reload/);
   },
   async 'a card brings its styles once'(page) {
     const styles = await page.evaluate(async () => {

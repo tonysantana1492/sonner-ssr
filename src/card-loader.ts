@@ -2,21 +2,24 @@
 // in any other way, or it would reach the first download of every application.
 import type { Durations } from './core.js';
 import type { NotificationJSON } from './json.js';
+import { diagnostic } from './diagnostic.js';
 import { refresh } from './renderer.js';
 export type Cards = typeof import('./cards.js');
 let loading: Promise<Cards> | undefined, loaded: Cards | undefined;
 /** One shared import. A failure is forgotten, so the next card tries again. */
 export function loadCards(): Promise<Cards> {
-  loading ??= import('./cards.js').then(
-    (cards) => {
+  loading ??= new Promise<Cards>((resolve, reject) => {
+    // A connection can hang without failing. Nobody waits longer than this.
+    setTimeout(() => reject(Error('Timed out')), 5000);
+    import('./cards.js').then((cards) => {
       loaded = cards;
-      return cards;
-    },
-    (error) => {
-      loading = undefined;
-      throw error;
-    },
-  );
+      resolve(cards);
+    }, reject);
+  }).catch((error) => {
+    loading = undefined;
+    diagnostic('Card code did not load');
+    throw error;
+  });
   return loading;
 }
 export const loadedCards = () => loaded;

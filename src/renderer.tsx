@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type Ref,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -14,7 +15,12 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import css from './renderer-css.js';
+// Do not import client.ts here. The receiver would reach the first download of every application.
+import { loadCards, setDefaults, type Appearance, type Cards } from './card-loader.js';
 import { buzz, news } from './haptics.js';
+import type { MessageInput, NotificationJSON } from './json.js';
+import type { RealtimeOption } from './realtime-stream.js';
+import { useRealtime } from './use-realtime.js';
 
 type Kind = 'message' | 'success' | 'error' | 'warning' | 'info' | 'loading';
 type ID = string | number;
@@ -128,6 +134,14 @@ export interface ToasterProps {
   gap?: number;
   offset?: Insets;
   mobileOffset?: Insets;
+  /** Show the realtime messages of the person who signed in. */
+  realtime?: RealtimeOption;
+  /** The default design for messages of the server and for cards that bring none. */
+  appearance?: Appearance;
+  /** What changes on a narrow screen. */
+  mobile?: Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'>;
+  /** In pixels. 600 by default. */
+  mobileBreakpoint?: number;
 }
 const empty: Item[] = [];
 let items = empty,
@@ -257,6 +271,18 @@ export const toast = Object.assign(send('message'), {
   custom(render: (id: ID) => React.ReactElement, opts: ToastOptions = {}) {
     const id = opts.id ?? 'auto-' + ++serial;
     return send('message')(undefined, { ...opts, id }, render(id));
+  },
+  /** Show a card, or update the one with its id. Its code loads the first time. Rejects when the card is not valid. */
+  async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
+    let cards: Cards;
+    try {
+      cards = await loadCards();
+    } catch (error) {
+      if (!('title' in card)) throw error;
+      const { type, title, id, description } = card;
+      return send(type)(title, { id, description } as ToastOptions);
+    }
+    return cards.showCard(card, options);
   },
   getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
@@ -628,7 +654,7 @@ function useModalHost(scoped: boolean) {
 }
 
 /** False on the server, before the first effect and without a query. */
-export function useMedia(query: string | false) {
+function useMedia(query: string | false) {
   const [matches, setMatches] = useState(false);
   useEffect(() => {
     if (!query) return;
@@ -643,7 +669,16 @@ export function useMedia(query: string | false) {
   }, [query]);
   return matches;
 }
-export function Toaster(props: ToasterProps) {
+export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, ...rest }: ToasterProps) {
+  const compact = useMedia(!!mobile && '(max-width: ' + mobileBreakpoint + 'px)');
+  const props = { ...rest, ...(compact && mobile) };
+  const { id, durations, duration } = props;
+  // A receiver of the same commit runs after this and finds them.
+  useLayoutEffect(() => {
+    if (appearance) loadCards().catch(() => {});
+    return setDefaults(id, { appearance, durations, duration });
+  }, [id, appearance, durations, duration]);
+  useRealtime(realtime, true);
   const { anchor, held } = useModalHost(props.id !== undefined);
   const host = held === true ? false : held;
   const { toasts } = useSonner();
