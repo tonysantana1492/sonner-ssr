@@ -566,7 +566,7 @@ A strict content security policy needs nothing special for scripts. The styles o
 
 The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router and React 19.3.1. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
 
-Coming from 2.x? The [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/main/CHANGELOG.md) has a table with the old names and their replacements. `npx sonner-ssr doctor` lists the old imports and components in your project, and the type check finds the rest.
+Coming from 2.5.1 or older? The [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/main/CHANGELOG.md) has a table with the old names and their replacements. `npx sonner-ssr doctor` lists the old imports and components in your project, and the type check finds the rest.
 
 ## Run the playground
 

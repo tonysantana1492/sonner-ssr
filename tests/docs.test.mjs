@@ -80,7 +80,7 @@ for (const page of pages) {
   });
   // benchmarks.md keeps the figures of 2.5.1, with its names.
   if (page !== 'docs/benchmarks.md')
-    test(page + ' does not mention what 3.0 removed', () => {
+    test(page + ' does not mention what 2.6 removed', () => {
       assert.deepEqual(
         removed.filter((name) => named(text, name)),
         [],

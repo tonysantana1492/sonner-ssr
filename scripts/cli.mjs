@@ -91,7 +91,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     return files;
   }
   const files = scan(app);
-  // What 2.x called it, and what it is called now.
+  // What 2.5 called it, and what it is called now.
   const oldEntries = {
     ...Object.fromEntries(
       ['actions', 'center', 'client', 'core', 'inbox/react', 'json/client', 'live/client', 'realtime/client']
