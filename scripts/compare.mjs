@@ -3,7 +3,7 @@ import { build, version } from 'esbuild';
 import { gzipSync } from 'node:zlib';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const dir = mkdtempSync(join(tmpdir(), 'sonner-compare-'));
 try {
@@ -37,12 +37,25 @@ try {
       format: 'esm',
       platform: 'browser',
       bundle: true,
+      // Next.js, Vite and webpack also keep a dynamic import out of the first download.
+      splitting: true,
+      metafile: true,
+      outdir: 'out',
       external: ['react', 'react-dom'],
       minify: true,
       write: false,
     });
-    const bytes = result.outputFiles[0].contents;
-    console.log(entry, names, bytes.length, 'bytes', gzipSync(bytes).length, 'gzip');
+    const lazy = Object.values(result.metafile.outputs).flatMap((o) =>
+      o.imports.filter((i) => i.kind === 'dynamic-import').map((i) => basename(i.path)),
+    );
+    const size = (files) =>
+      files.reduce((n, f) => n + f.contents.length, 0) +
+      ' bytes ' +
+      files.reduce((n, f) => n + gzipSync(f.contents).length, 0) +
+      ' gzip';
+    const optional = result.outputFiles.filter((f) => lazy.includes(basename(f.path)));
+    console.log(entry, names, size(result.outputFiles.filter((f) => !optional.includes(f))));
+    if (optional.length) console.log('  loaded only with realtime:', size(optional));
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

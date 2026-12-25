@@ -27,7 +27,7 @@ export function Toaster({ realtime, ...props }: ToasterProps) {
       dispose: (() => void) | undefined;
     const report = (error: unknown) =>
       window.dispatchEvent(new CustomEvent('sonner-ssr:realtime-error', { detail: error }));
-    void import('./realtime-client.js')
+    void import('./realtime-connect.js')
       .then(({ connectRealtime }) => {
         if (active) dispose = connectRealtime(url, report, sessionKey, true);
       })

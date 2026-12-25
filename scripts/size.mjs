@@ -3,6 +3,7 @@ import { build } from 'esbuild';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+const lazyChunk = (f) => basename(f.path).startsWith('realtime-connect-');
 const entries = [
   'core',
   'transport',
@@ -17,12 +18,16 @@ const entries = [
   'realtime-client',
   'channels-aws',
 ].map((n) => ['dist/' + n + '.js', n]);
+// What most applications import. The receiver of server messages must not reach their first download.
+entries.push(['toast, Toaster', 'toaster']);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
 for (const [file, name] of entries) {
   const result = await build({
     splitting: true,
-    entryPoints: name === 'studio-client' ? [file, 'dist/presets.css'] : [file],
+    ...(name === 'toaster'
+      ? { stdin: { contents: `export {${file}} from './dist/sonner.js'`, resolveDir: process.cwd() } }
+      : { entryPoints: name === 'studio-client' ? [file, 'dist/presets.css'] : [file] }),
     bundle: true,
     write: false,
     format: 'esm',
@@ -31,7 +36,7 @@ for (const [file, name] of entries) {
     outdir: 'out',
   });
   // Count every initial chunk, and bound the optional realtime import separately.
-  const initial = result.outputFiles.filter((f) => !basename(f.path).startsWith('realtime-client-'));
+  const initial = result.outputFiles.filter((f) => !lazyChunk(f));
   const lazy = result.outputFiles
     .filter((f) => !initial.includes(f))
     .reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
@@ -46,6 +51,7 @@ for (const [file, name] of entries) {
       web: 16300,
       next: 11000,
       sonner: 9300,
+      toaster: 7600,
       'studio-client': 20650,
       server: 7750,
       'realtime-server': 7900,
@@ -104,10 +110,18 @@ if (process.env.SONNER_REFERENCE_ENTRY) {
       platform: 'browser',
       external: ['react', 'react-dom'],
       bundle: true,
+      splitting: true,
       minify: true,
       write: false,
+      outdir: 'out',
     });
-    const js = result.outputFiles[0].contents;
-    console.log(entry, js.length, 'minified,', gzipSync(js).length, 'gzip');
+    const js = result.outputFiles.filter((f) => !lazyChunk(f));
+    console.log(
+      entry,
+      js.reduce((n, f) => n + f.contents.length, 0),
+      'minified,',
+      js.reduce((n, f) => n + gzipSync(f.contents).length, 0),
+      'gzip',
+    );
   }
 }
