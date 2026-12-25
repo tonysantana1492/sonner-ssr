@@ -72,8 +72,8 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
   ) {
     const frame = { id, seq, notification: check(doc), state: 'message', sentAt: Date.now(), done };
     const publish = (key: string) => broker.publish(key, frame);
-    if (done && doc && deliver) return deliver(doc, publish);
-    const errors = await publishAll(users, publish);
+    if (done && doc && deliver) return deliver(doc, publish, broker.concurrency);
+    const errors = await publishAll(users, publish, broker.concurrency);
     if (errors.length && users.size === 1) throw errors[0]?.cause;
     if (errors.length) throw new AggregateError(errors, 'One or more notification deliveries failed');
   }
@@ -219,10 +219,15 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         function abort() {
           stop();
         }
-        // The browser waits seconds before it reconnects. A planned end has nothing to wait for.
+        // The page opens its next stream while this one still delivers. A client that does not know the
+        // event comes back when this one ends, without the seconds a browser waits after a failure.
+        const overlap = Math.min(5000, maxConnectionMs / 4);
         function rotate() {
-          emit('retry: ' + Math.round(100 + Math.random() * 200));
-          stop();
+          emit('event: rotate\ndata: 1');
+          expiry = setTimeout(() => {
+            emit('retry: ' + Math.round(100 + Math.random() * 200));
+            stop();
+          }, overlap);
         }
         function error(e: unknown) {
           stop();
@@ -253,7 +258,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
             controller = value;
             if (request.signal.aborted) return stop();
             request.signal.addEventListener('abort', abort, { once: true });
-            expiry = setTimeout(rotate, maxConnectionMs);
+            expiry = setTimeout(rotate, maxConnectionMs - overlap);
             try {
               let ready = false;
               const unsubscribe = await broker.subscribe(
@@ -283,7 +288,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
               );
               if (closed) return release(unsubscribe);
               cleanup = unsubscribe;
-              if (!ready) emit('retry: 3000\n: connected');
+              if (!ready) emit('retry: 3000\nevent: ready\ndata: 1');
               timer = setInterval(verify, revalidateMs);
             } catch (e) {
               error(e);

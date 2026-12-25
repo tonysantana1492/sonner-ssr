@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { createRealtime } from 'sonner-ssr/realtime/server';
+import { createRealtime, redisBroker } from 'sonner-ssr/realtime/server';
 
 const { outputFiles } = await build({
   stdin: {
@@ -28,6 +28,28 @@ const routes = api.routes({
   authorize: (request) =>
     request.headers.get('cookie') === 'session=alice' ? { userId: 'alice', sessionKey: 'login-1' } : null,
 });
+// Pub/Sub stores nothing, so any moment without a subscription loses a message.
+const topics = new Map();
+const live = createRealtime(
+  redisBroker(
+    {
+      async publish(topic, value) {
+        for (const fn of topics.get(topic) ?? []) fn(value);
+      },
+    },
+    {
+      async subscribe(topic, fn) {
+        await new Promise((r) => setTimeout(r, 30));
+        topics.set(topic, (topics.get(topic) ?? new Set()).add(fn));
+      },
+      async unsubscribe(topic, fn) {
+        topics.get(topic).delete(fn);
+      },
+    },
+    console.error,
+  ),
+);
+const rotating = live.routes({ authorize: () => 'alice', maxConnectionMs: 2000 });
 const server = createServer(async (req, res) => {
   if (req.url === '/web.js') {
     res.setHeader('Content-Type', 'text/javascript');
@@ -38,7 +60,7 @@ const server = createServer(async (req, res) => {
       active.delete(abort);
       abort.abort();
     });
-    const response = await routes.GET(
+    const response = await (req.headers.referer?.endsWith('/rotate') ? rotating : routes).GET(
       new Request('http://localhost' + req.url, { headers: req.headers, signal: abort.signal }),
     );
     if (response.status === 200 && !req.url.includes('check=')) {
@@ -89,6 +111,27 @@ try {
     await page.close();
     for (let attempt = 0; active.size && attempt < 100; attempt++) await new Promise((r) => setTimeout(r, 50));
     assert.equal(active.size, 0);
+  }
+  {
+    const page = await browser.newPage();
+    await page.goto(origin + '/rotate');
+    await page.evaluate(() => {
+      window.received = [];
+      window.addEventListener('sonner-ssr:frame', (e) => window.received.push(e.detail.id));
+    });
+    const before = connections;
+    await page.addScriptTag({ content: outputFiles[0].text });
+    while (!topics.get([...topics.keys()][0])?.size) await new Promise((r) => setTimeout(r, 20));
+    const sent = [];
+    for (const end = Date.now() + 9000; Date.now() < end; await new Promise((r) => setTimeout(r, 15)))
+      sent.push(await live.send('alice', { type: 'info', title: 'Message ' + sent.length }));
+    await new Promise((r) => setTimeout(r, 300));
+    const received = await page.evaluate(() => window.received);
+    assert.ok(connections - before >= 4, 'Expected several rotations');
+    assert.deepEqual(received.toSorted(), sent.toSorted());
+    await page.close();
+    for (let i = 0; active.size && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+    console.log('Pub/Sub delivered', sent.length, 'messages once each over', connections - before, 'connections.');
   }
   const context = await browser.newContext();
   context.setDefaultTimeout(8000);

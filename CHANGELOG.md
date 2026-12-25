@@ -3,6 +3,10 @@
 - Add optional [SES and SNS adapters](docs/aws.md), per-recipient preferences, delivery defaults and `notify(userId).via(...)`. AWS clients stay in the server application.
 - Add `init --realtime`, `doctor --realtime` and `notify(recipient)` for authenticated SSE notifications, progress, groups and tenant-aware delivery. The app supplies authentication and audience permissions.
 - Recover recent updates after reconnect, invalidate sessions, and share a connection across compatible tabs with an explicit public session version. Add optional Redis Streams and PostgreSQL adapters alongside memory and Redis Pub/Sub.
+- `webPush(client, subscription, page)` also sends a declarative push message. Browsers that support it show the notification without a service worker, and the others keep working.
+- Add an `sms` adapter for AWS End User Messaging with a maximum price, a lifetime and a trial run. SNS keeps working.
+- The PostgreSQL adapter groups recipients in one transaction, because `NOTIFY` commits them one at a time.
+- `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Keep the ordinary Toaster compatible through a lazy realtime import. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
 
 # 2.5.1

@@ -19,9 +19,13 @@ export async function pool<T>(items: Iterable<T>, size: number, run: (item: T) =
   await Promise.all(Array.from({ length: size }, work));
 }
 /** Try every recipient and return the failures, so one of them cannot leave out the others. */
-export async function publishAll(users: ReadonlyMap<string, Recipient>, publish: (key: string) => unknown) {
+export async function publishAll(
+  users: ReadonlyMap<string, Recipient>,
+  publish: (key: string) => unknown,
+  concurrency = 64,
+) {
   const errors: ChannelError[] = [];
-  await pool(users, 64, async ([key, recipient]) => {
+  await pool(users, concurrency, async ([key, recipient]) => {
     try {
       await publish(key);
     } catch (cause) {

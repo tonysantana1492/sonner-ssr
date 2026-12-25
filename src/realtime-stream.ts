@@ -18,9 +18,13 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   const name = 'sonner-ssr:' + endpoint.href;
   let channel: BroadcastChannel | undefined,
     source: EventSource | undefined,
+    next: EventSource | undefined,
+    old: EventSource | undefined,
     cursor = '',
     closed = false;
-  let timer: ReturnType<typeof setTimeout> | undefined, release: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined,
+    retire: ReturnType<typeof setTimeout> | undefined,
+    release: (() => void) | undefined;
   const abort = new AbortController();
   // An address that never worked gets four more tries. One that did is tried until the page closes.
   let retries = 0,
@@ -29,7 +33,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     if (closed) return;
     closed = true;
     clearTimeout(timer);
-    source?.close();
+    clearTimeout(retire);
+    for (const stream of [source, next, old]) stream?.close();
     channel?.close();
     abort.abort();
     release?.();
@@ -63,26 +68,48 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     if (type === 'message') handlers.message(data);
     if (id) cursor = id;
   }
+  // The old stream may still carry a message sent before the next one was ready. Sequences drop repeats.
+  function promote() {
+    old?.close();
+    clearTimeout(retire);
+    old = source;
+    source = next;
+    next = undefined;
+    retire = setTimeout(() => old?.close(), 1000);
+  }
   function connect() {
     timer = undefined;
     if (closed) return;
+    source = open();
+  }
+  function open() {
     const target = new URL(endpoint);
     if (cursor) target.searchParams.set('after', cursor);
     const current = new EventSource(target);
-    source = current;
     function receive(e: MessageEvent<string>) {
-      if (closed || source !== current) return;
+      if (closed) return;
+      if (current === next) promote();
       channel?.postMessage([e.type, e.data, e.lastEventId]);
       accept(e.type, e.data, e.lastEventId);
     }
     current.onmessage = receive;
     for (const type of ['ready', 'reset', 'revoked']) current.addEventListener(type, receive as EventListener);
+    current.addEventListener('rotate', () => {
+      if (!closed && current === source && !next) next = open();
+    });
     current.onopen = () => {
       retries = 0;
       limit = Infinity;
     };
     current.onerror = (e) => {
-      if (closed || source !== current) return;
+      if (closed) return;
+      // A failed rotation leaves the stream in use alone. One that ends during a rotation has a successor.
+      if (current === source && next) promote();
+      if (current !== source) {
+        if (current === next) next = undefined;
+        current.close();
+        return;
+      }
       if (current.readyState === 2 && retries < limit) {
         source = undefined;
         // Spread the pages of everyone, or they all return in the same instant.
@@ -90,6 +117,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       }
       handlers.error(e);
     };
+    return current;
   }
   async function share() {
     const check = new URL(endpoint);

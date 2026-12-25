@@ -58,6 +58,25 @@ await notify(userId).via('realtime').info('Saved');
 - Successful calls return the card ID. Provider acceptance does not guarantee receipt. For mixed or external delivery, failures reject with an `AggregateError` after the other attempts finish. Each `ChannelError` in `.errors` has `recipient`, `channel` and `cause`. Keep diagnostics private. A job whose external channels failed stays closed. If the browser update failed, call `success`, `error` or `dismiss` again: it repeats only the browser part and never sends a second email or text. Reconcile ambiguous provider failures before retrying. Retrying a whole fan-out can duplicate successful sends. Use an application outbox for durable workflows.
 - Adapters send plain text with the title, text blocks and HTTP(S) links. Supply a trusted `base` for relative links. Use short, non-sensitive messages for SMS. Long SMS may be split and billed in multiple parts.
 
+## SMS with a price limit
+
+SNS is enough for simple texts. For a maximum price per message, a lifetime, a sender pool or a trial run, call AWS End User Messaging directly. Install `@aws-sdk/client-pinpoint-sms-voice-v2` and replace the `sms` adapter in `resolve`.
+
+```ts
+import { PinpointSMSVoiceV2 } from '@aws-sdk/client-pinpoint-sms-voice-v2';
+import { sms } from 'sonner-ssr/channels/aws';
+
+const texts = new PinpointSMSVoiceV2({});
+const adapter = sms(texts, {
+  phoneNumber: user.phone,
+  originationIdentity: process.env.SMS_POOL_ID,
+  maxPrice: '0.05', // US dollars. AWS refuses the message above this
+  timeToLive: 300, // seconds, for codes that expire
+});
+```
+
+`originationIdentity` is a phone number, sender ID or pool of your account. `messageType` is `TRANSACTIONAL` unless you set `PROMOTIONAL`. `configurationSetName` and `protectConfigurationId` name existing AWS settings, and `dryRun: true` validates without sending or charging. Grant `sms-voice:SendTextMessage`.
+
 ## Other SNS destinations
 
 Bind one destination per adapter. Use an E.164 number for `sms`, a standard topic for `sns`, or an existing platform endpoint for `push`. Configure those destinations and subscriptions in AWS first. Use the existing channel API for a single shared topic, so a group does not publish to the same topic once per member.
@@ -75,4 +94,4 @@ const results = await send(notificationJSON, ['sns', 'push']);
 
 Inspect each result's `ok` field. Shared topics should only receive content authorized for all subscribers. SNS here publishes outbound messages. Browser delivery still uses the [SSE endpoint and its broker](realtime.md#brokers-and-recovery).
 
-AWS references include [SES SendEmail](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html) and [SNS Publish](https://docs.aws.amazon.com/sns/latest/api/API_Publish.html).
+AWS references include [SES SendEmail](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html), [SNS Publish](https://docs.aws.amazon.com/sns/latest/api/API_Publish.html) and [SendTextMessage](https://docs.aws.amazon.com/pinpoint/latest/apireference_smsvoicev2/API_SendTextMessage.html).

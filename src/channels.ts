@@ -81,11 +81,31 @@ export function resend(
     if (result.error) throw Error('Email delivery failed');
   });
 }
+/**
+ * Pass the address to open as page and browsers with declarative push show the notification themselves,
+ * even without a service worker. Other browsers read title, body and url in the worker as before.
+ */
 export function webPush<T>(
   client: { sendNotification: (subscription: T, data: string) => Promise<unknown> },
   subscription: T,
+  page?: string,
 ): Adapter {
-  return push((data) => client.sendNotification(subscription, JSON.stringify(data)));
+  if (page !== undefined && !['http:', 'https:'].includes(new URL(page).protocol))
+    throw TypeError('Expected an HTTP(S) page');
+  return push(({ title, body, url }) =>
+    client.sendNotification(
+      subscription,
+      JSON.stringify({
+        ...(page && {
+          web_push: 8030,
+          notification: { title, body, navigate: new URL(url ?? page, page).href },
+        }),
+        title,
+        body,
+        url,
+      }),
+    ),
+  );
 }
 
 type External = Exclude<Channel, 'toast' | 'inbox'>;
@@ -141,7 +161,7 @@ export function createDelivery({ defaults = ['realtime'], base, timeoutMs = 30_0
       users.set(address(user), user);
     }
     if (!external.length) return { users };
-    async function deliver(doc: NotificationJSON, publish: (key: string) => unknown) {
+    async function deliver(doc: NotificationJSON, publish: (key: string) => unknown, concurrency?: number) {
       const message = describe(doc, base);
       const errors: ChannelError[] = [];
       async function one(recipient: Recipient) {
@@ -168,7 +188,10 @@ export function createDelivery({ defaults = ['realtime'], base, timeoutMs = 30_0
         );
       }
       // The browser never waits for a provider, nor a provider for the broker.
-      const [live] = await Promise.all([realtime ? publishAll(users, publish) : [], pool(users.values(), 16, one)]);
+      const [live] = await Promise.all([
+        realtime ? publishAll(users, publish, concurrency) : [],
+        pool(users.values(), 16, one),
+      ]);
       errors.unshift(...live);
       if (errors.length) throw new AggregateError(errors, 'One or more notification deliveries failed');
     }

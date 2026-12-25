@@ -223,6 +223,9 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     console.log('Realtime session:', configured ? 'check your auth callback' : 'connect your session in ' + config);
     if (!read(config).includes('broker'))
       console.warn('Memory delivery works in one runtime. Use a shared broker for multiple workers or replicas.');
+    console.log(
+      'Realtime hosting: serve the site over HTTP/2 or newer. With HTTP/1.1 a browser opens six connections per site across all tabs.',
+    );
   }
   if (command === 'doctor') {
     process.exitCode = Number(

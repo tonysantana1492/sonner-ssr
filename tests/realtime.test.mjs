@@ -315,12 +315,13 @@ test('PostgreSQL replays the latest snapshot per card and releases LISTEN on clo
   let listener;
   const broker = await postgresBroker(
     {
-      async query(sql, [topic, raw]) {
-        assert.match(sql, raw ? /pg_notify/ : /SELECT events/);
-        if (raw) {
-          events.push(JSON.parse(raw));
-          listener({ channel: 'sonner_realtime', payload: topic });
-        }
+      async query(sql, [value]) {
+        if (/pg_notify/.test(sql)) {
+          for (const batch of JSON.parse(value)) {
+            events.push(...batch.events);
+            listener({ channel: 'sonner_realtime', payload: batch.topic });
+          }
+        } else assert.match(sql, /SELECT events/);
         return { rows: [{ events: events.slice() }] };
       },
     },

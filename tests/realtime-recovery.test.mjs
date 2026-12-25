@@ -137,9 +137,10 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
     wake;
   const broker = await postgresBroker(
     {
-      async query(_, [topic, raw]) {
-        if (raw) {
-          events.push({ ...JSON.parse(raw), ...(tail && { prev: tail }) });
+      async query(sql, [value]) {
+        if (/pg_notify/.test(sql)) {
+          const [{ topic, events: added }] = JSON.parse(value);
+          events.push(...added.map((event, i) => (i || !tail ? event : { ...event, prev: tail })));
           tail = events.at(-1).cursor;
           wake({ channel: 'sonner_realtime', payload: topic });
         }
@@ -169,6 +170,80 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
   await again.close();
 });
 
+async function writes(query) {
+  const batches = [];
+  const connection = { async query() {}, on() {}, removeListener() {} };
+  const broker = await postgresBroker(
+    {
+      async query(_, [value]) {
+        const batch = JSON.parse(value);
+        batches.push(batch);
+        await query?.(batch, value);
+        return { rows: [] };
+      },
+    },
+    connection,
+  );
+  return { broker, batches };
+}
+test('PostgreSQL writes a whole group in a few transactions', async () => {
+  const { broker, batches } = await writes(() => sleep(1));
+  const api = createRealtime(broker, { group: () => Array.from({ length: 1200 }, (_, i) => 'u' + i) });
+  await api.notify.group('g').info('Hello');
+  assert.ok(batches.length <= 4, batches.length + ' transactions');
+  assert.equal(new Set(batches.flat().map((x) => x.topic)).size, 1200);
+  // The path that also sends emails uses the same batches.
+  batches.length = 0;
+  const { notify } = defineConfig({
+    auth: () => null,
+    broker,
+    group: () => Array.from({ length: 1200 }, (_, i) => 'u' + i),
+    delivery: createDelivery({ defaults: ['realtime', 'email'], resolve: () => ({ email: null }) }),
+  });
+  await notify.group('g').info('Hello');
+  assert.ok(batches.length <= 4, batches.length + ' transactions');
+});
+test('PostgreSQL keeps the order of a recipient and links the updates of one batch', async () => {
+  const { broker, batches } = await writes(() => sleep(1));
+  await Promise.all(Array.from({ length: 150 }, (_, seq) => broker.publish('a', { id: 'report', seq })));
+  const events = batches.flat().flatMap((x) => x.events);
+  assert.deepEqual(
+    events.map((x) => x.frame.seq),
+    Array.from({ length: 150 }, (_, seq) => seq),
+  );
+  for (const [{ events: rows }] of batches) {
+    assert.ok(rows.length <= 64);
+    rows.forEach((row, i) => {
+      assert.equal(row.prev, rows[i - 1]?.cursor);
+    });
+  }
+});
+test('PostgreSQL rejects only the update it cannot store', async () => {
+  const { broker, batches } = await writes((_, value) => {
+    if (value.includes('\\u0000')) throw Object.assign(Error('unsupported Unicode escape'), { code: '22P05' });
+  });
+  const results = await Promise.allSettled(
+    ['fine', 'bad\0', 'also fine'].map((id, i) => broker.publish('u' + i, { id, seq: 1 })),
+  );
+  assert.deepEqual(
+    results.map((x) => x.status),
+    ['fulfilled', 'rejected', 'fulfilled'],
+  );
+  assert.equal(batches.length, 4);
+});
+test('PostgreSQL reports a lost connection to everyone without repeating the write', async () => {
+  let down = true;
+  const { broker, batches } = await writes(() => {
+    if (down) throw Error('connection terminated');
+  });
+  const results = await Promise.allSettled(['a', 'b'].map((key) => broker.publish(key, { id: 'x', seq: 1 })));
+  assert.ok(results.every((x) => x.status === 'rejected'));
+  assert.equal(batches.length, 1);
+  down = false;
+  await broker.publish('a', { id: 'x', seq: 2 });
+  assert.equal(batches.length, 2);
+});
+
 test('a planned rotation asks the browser to come back at once', async () => {
   const { GET } = createRealtime().routes({ authorize: () => 'u', maxConnectionMs: 1000 });
   const text = await (await GET(new Request('https://app.test/s'))).text();
@@ -176,6 +251,28 @@ test('a planned rotation asks the browser to come back at once', async () => {
   // An unexpected end keeps the normal delay, so an outage does not get a burst of requests.
   assert.ok(initial >= 2000);
   assert.ok(last <= 500);
+});
+
+test('the server announces a rotation before it closes, even without a journal', async () => {
+  const listeners = new Set();
+  const api = createRealtime({
+    publish(_, frame) {
+      for (const fn of listeners) fn(frame);
+    },
+    subscribe(_, fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  });
+  const { GET } = api.routes({ authorize: () => 'u', maxConnectionMs: 1000 });
+  const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+  const read = async () => new TextDecoder().decode((await reader.read()).value);
+  assert.match(await read(), /event: ready/);
+  assert.match(await read(), /event: rotate/);
+  // The old connection still works while the page opens the next one.
+  await api.notify('u').info('During the change');
+  assert.match(await read(), /During the change/);
+  await reader.cancel();
 });
 
 // The client needs a page. Give it one for the length of a test.
@@ -198,6 +295,12 @@ function browser(t) {
     }
     close() {
       this.readyState = 2;
+    }
+    say(type, data = '1', lastEventId = '') {
+      if (this.readyState === 2) return;
+      const event = Object.assign(new Event(type), { data, lastEventId });
+      if (type === 'message') this.onmessage(event);
+      else this.dispatchEvent(event);
     }
   }
   const page = Object.assign(new EventTarget(), {
@@ -271,23 +374,80 @@ test('the tab that serves the others keeps trying even if its first stream fails
     stop();
   }
 });
+const card = (id, title) =>
+  JSON.stringify({
+    id,
+    seq: 1,
+    state: 'message',
+    sentAt: 1,
+    done: true,
+    notification: { version: 1, type: 'info', content: [{ kind: 'title', text: title }] },
+  });
+function rotating(t) {
+  const { sources, window } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const errors = [],
+    frames = [];
+  window.addEventListener('sonner-ssr:frame', (e) => frames.push(e.detail.id));
+  const stop = connectRealtime(undefined, (e) => errors.push(e));
+  sources[0].open();
+  sources[0].say('ready');
+  sources[0].say('rotate');
+  return { sources, errors, frames, stop };
+}
+test('a rotation opens the next stream first and shows each message once', (t) => {
+  const { sources, errors, frames, stop } = rotating(t);
+  assert.equal(sources.length, 2);
+  sources[0].say('message', card('a', 'Before'));
+  sources[1].open();
+  sources[1].say('ready');
+  // One message can come through both, or still be on its way through the old one.
+  sources[1].say('message', card('b', 'Both'));
+  sources[0].say('message', card('b', 'Both'));
+  sources[0].say('message', card('c', 'Late'));
+  assert.deepEqual(frames, ['a', 'b', 'c']);
+  t.mock.timers.tick(2000);
+  assert.equal(sources[0].readyState, 2);
+  assert.equal(sources[1].readyState, 1);
+  sources[1].say('message', card('d', 'After'));
+  assert.deepEqual(frames, ['a', 'b', 'c', 'd']);
+  assert.equal(sources.length, 2);
+  assert.deepEqual(errors, []);
+  sources[1].say('rotate');
+  assert.equal(sources.length, 3);
+  stop();
+  assert.ok(sources.every((x) => x.readyState === 2));
+});
+test('a rotation that cannot open the next stream keeps the current one', (t) => {
+  const { sources, frames, stop } = rotating(t);
+  sources[1].fail();
+  sources[0].say('message', card('a', 'Still here'));
+  assert.deepEqual(frames, ['a']);
+  sources[0].fail();
+  t.mock.timers.tick(2000);
+  assert.equal(sources.length, 3);
+  stop();
+});
+test('the next stream takes over if the old one ends before it is ready', (t) => {
+  const { sources, errors, frames, stop } = rotating(t);
+  sources[0].fail();
+  t.mock.timers.tick(45_000);
+  assert.equal(sources.length, 2);
+  sources[1].open();
+  sources[1].say('message', card('a', 'Arrived'));
+  assert.deepEqual(frames, ['a']);
+  assert.deepEqual(errors, []);
+  // It is now the only one, so its own failure is a real outage.
+  sources[1].fail();
+  t.mock.timers.tick(2000);
+  assert.equal(sources.length, 3);
+  assert.equal(errors.length, 1);
+  stop();
+});
 test('a card that is still open outlives hundreds of finished ones', (t) => {
   const { sources } = browser(t);
   const stop = connectRealtime();
-  const show = (id, title) =>
-    sources[0].onmessage(
-      Object.assign(new Event('message'), {
-        lastEventId: '',
-        data: JSON.stringify({
-          id,
-          seq: 1,
-          state: 'message',
-          sentAt: 1,
-          done: true,
-          notification: { version: 1, type: 'info', content: [{ kind: 'title', text: title }] },
-        }),
-      }),
-    );
+  const show = (id, title) => sources[0].say('message', card(id, title));
   show('open-card', 'Still open');
   for (let i = 0; i < 300; i++) {
     show('short-' + i, 'Short');

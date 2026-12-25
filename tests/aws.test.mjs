@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDelivery, createNotifier, ChannelError } from 'sonner-ssr/channels';
-import { ses, sns } from 'sonner-ssr/channels/aws';
+import { ses, sms, sns } from 'sonner-ssr/channels/aws';
 import { defineConfig, createRealtime } from 'sonner-ssr/realtime/server';
 import { template } from 'sonner-ssr/designer';
 
@@ -193,4 +193,53 @@ test('an unavailable realtime broker cannot suppress a selected email', async ()
     (e) => e.errors.length === 1 && e.errors[0].channel === 'realtime' && e.errors[0].cause.message === 'offline',
   );
   assert.deepEqual(sent, ['u']);
+});
+
+test('End User Messaging sends one text with its price limit and lifetime', async () => {
+  const calls = [];
+  const client = { sendTextMessage: async (input) => calls.push(input) };
+  const msg = { title: 'Code', body: 'Expires soon', links: [] };
+  await sms(client, { phoneNumber, originationIdentity: 'pool-1' })(msg);
+  await sms(client, {
+    phoneNumber,
+    originationIdentity: 'pool-1',
+    messageType: 'PROMOTIONAL',
+    maxPrice: '0.05',
+    timeToLive: 300,
+    configurationSetName: 'events',
+    protectConfigurationId: 'protect-1',
+    dryRun: true,
+  })(msg);
+  const common = {
+    DestinationPhoneNumber: phoneNumber,
+    OriginationIdentity: 'pool-1',
+    MessageBody: 'Code\nExpires soon',
+  };
+  assert.deepEqual(calls, [
+    { ...common, MessageType: 'TRANSACTIONAL' },
+    {
+      ...common,
+      MessageType: 'PROMOTIONAL',
+      MaxPrice: '0.05',
+      TimeToLive: 300,
+      ConfigurationSetName: 'events',
+      ProtectConfigurationId: 'protect-1',
+      DryRun: true,
+    },
+  ]);
+  calls.length = 0;
+  for (const wrong of [
+    { phoneNumber: '555' },
+    { originationIdentity: '' },
+    { maxPrice: '1' },
+    { maxPrice: 0.05 },
+    { timeToLive: 4 },
+    { timeToLive: 1.5 },
+  ])
+    await assert.rejects(sms(client, { phoneNumber, originationIdentity: 'pool-1', ...wrong })(msg), TypeError);
+  await assert.rejects(
+    sms(client, { phoneNumber, originationIdentity: 'pool-1' })({ ...msg, body: 'a'.repeat(1601) }),
+    RangeError,
+  );
+  assert.equal(calls.length, 0);
 });

@@ -48,9 +48,9 @@ for (const [file, name] of entries) {
       sonner: 8600,
       'studio-client': 20100,
       server: 7650,
-      'realtime-server': 7300,
+      'realtime-server': 7900,
       'realtime-client': 20100,
-      'channels-aws': 1100,
+      'channels-aws': 1250,
     }[name] ?? 4096;
   if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
 }

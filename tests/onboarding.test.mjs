@@ -190,7 +190,9 @@ test('realtime init configures one host, refuses conflicting routes and preserve
     const updated = app.layout();
     assert.equal(updated.match(/ realtime/g).length, 1);
     assert.match(updated, /presets.css/);
-    assert.equal(app.run('doctor', '--realtime').status, 1);
+    const unfinished = app.run('doctor', '--realtime');
+    assert.equal(unfinished.status, 1);
+    assert.match(unfinished.stdout, /HTTP\/2/);
     const config = join(app.cwd, 'sonner.config.ts');
     const route = join(app.cwd, 'app/api/sonner-ssr/realtime/route.ts');
     assert.match(readFileSync(route, 'utf8'), /\.\.\/\.\.\/\.\.\/\.\.\/sonner.config/);

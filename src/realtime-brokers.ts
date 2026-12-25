@@ -8,6 +8,8 @@ export type Resume = {
   error(error: unknown): void;
 };
 export interface RealtimeBroker {
+  /** Recipients of a group published at the same time, 64 by default. Raise it if publish groups its writes. */
+  concurrency?: number;
   publish(recipient: string, frame: Frame): void | Promise<void>;
   subscribe(recipient: string, listener: Listener, resume?: Resume): Cleanup | Promise<Cleanup>;
 }
@@ -261,6 +263,63 @@ export const postgresSchema = `CREATE TABLE IF NOT EXISTS sonner_realtime (
   topic text PRIMARY KEY, events jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
 )`;
 type Stored = Entry & { prev?: string | null };
+const batchSize = 500;
+// NOTIFY holds a database-wide lock until its transaction is on disk, so one transaction per recipient
+// queues the whole server. Updates that arrive during a write leave together in the next one.
+function batched(write: (batch: string) => Promise<unknown>) {
+  type Item = { key: string; cursor: string; frame: string; resolve(): void; reject(error: unknown): void };
+  const queue: Item[] = [];
+  let busy = false;
+  // A row cannot change twice in one statement: the updates of a recipient travel together, in order.
+  function send(items: Item[]) {
+    const topics = new Map<string, { events: string[]; prev: string }>();
+    for (const { key, cursor, frame } of items) {
+      const topic = topics.get(key) ?? { events: [], prev: '' };
+      topics.set(key, topic);
+      topic.events.push('{"cursor":"' + cursor + '",' + topic.prev + '"frame":' + frame + '}');
+      topic.prev = '"prev":"' + cursor + '",';
+    }
+    return write(
+      '[' + Array.from(topics, ([key, { events }]) => `{"topic":${JSON.stringify(key)},"events":[${events}]}`) + ']',
+    );
+  }
+  function take() {
+    const seen = new Map<string, number>();
+    let size = 0,
+      count = 0;
+    for (const { key, frame } of queue) {
+      const n = (seen.get(key) ?? 0) + 1;
+      size += frame.length;
+      if (count === batchSize || n > 64 || (count && size > 1 << 20)) break;
+      seen.set(key, n);
+      count++;
+    }
+    return queue.splice(0, count);
+  }
+  async function drain() {
+    await null;
+    while (queue.length) {
+      const items = take();
+      try {
+        await send(items);
+        for (const item of items) item.resolve();
+      } catch (error) {
+        // The database refused some value and stored nothing. Any other failure may have been stored.
+        if (items.length > 1 && /^(22|23|54)/.test(String((error as { code?: unknown } | null)?.code)))
+          for (const item of items) await send([item]).then(item.resolve, item.reject);
+        else for (const item of items) item.reject(error);
+      }
+    }
+    busy = false;
+  }
+  return (key: string, frame: Frame) =>
+    new Promise<void>((resolve, reject) => {
+      queue.push({ key, cursor: crypto.randomUUID(), frame: JSON.stringify(frame), resolve, reject });
+      if (busy) return;
+      busy = true;
+      void drain();
+    });
+}
 export async function postgresBroker(
   db: { query(sql: string, params: string[]): Promise<{ rows: { events: Stored[]; tail?: string | null }[] }> },
   connection: {
@@ -278,16 +337,21 @@ export async function postgresBroker(
   connection.on('notification', receive);
   const broker = journalBroker(
     'postgres:' + namespace,
-    async (key, frame) => {
-      await db.query(
-        `INSERT INTO sonner_realtime(topic,events) VALUES ($1, jsonb_build_array($2::jsonb))
+    // Every process locks the rows in the same order, so two groups cannot block each other.
+    batched((batch) =>
+      db.query(
+        `INSERT INTO sonner_realtime(topic,events)
+        SELECT topic, events FROM jsonb_to_recordset($1::jsonb) AS batch(topic text, events jsonb) ORDER BY topic
         ON CONFLICT(topic) DO UPDATE SET updated_at=now(), events=
-        (CASE WHEN sonner_realtime.updated_at <= now() - interval '5 minutes' THEN '[]'::jsonb WHEN jsonb_array_length(sonner_realtime.events)>=64 THEN sonner_realtime.events - 0
-        ELSE sonner_realtime.events END) || jsonb_build_array((excluded.events->0) || jsonb_build_object('prev', sonner_realtime.events->-1->>'cursor'))
+        jsonb_path_query_array(
+          CASE WHEN sonner_realtime.updated_at <= now() - interval '5 minutes' THEN '[]'::jsonb ELSE sonner_realtime.events END,
+          '$[$drop to last]',
+          jsonb_build_object('drop', greatest(0, jsonb_array_length(sonner_realtime.events) + jsonb_array_length(excluded.events) - 64))
+        ) || jsonb_set(excluded.events, '{0,prev}', coalesce(sonner_realtime.events->-1->'cursor', 'null'))
         RETURNING pg_notify('sonner_realtime', topic)`,
-        [key, JSON.stringify({ cursor: crypto.randomUUID(), frame })],
-      );
-    },
+        [batch],
+      ),
+    ),
     async (key) => {
       const [row] = (
         await db.query(
@@ -312,6 +376,7 @@ export async function postgresBroker(
   );
   return {
     ...broker,
+    concurrency: batchSize,
     async close() {
       connection.removeListener('notification', receive);
       await connection.query('UNLISTEN sonner_realtime');
