@@ -1,9 +1,11 @@
 'use client';
 import { createFlash } from './create-flash.js';
 import { emit } from './emit.js';
+import { loadCards } from './card-loader.js';
 import {
   composeNotification,
   parseNotification,
+  notificationDescription,
   notificationTitle,
   type MessageInput,
   type NotificationJSON,
@@ -15,6 +17,19 @@ import type { payload } from './channels.js';
 export const inboxChannel = ({ notification, title, body }: ReturnType<typeof payload>) =>
   emit('delivered', createFlash(notification.type, title, body ? { description: body.slice(0, 480) } : {}));
 type Entry = { queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
+/** The card, or its text when the code that draws cards did not load. */
+const show = (doc: NotificationJSON) =>
+  loadCards().then(
+    () => toast.send(doc),
+    () => {
+      const { sticky, duration } = doc.behavior ?? {};
+      return toast[doc.type](notificationTitle(doc), {
+        ...(doc.id && { id: doc.id }),
+        description: notificationDescription(doc),
+        ...(sticky ? { duration: Infinity } : duration && { duration }),
+      });
+    },
+  );
 export interface QueueSettings {
   /** Keeps apart the messages of each account. Tabs with the same scope show a message once. */
   scope: string;
@@ -27,7 +42,7 @@ export interface QueueSettings {
   onError?: (error: unknown) => void;
 }
 /** Groups messages, and waits while the reader types, is on another tab or has no connection. */
-export function createQueue({ scope, persist = false, delay = 350, deliver = toast.send, onError }: QueueSettings) {
+export function createQueue({ scope, persist = false, delay = 350, deliver = show, onError }: QueueSettings) {
   if (!scope.trim() || !Number.isFinite(delay) || delay < 0) throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
   const key = 'sonner-ssr:claims:' + scope;

@@ -1,6 +1,6 @@
 import { defaultsFor, loadCards, loadedCards, type Cards } from './card-loader.js';
 import { documentText, type Durations, type Flash } from './core.js';
-import type { MessageInput, NotificationJSON } from './json.js';
+import type { NotificationJSON } from './json.js';
 import { toast, type ToastOptions } from './renderer.js';
 
 export interface ReceiveOptions {
@@ -30,15 +30,7 @@ function show(event: Flash, { translate, durations }: ReceiveOptions, card?: Not
   const { id, type, toasterId, title, description } = cards ? event : outline(event, card);
   const localize = (text: string) => translate?.(text, event.metadata) ?? text;
   const message = { type, title: localize(title), ...(description && { description: localize(description) }) };
-  const doc: MessageInput | NotificationJSON | undefined =
-    cards &&
-    (card ??
-      cards.readCard(event) ??
-      // A Toaster with a design draws plain messages as cards.
-      (defaultsFor(toasterId)?.appearance && message));
-  // The id in the document names the card, so sending it again updates that card.
-  if (cards && doc) cards.showCard(doc, { event: doc.id ? { ...event, id: doc.id } : event, durations });
-  else
+  if (!cards?.receiveCard(event, message, durations, card))
     toast[type](message.title, {
       id,
       toasterId,

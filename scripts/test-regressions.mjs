@@ -88,7 +88,7 @@ const lazy = await build({
     contents: `
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
-import { FlashReceiver, toast, Toaster } from './dist/index.js';
+import { createQueue, FlashReceiver, toast, Toaster } from './dist/index.js';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/create-flash.js';
 import { composeNotification, encodeNotification, notificationTitle } from './dist/json.js';
@@ -98,6 +98,7 @@ window.diagnostics = [];
 window.addEventListener('sonner-ssr:diagnostic', (event) => window.diagnostics.push(event.detail));
 Object.assign(window, {
   deliver,
+  createQueue,
   lazyToast: toast,
   lazyRender: (receives) => root.render([h(Toaster, { key: 1 }), receives && h(FlashReceiver, { key: 2, secure: false })]),
   createFlash,
@@ -471,6 +472,121 @@ const tests = {
     const shown = await page.evaluate(() => texts());
     assert.equal(shown.length, 1);
     assert.match(shown[0], /Ready/);
+  },
+  async 'a card that waits for its code leaves newer toasts alone'(page) {
+    await page.reload();
+    let answer;
+    const asked = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await page.route(cardFile, async (route) => {
+      await asked;
+      await route.continue();
+    });
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(() => {
+      const working = (id) =>
+        lazyToast.send({ id, type: 'info', title: 'Working on ' + id, behavior: { sticky: true } });
+      const same = { type: 'info', title: 'Sent twice', behavior: { sticky: true } };
+      window.sent = [working('export'), working('upload'), lazyToast.send(same), lazyToast.send(same)];
+      lazyToast.success('Export ready', { id: 'export', duration: 60000 });
+      lazyToast.dismiss('upload');
+    });
+    answer();
+    const ids = await page.evaluate(() => Promise.all(sent));
+    assert.deepEqual(ids.slice(0, 2), ['export', 'upload']);
+    await page.waitForFunction(() => texts().length === 3);
+    await page.waitForTimeout(200);
+    const shown = await page.evaluate(() => texts().sort());
+    assert.match(shown[2], /Export ready/);
+    assert.deepEqual(
+      shown.map((text) => /Sent twice|Export ready/.exec(text)?.[0]),
+      ['Sent twice', 'Sent twice', 'Export ready'],
+    );
+  },
+  async 'the queue shows the text when the card code does not load'(page) {
+    await page.reload();
+    await page.route(cardFile, (route) => route.abort());
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(() =>
+      createQueue({ scope: 'orders', delay: 10 }).send(
+        { type: 'error', title: 'Payment failed', description: 'Try another card', behavior: { sticky: true } },
+        { critical: true },
+      ),
+    );
+    await page.waitForFunction(() => texts().length === 1);
+    assert.match((await page.evaluate(() => texts()))[0], /Payment failed.*Try another card/);
+  },
+  async 'a text that does not fit in a card still shows'(page) {
+    const result = await page.evaluate(async () => {
+      const { success } = createServer({ secure: false }).toast;
+      await success('Saved', { description: 'a'.repeat(400) });
+      arrive();
+      const translate = (text) => text + 'b'.repeat(100);
+      render([
+        h('h1', { key: 0 }, 'My app'),
+        h(Toaster, { key: 1, appearance: { preset: 'solid' } }),
+        h(FlashReceiver, { key: 2, secure: false, translate }),
+      ]);
+      await until(() => cards().length);
+      return { app: !!document.querySelector('h1'), text: cards()[0]?.textContent.includes('a'.repeat(400) + 'b') };
+    });
+    assert.deepEqual(result, { app: true, text: true });
+  },
+  async 'cards follow the duration of toastOptions'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(Toaster, { toastOptions: { duration: 700 }, durations: { info: 60000 }, duration: 60000 }));
+      await sleep(50);
+      toast.info('Plain');
+      await toast.send({ type: 'info', title: 'Card' });
+      await until(() => cards().length === 2);
+      await sleep(1450);
+      return cards().length;
+    });
+    assert.equal(left, 0);
+  },
+  async 'the Toaster decides the theme of a card, not the page'(page) {
+    const surfaces = await page.evaluate(async () => {
+      document.documentElement.dataset.theme = 'dark';
+      const found = {};
+      for (const theme of ['light', 'dark'])
+        for (const preset of ['solid', 'glass']) {
+          const stop = mount(h(Toaster, { theme, appearance: { preset } }));
+          await sleep(50);
+          const own = theme === 'light' ? 'dark' : 'light';
+          await toast.send({ type: 'info', title: 'Card' });
+          await toast.send({ type: 'info', title: 'Own', appearance: { preset, theme: own } });
+          await until(() => cards().length === 2);
+          const value = (el, name) => getComputedStyle(el).getPropertyValue(name).trim();
+          found[theme + ' ' + preset] = [...cards()]
+            .reverse()
+            .map((el) => value(el, '--surface') + value(el, '--demo-bg'));
+          stop();
+          toast.dismiss();
+          await until(() => !toast.getToasts().length);
+          await sleep(450);
+        }
+      delete document.documentElement.dataset.theme;
+      return found;
+    });
+    const [light, dark] = surfaces['light solid'];
+    assert.match(light, /^#fff/);
+    assert.match(dark, /^#232427/);
+    assert.deepEqual(surfaces['dark solid'], [dark, light]);
+    const [lightGlass, darkGlass] = surfaces['light glass'];
+    assert.match(lightGlass, /#ffffff80/);
+    assert.match(darkGlass, /#13132885/);
+    assert.deepEqual(surfaces['dark glass'], [darkGlass, lightGlass]);
+  },
+  async 'the history keeps a card whose id has a dot'(page) {
+    const listed = await page.evaluate(async () => {
+      render([h(Toaster, { key: 1 }), h(NotificationCenter, { key: 2 })]);
+      await sleep(50);
+      await toast.send({ id: 'order.42', type: 'info', title: 'Order shipped' });
+      await sleep(150);
+      return document.querySelector('.ssr-center').textContent.includes('Order shipped');
+    });
+    assert.equal(listed, true);
   },
   async 'toast.send rejects an invalid card'(page) {
     const result = await page.evaluate(async () => {

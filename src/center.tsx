@@ -22,6 +22,9 @@ type Props = {
 };
 /** The same words with other numbers are progress, not news. */
 const words = (title: string) => title.replace(/\d+/g, '0');
+// The id of a card can have a dot, which the id of a plain message cannot.
+const listable = (event?: Flash) =>
+  /^[\w.-]{1,128}$/.test(String(event?.id)) && isFlash({ ...event, id: 'card' }, event?.issuedAt);
 function merge(entries: Entry[], entry: Entry) {
   const old = entries.find((x) => x.event.id === entry.event.id);
   if (old && entry.seq !== undefined && old.seq !== undefined) {
@@ -53,11 +56,11 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
       try {
         const saved = JSON.parse(sessionStorage.getItem(key) ?? '[]');
         if (Array.isArray(saved))
-          set(saved.filter((x) => typeof x?.read === 'boolean' && isFlash(x.event, x.event?.issuedAt)).slice(0, max));
+          set(saved.filter((x) => typeof x?.read === 'boolean' && listable(x.event)).slice(0, max));
       } catch {}
     readySet(true);
     function add(event: Flash, frame?: Partial<Entry>) {
-      if (isFlash(event, event?.issuedAt)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));
+      if (listable(event)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));
     }
     const deliver = (e: Event) => add((e as CustomEvent<Flash>).detail);
     const receive = (e: Event) => {

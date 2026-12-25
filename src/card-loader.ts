@@ -28,6 +28,8 @@ export interface Defaults {
   appearance?: Appearance | undefined;
   durations?: Durations | undefined;
   duration?: number | undefined;
+  /** Its duration comes first, as in a plain toast. */
+  toastOptions?: { duration?: number | undefined } | undefined;
 }
 const defaults = new Map<string | undefined, Defaults>();
 /** Returns the function that removes them, unless another Toaster replaced them. */

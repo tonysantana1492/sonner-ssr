@@ -16,7 +16,7 @@ import {
 import { createPortal } from 'react-dom';
 import css from './renderer-css.js';
 // Do not import client.ts here. The receiver would reach the first download of every application.
-import { loadCards, setDefaults, type Appearance, type Cards } from './card-loader.js';
+import { loadCards, setDefaults, type Appearance } from './card-loader.js';
 import { buzz, news } from './haptics.js';
 import type { MessageInput, NotificationJSON } from './json.js';
 import type { RealtimeOption } from './realtime-stream.js';
@@ -175,6 +175,8 @@ function observe(type: Kind | 'dismiss', id: ID) {
 // Store only bounded scalar summaries. DOM nodes, callbacks and JSX must be collectable.
 const history = new Map<ID, ToastT>();
 const scalar = (value: Content) => (typeof value === 'string' || typeof value === 'number' ? value : undefined);
+// Cards of toast.send whose code is still on its way. A later toast or dismiss with the same id takes them out.
+const pending = new Map<ID, unknown>();
 const send =
   (type: Kind) =>
   (title: Content, opts: ToastOptions = {}, jsx?: ReactNode) => {
@@ -184,6 +186,7 @@ const send =
     const old = items.find((x) => x.id === id && !x.removed);
     const kept = !opts.replace && !old?.replace && old;
     const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? {} };
+    pending.delete(id);
     history.delete(id);
     history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
     if (history.size > 100) history.delete(history.keys().next().value ?? id);
@@ -278,15 +281,17 @@ export const toast = Object.assign(send('message'), {
   },
   /** Show a card, or update the one with its id. Its code loads the first time. Rejects when the card is not valid. */
   async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
-    let cards: Cards;
-    try {
-      cards = await loadCards();
-    } catch (error) {
-      if (!('title' in card)) throw error;
-      const { type, title, id, description } = card;
-      return send(type)(title, { id, description } as ToastOptions);
-    }
-    return cards.sendCard(card, options);
+    const id: ID = card.id ?? 'auto-' + ++serial;
+    const turn = {};
+    pending.set(id, turn);
+    let failure: unknown;
+    const cards = await loadCards().catch((error) => {
+      failure = error;
+    });
+    if (pending.get(id) !== turn) return id;
+    if (cards) return cards.sendCard(card, options);
+    if (!('title' in card)) throw failure;
+    return send(card.type)(card.title, { id, description: card.description });
   },
   getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
@@ -299,6 +304,8 @@ export const toast = Object.assign(send('message'), {
   },
   dismiss(target?: ID | { id: ID }) {
     const id = typeof target === 'object' ? target.id : target;
+    if (id === undefined) pending.clear();
+    else pending.delete(id);
     for (const item of items) if (id === undefined || item.id === id) expire(item);
     return id ?? 'all';
   },
@@ -676,12 +683,11 @@ function useMedia(query: string | false) {
 export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, ...rest }: ToasterProps) {
   const compact = useMedia(!!mobile && '(max-width: ' + mobileBreakpoint + 'px)');
   const props = { ...rest, ...(compact && mobile) };
-  const { id, durations, duration } = props;
   // A receiver of the same commit runs after this and finds them.
   useLayoutEffect(() => {
     if (appearance) loadCards().catch(() => {});
-    return setDefaults(id, { appearance, durations, duration });
-  }, [id, appearance, durations, duration]);
+    return setDefaults(props.id, { ...props, appearance });
+  });
   useRealtime(realtime);
   const { anchor, held } = useModalHost(props.id !== undefined);
   const host = held === true ? false : held;

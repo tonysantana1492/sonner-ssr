@@ -151,7 +151,11 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         '$1$2sonner-ssr$2',
       );
       if (updated === code) continue;
-      if (/^\s*['"]use server['"]/.test(code)) external.push(file);
+      // A file of actions, or a component with an action inside that imports the toast.
+      const action =
+        /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use server['"]/.test(code) ||
+        (/^\s*['"]use server['"]/m.test(code) && /\{[^}]*\btoast\b[^}]*\}\s*from\s*['"]sonner['"]/.test(code));
+      if (action) external.push(file);
       else migrations.set(file, updated);
     }
   if (external.length)
@@ -173,6 +177,58 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .map((path) => relative('', path))
       .find(existsSync);
   }
+  /** The local names of a file, and where each one comes from. */
+  function imports(code) {
+    const found = [];
+    for (const [, clause, from] of code.matchAll(
+      /\bimport\s*(?!type\s+[\w{*])([\w$*{][^'";]*?)\s*from\s*['"]([^'"]+)['"]/g,
+    )) {
+      const [, first, members = ''] = clause.match(/^([^{]*)(?:\{([^}]*)\})?/);
+      const main = first.replace(/,\s*$/, '').trim();
+      if (/^[\w$]+$/.test(main)) found.push({ name: 'default', local: main, from });
+      for (const member of members.split(',')) {
+        const [name, local = name] = member.trim().split(/\s+as\s+/);
+        if (name && !/^type\s/.test(name)) found.push({ name, local, from });
+      }
+    }
+    return found;
+  }
+  const mounted = (code, local) => new RegExp('<' + local.replaceAll('$', '\\$') + '(?=[\\s/>])').test(code);
+  /** The file that defines a name, through the index files on the way. */
+  function origin(file, name, seen = new Set()) {
+    if (!file || seen.has(file)) return;
+    seen.add(file);
+    const code = content(file);
+    for (const [, members, from] of code.matchAll(/\bexport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g))
+      for (const member of members.split(',')) {
+        const [inner, outer = inner] = member.trim().split(/\s+as\s+/);
+        if (outer === name) return origin(source(file, from), inner, seen);
+      }
+    if (name === 'default' || new RegExp('\\bexport\\b[^;=(]*\\b' + name.replaceAll('$', '\\$') + '\\b').test(code))
+      return file;
+    for (const [, from] of code.matchAll(/\bexport\s*\*\s*from\s*['"]([^'"]+)['"]/g)) {
+      const found = origin(source(file, from), name, seen);
+      if (found) return found;
+    }
+  }
+  /** What a component of the project mounts, itself or through others: 'next', 'browser' or 'sonner'. */
+  const reached = new Set();
+  function renders(file, seen = new Set()) {
+    if (!file || seen.has(file)) return;
+    seen.add(file);
+    reached.add(file);
+    const code = content(file);
+    // import { Toaster } from 'x', and export { Toaster } from 'x' in a file that only passes it on.
+    if (/\bexport\s*\{[^}]*\bToaster\b[^}]*\}\s*from\s*['"]sonner-ssr['"]/.test(code)) return 'browser';
+    for (const { name, local, from } of imports(code)) {
+      if (!mounted(code, local) && !new RegExp('\\bexport\\s*\\{[^}]*\\b' + local + '\\b').test(code)) continue;
+      if (name === 'Toaster' && from === 'sonner-ssr/next') return 'next';
+      if (name === 'Toaster' && from === 'sonner-ssr') return 'browser';
+      if (name === 'Toaster' && from === 'sonner') return external.push(file) && 'sonner';
+      const found = renders(origin(source(file, from), name), seen);
+      if (found) return found;
+    }
+  }
   const receivers = [],
     deliveryAdapters = [],
     toasters = [],
@@ -188,24 +244,18 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       ['FlashReceiver', receivers],
       ['ToasterServerRegister', legacy],
     ]);
-    // A Toaster of another library does not show our messages. One of the project can wrap either.
-    for (const [, members, from] of code.matchAll(/import\s*(?:type\s*)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)) {
-      const local = members.match(/(?:^|,)\s*(?:\w+\s+as\s+)?(Toaster)\s*(?:,|$)/);
-      if (!local || /^sonner(-ssr)?($|\/)/.test(from)) continue;
-      const wrapper = source(file, from);
-      const inside = wrapper && content(wrapper);
-      if (wrapper && /from\s*['"]sonner['"]/.test(inside)) external.push(wrapper);
-      else if (wrapper ? !/from\s*['"]sonner-ssr['"/]/.test(inside) : !/^[@~#.]/.test(from)) mounts.delete('Toaster');
-      else if (!wrapper) console.warn('Check that Toaster from', from, 'renders the one of sonner-ssr:', file);
-      // The Toaster of Next.js receives too. The files of the app folder count on their own.
-      else if (/from\s*['"]sonner-ssr\/next['"]/.test(inside) && !files.includes(wrapper))
-        mounts.set('Toaster', receivers);
-    }
-    for (const [, members, entry] of code.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]sonner-ssr(\/next)?['"]/g)) {
-      for (const member of members.split(',')) {
-        const [name, local = name] = member.trim().split(/\s+as\s+/);
-        if (name === 'Toaster') mounts.set(local, entry ? receivers : toasters);
-        else if (name === 'FlashReceiver') mounts.set(local, entry ? receivers : deliveryAdapters);
+    for (const { name, local, from } of imports(code)) {
+      const ours = /^sonner-ssr(\/next)?$/.exec(from);
+      if (ours && name === 'Toaster') mounts.set(local, ours[1] ? receivers : toasters);
+      else if (ours && name === 'FlashReceiver') mounts.set(local, ours[1] ? receivers : deliveryAdapters);
+      else if (from !== 'sonner' && mounted(code, local)) {
+        const inner = origin(source(file, from), name);
+        const kind = renders(inner);
+        if (kind) mounts.set(local, kind === 'next' ? receivers : toasters);
+        // A Toaster of another library does not show our messages.
+        else if (local === 'Toaster' && (inner || !/^[@~#.]/.test(from))) mounts.delete(local);
+        else if (local === 'Toaster')
+          console.warn('Check that Toaster from', from, 'renders the one of sonner-ssr:', file);
       }
     }
     for (const hit of code.matchAll(/<([A-Za-z_$][\w$]*)(?=[\s/>])|self\.__toasts\b|\bredirect\s*\(/g)) {
@@ -215,6 +265,9 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       if (hit[1] === 'FlashReceiver') bare.add(path);
     }
   }
+  // What another component mounts counts where that component is used.
+  for (const list of [receivers, toasters])
+    list.splice(0, list.length, ...list.filter((path) => !reached.has(path.replace(/:\d+$/, ''))));
   // An explicit delivery adapter can coexist with a server receiver (for example in an unused recipe).
   // If it is the only integration, do not silently install a competing receiver.
   if (deliveryAdapters.length) {
@@ -249,7 +302,10 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     );
   if (receivers.length > 1) console.warn('Possible duplicate receivers:', ...receivers);
   if (external.length)
-    stop('Run npx sonner-ssr migrate to move this project from Sonner. It is still used in ' + external.join(', '));
+    stop(
+      'Run npx sonner-ssr migrate to move this project from Sonner. It is still used in ' +
+        [...new Set(external)].join(', '),
+    );
   const extension = /\.tsx?$/.test(layout) ? 'ts' : 'js';
   const routeBase = join(app, 'api', 'sonner-ssr', 'realtime', 'route');
   const selectFile = (base) =>
@@ -295,6 +351,22 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     let updated = page;
     if (!receivers.length) {
       const component = toasters.length ? 'FlashReceiver' : 'Toaster';
+      // One more Toaster would show each toast twice. Tests and stories draw their own.
+      const unplaced = toasters.length
+        ? []
+        : scan('.').filter(
+            (file) =>
+              !reached.has(file) &&
+              !/(^|\/)(tests?|__tests__|stories|e2e)\/|\.(test|spec|stories)\./.test(file) &&
+              renders(file),
+          );
+      if (unplaced.length)
+        stop(
+          'No files changed. Check where the Toaster of ' +
+            unplaced.join(', ') +
+            ' is mounted. If it is in every page, add FlashReceiver from sonner-ssr/next to ' +
+            layout,
+        );
       // The layout can have a Toaster of another library.
       const local = component === 'Toaster' && /\bToaster\b/.test(page) ? 'SonnerToaster' : component;
       if (
@@ -315,18 +387,22 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     if (realtime) {
       if (!hasReceiver) {
         const candidates = [];
-        for (const [, names, from] of updated.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)) {
-          // The wrapper of shadcn/ui passes its props on, so the setting goes on the Toaster of the layout.
-          const wrapper = !/^sonner-ssr(\/next)?$/.test(from) && source(layout, from);
-          if (wrapper === undefined || (wrapper && !/from\s*['"]sonner-ssr['"/]/.test(content(wrapper)))) continue;
-          if (wrapper && /\bToaster\b/.test(names) && !/<\w+\b[^<]*\{\s*\.\.\.\w+\s*\}/.test(content(wrapper)))
-            stop('No files changed. Pass the props of Toaster on, or add realtime to it, in ' + wrapper);
-          for (const item of names.split(',')) {
-            const [name, local = name] = item.trim().split(/\s+as\s+/);
-            if (name === 'Toaster' && /^[A-Za-z_]\w*$/.test(local))
-              for (const match of updated.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g')))
-                candidates.push(match);
+        for (const { name, local, from } of imports(updated)) {
+          if (!mounted(updated, local)) continue;
+          if (name !== 'Toaster' || !/^sonner-ssr(\/next)?$/.test(from)) {
+            const wrapper = origin(source(layout, from), name);
+            if (!renders(wrapper)) continue;
+            // The wrapper of shadcn/ui passes its props on, so the setting goes on the Toaster of the layout.
+            const code = content(wrapper);
+            const passes = imports(code).some(
+              (inner) =>
+                inner.name === 'Toaster' &&
+                inner.from.startsWith('sonner-ssr') &&
+                new RegExp('<' + inner.local + '\\b[^<]*\\{\\s*\\.\\.\\.\\w+\\s*\\}').test(code),
+            );
+            if (!passes) stop('No files changed. Pass the props of Toaster on, or add realtime to it, in ' + wrapper);
           }
+          for (const match of updated.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g'))) candidates.push(match);
         }
         if (candidates.length !== 1)
           stop('Enable realtime on one Toaster of sonner-ssr in the shared layout. No files changed.');

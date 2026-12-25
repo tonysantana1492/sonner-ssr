@@ -355,3 +355,94 @@ test('init installs again a package without the entries of this version', (t) =>
   const { stdout } = app.run('init', '--dry-run');
   assert.match(stdout, /npm install sonner-ssr@/);
 });
+
+const providers = `'use client';\nimport { Toaster } from 'sonner';\nexport function Providers({ children }) { return <>{children}<Toaster /></>; }`;
+const plainToaster = `'use client';\nimport { Toaster as Base } from 'sonner';\n`;
+for (const [title, imports, body, files] of [
+  [
+    'inside a component of providers',
+    "import { Providers } from '../components/providers';",
+    '<Providers>{children}</Providers>',
+    { 'components/providers.tsx': providers },
+  ],
+  [
+    'inside the providers of the app folder',
+    "import { Providers } from './providers';",
+    '<Providers>{children}</Providers>',
+    { 'app/providers.tsx': providers },
+  ],
+  [
+    'with another name',
+    "import { Toaster as Sonner } from '@/components/ui/sonner';",
+    '{children}<Sonner />',
+    { 'components/ui/sonner.tsx': plainToaster + 'export const Toaster = (props) => <Base {...props} />;' },
+  ],
+  [
+    'as the default export',
+    "import AppToaster, { type Theme } from '@/components/app-toaster';",
+    '{children}<AppToaster />',
+    { 'components/app-toaster.tsx': plainToaster + 'export default function AppToaster() { return <Base />; }' },
+  ],
+  [
+    'behind an index file and a second component',
+    "import { Shell } from '@/components';",
+    '<Shell>{children}</Shell>',
+    {
+      'components/index.ts': "export { Button } from './button';\nexport * from './shell';",
+      'components/button.tsx': 'export const Button = () => <button />;',
+      'components/shell.tsx':
+        "import { Providers } from './providers';\nexport const Shell = (props) => <Providers {...props} />;",
+      'components/providers.tsx': providers,
+    },
+  ],
+])
+  test('migrate finds the Toaster ' + title, (t) => {
+    const layout = `${imports}\nexport default function Layout({ children }){return <html><body>${body}</body></html>}`;
+    const app = project(t, layout, files);
+    const { status, stderr } = app.run('migrate');
+    assert.equal(status, 0, stderr);
+    assert.match(app.layout(), /import \{ FlashReceiver \} from 'sonner-ssr\/next';/);
+    assert.doesNotMatch(app.layout(), /Toaster \} from 'sonner-ssr\/next'/);
+    const doctor = app.run('doctor');
+    assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
+  });
+test('init asks for a review when it cannot tell where a Toaster is mounted', (t) => {
+  const layout = `import dynamic from 'next/dynamic';\nconst Shell = dynamic(() => import('@/components/shell'));\nexport default function Layout({ children }){return <html><body><Shell>{children}</Shell></body></html>}`;
+  const shell = `'use client';\nimport { Toaster } from 'sonner-ssr';\nexport default ({ children }) => <>{children}<Toaster /></>;`;
+  const app = project(t, layout, { 'components/shell.tsx': shell });
+  const { status, stderr } = app.run('init');
+  assert.equal(status, 1);
+  assert.match(stderr, /components\/shell\.tsx/);
+  assert.equal(app.layout(), layout);
+});
+test('init does not mistake a component next to the Toaster for one', (t) => {
+  const layout = `import { Button } from '@/components';\nexport default function Layout(){return <html><body><Button /></body></html>}`;
+  const app = project(t, layout, {
+    'components/index.ts': "export { Button } from './button';\nexport { Card } from './card';",
+    'components/button.tsx': 'export const Button = () => <button />;',
+    'components/card.tsx': 'export const Card = () => <article />;',
+    // A test draws its own.
+    'tests/card.test.tsx': "import { Toaster } from 'sonner-ssr';\nrender(<Toaster />);",
+  });
+  const { status, stderr } = app.run('init');
+  assert.equal(status, 0, stderr);
+  assert.match(app.layout(), /import \{ Toaster \} from 'sonner-ssr\/next';/);
+});
+test('migrate finds the directive of a Server Action behind a comment and inside a component', (t) => {
+  for (const action of [
+    `// Profile actions\n'use server';\nimport { toast } from 'sonner';\nexport async function save() { toast('Saved'); }`,
+    `/* License */\n"use server"\nimport { toast } from 'sonner';`,
+    `import { toast } from 'sonner';\nexport const Save = () => {\n  async function save() {\n    'use server';\n    toast('Saved');\n  }\n  return <form action={save} />;\n};`,
+  ]) {
+    const app = project(t, page('sonner'), { 'components/save.tsx': action });
+    const { status, stderr } = app.run('migrate');
+    assert.equal(status, 1);
+    assert.match(stderr, /components\/save\.tsx/);
+    assert.equal(app.layout(), page('sonner'));
+  }
+  // A layout with an action of its own only mounts the Toaster.
+  const layout = page('sonner').replace('return', "async function leave() {\n  'use server';\n}\nreturn");
+  const app = project(t, layout);
+  const { status, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+});

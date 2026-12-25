@@ -16,6 +16,7 @@ import {
   type Block,
   type IconSource,
   type JsonAction,
+  type MessageInput,
   type NotificationJSON,
 } from './json.js';
 
@@ -230,8 +231,8 @@ function place({ position, mobile, theme, limit }: Appearance) {
 export function showCard(input: unknown, options: CardOptions = {}) {
   let doc = composeNotification(input);
   const base = options.event ?? asFlash(doc),
-    defaults = defaultsFor(base.toasterId),
-    appearance = doc.appearance ?? defaults?.appearance;
+    defaults = defaultsFor(base.toasterId) ?? {},
+    appearance = doc.appearance ?? defaults.appearance;
   // Without a design of its own, the card looks like the other toasts of its Toaster.
   const themed = !appearance;
   if (appearance) doc = { ...doc, appearance };
@@ -241,8 +242,9 @@ export function showCard(input: unknown, options: CardOptions = {}) {
         doc.behavior?.duration ??
         base.duration ??
         options.durations?.[doc.type] ??
-        defaults?.durations?.[doc.type] ??
-        defaults?.duration ??
+        defaults.toastOptions?.duration ??
+        defaults.durations?.[doc.type] ??
+        defaults.duration ??
         4000,
     },
     instance = options.instanceKey ?? event.id + event.issuedAt;
@@ -278,6 +280,18 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       ...(appearance && { place: () => place(appearance) }),
     },
   );
+}
+/** Draw a message of the server and return its id. Nothing when it is plain text, or does not fit in a card. */
+export function receiveCard(event: Flash, message: MessageInput, durations?: Durations, card?: NotificationJSON) {
+  // A Toaster with a design draws plain messages as cards.
+  const doc = card ?? readCard(event) ?? (defaultsFor(event.toasterId)?.appearance && message);
+  try {
+    // The id in the document names the card, so sending it again updates that card.
+    return doc && showCard(doc, { event: doc.id ? { ...event, id: doc.id } : event, durations });
+  } catch (error) {
+    // A translation can be empty or longer than a card allows. The message was valid, so it still shows.
+    console.warn('Sonner SSR:', error);
+  }
 }
 /** What toast.send does. The history of the page learns about the card. */
 export function sendCard(input: unknown, options?: Pick<CardOptions, 'onClose'>) {
