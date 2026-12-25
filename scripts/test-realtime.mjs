@@ -139,7 +139,6 @@ try {
     const page = await browser.newPage();
     page.setDefaultTimeout(8000);
     await page.goto(origin + '/themed');
-    await page.addStyleTag({ content: readFileSync('dist/presets.css', 'utf8') });
     await page.addStyleTag({
       content:
         'body{--normal-bg:rgb(10,20,30);--normal-text:rgb(250,240,230);--normal-border:rgb(90,90,90);--border-radius:7px}',

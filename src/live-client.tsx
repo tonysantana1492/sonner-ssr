@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { createFlash } from './core.js';
 import { notificationTitle } from './json.js';
-import { showNotification } from './json-client.js';
+import { showCard } from './cards.js';
 import { toast } from './renderer.js';
 import { execute } from './quick.mjs';
 import { parseFrame, type Frame } from './flow.js';
@@ -37,7 +37,7 @@ function frameReceiver(options: Options) {
     if (doc && !f.done && last?.closed === f.state) entry.closed = f.state;
     else if (doc) {
       const event = createFlash(doc.type, notificationTitle(doc), { id, duration: doc.behavior?.duration ?? 4000 });
-      showNotification(doc, {
+      showCard(doc, {
         event,
         instanceKey: id + ':' + f.state,
         themed: !!options.themed,

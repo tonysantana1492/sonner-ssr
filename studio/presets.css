@@ -190,14 +190,6 @@
 
 .studio-still .qa-progress{animation:none}
 @media(prefers-reduced-motion:reduce){.qa-progress,.demo-toast--progress .toast-fill{animation:none}.qa-toggle{transition:none!important}}
-/* react-only */
-.ssr-center{font:14px system-ui;max-width:360px;padding:12px;border:1px solid #8884;border-radius:14px;max-height:420px;overflow:auto}
-.ssr-center summary{font-weight:600;cursor:pointer}
-.ssr-center button,.ssr-center select{border:none;cursor:pointer;background:transparent;color:inherit;text-align:left;padding:9px;border-radius:8px}
-.ssr-center button:hover{background:#8882}
-.ssr-center>button,.ssr-center small{display:block;width:100%}
-.ssr-center small{opacity:.75;margin-top:4px}
-/* end-react-only */
 .json-body,.json-expanded,.json-column,.json-row{letter-spacing:normal;display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
 .json-row{flex-direction:row;align-items:center;flex-wrap:wrap}
 .json-row>.json-block-column{flex:1}

@@ -85,7 +85,9 @@ try {
   assert.ok(await box.evaluate((n) => n.matches(':popover-open')));
   const rect = await box.boundingBox();
   assert.ok(Math.abs(rect.x + rect.width / 2 - 160) < 1);
-  assert.equal(await page.locator('style[data-href*="sonner-ssr"]').count(), 1);
+  assert.equal(await page.locator('style[data-href*="sonner-ssr-2"]').count(), 1);
+  assert.equal(await page.locator('style[data-href*="sonner-ssr-center"]').count(), 1);
+  assert.equal(await page.locator('.ssr-center').evaluate((el) => getComputedStyle(el).borderRadius), '14px');
   const scoped = box.locator('[data-toast-id=s]');
   await scoped.dispatchEvent('pointerdown', { pointerType: 'mouse', isPrimary: true, clientX: 1 });
   await scoped.dispatchEvent('pointerup', { pointerType: 'mouse', clientX: 250 });

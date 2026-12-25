@@ -2,9 +2,14 @@
 import { createElement as h, useContext, useState, useRef, useEffect } from 'react';
 
 import { Felt, toast } from './renderer.js';
-import { paths, safeUrl, execute } from './primitives.mjs';
+import { paths, safeUrl, execute, shapes } from './primitives.mjs';
 export const actionIcon = (key) =>
   h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: paths[key] }));
+export function statusIcon(type) {
+  const [d, fill, width] = shapes[type] ?? shapes.info;
+  return h("svg", { viewBox:"0 0 24 24", "aria-hidden":true, "data-status-icon":type },
+    h("path", {d, fill, stroke:width ? "currentColor" : "none", strokeWidth:width, strokeLinecap:"round",strokeLinejoin:"round"}));
+}
 export { symbols, safeUrl, execute } from './primitives.mjs';
 export function Quick({ event, instance, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon }) {
   // Following a dialog mounts the card again. What it shows, its time and a running action go on.

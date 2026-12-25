@@ -59,8 +59,8 @@ Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, acti
   plugins: [next],
   define: { 'process.env.NODE_ENV': '"production"', 'process.env.SONNER_SSR_SECRET': '"' + 'x'.repeat(32) + '"' },
 });
-const css = await build({ entryPoints: ['dist/presets.css'], bundle: true, minify: true, write: false });
-const html = `<!doctype html><style>${css.outputFiles[0].text}</style><main></main><div id="x"></div>`;
+// No stylesheet: a card brings its own styles.
+const html = '<!doctype html><main></main><div id="x"></div>';
 const requests = new Map();
 const server = createServer((req, res) => {
   if (req.url === '/gone') {
@@ -181,6 +181,43 @@ const tests = {
     assert.notEqual(rects.cards[1].text, rects.cards[2].text);
     const sorted = rects.cards.toSorted((a, b) => a.top - b.top);
     for (const [i, c] of sorted.slice(1).entries()) assert.ok(c.top >= sorted[i].bottom, JSON.stringify(sorted));
+  },
+  async 'a card brings its styles once'(page) {
+    const styles = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      showNotification(card('First', { appearance: { preset: 'outline' } }));
+      showNotification(card('Second', { appearance: { preset: 'solid' } }));
+      await until(() => cards().length === 2);
+      return {
+        radius: cards().map((el) => getComputedStyle(el).borderRadius),
+        sheets: document.querySelectorAll('style[data-href*="sonner-ssr-cards"]').length,
+      };
+    });
+    assert.deepEqual(styles, { radius: ['18px', '12px'], sheets: 1 });
+  },
+  async 'a style of the app wins over the card'(page) {
+    // Next.js marks its stylesheets, and React puts ours behind them. There the app needs one class more.
+    for (const [mark, selector] of [
+      ['', '.demo-toast--solid'],
+      [' data-precedence="next" data-href="app"', '.demo-toast.demo-toast--solid'],
+    ]) {
+      await page.reload();
+      await page.evaluate(
+        ([mark, selector]) =>
+          document.head.insertAdjacentHTML('beforeend', `<style${mark}>${selector}{--demo-bg:rgb(1, 2, 3)}</style>`),
+        [mark, selector],
+      );
+      await page.evaluate(outputFiles[0].text);
+      const background = await page.evaluate(async () => {
+        render(h(JsonHost));
+        await sleep(50);
+        showNotification(card('Mine', { appearance: { preset: 'solid' } }));
+        await until(() => cards().length === 1);
+        return getComputedStyle(cards()[0]).backgroundColor;
+      });
+      assert.equal(background, 'rgb(1, 2, 3)', selector);
+    }
   },
   async 'open cards follow the width and the color scheme'(page) {
     await page.evaluate(async () => {
@@ -777,6 +814,7 @@ const tests = {
     assert.equal(left, false);
   },
   async 'a preset card buzzes once and its bar goes on when a dialog closes'(page) {
+    await page.addStyleTag({ path: 'dist/presets.css' });
     const state = await page.evaluate(async () => {
       let buzzes = 0;
       navigator.vibrate = () => buzzes++;

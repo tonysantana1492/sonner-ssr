@@ -5,6 +5,12 @@ import { isFlash } from './core.js';
 import { uid } from './uid.js';
 import type { Design } from './studio.js';
 import { createPresetAdapter } from './presets.mjs';
+const css = `.ssr-center{font:14px system-ui;max-width:360px;padding:12px;border:1px solid #8884;border-radius:14px;max-height:420px;overflow:auto}
+.ssr-center summary{font-weight:600;cursor:pointer}
+.ssr-center button,.ssr-center select{border:none;cursor:pointer;background:transparent;color:inherit;text-align:left;padding:9px;border-radius:8px}
+.ssr-center button:hover{background:#8882}
+.ssr-center>button,.ssr-center small{display:block;width:100%}
+.ssr-center small{opacity:.75;margin-top:4px}`;
 type Entry = { event: Flash; read: boolean };
 type Props = { storageKey?: string; design?: Design; limit?: number };
 export function NotificationCenter(props: Props) {
@@ -41,6 +47,9 @@ function History({ storageKey, design = {}, limit = 40 }: Props) {
   const unread = entries.filter((x) => !x.read).length;
   return (
     <details className="ssr-center">
+      <style href="sonner-ssr-center" precedence="low">
+        {css}
+      </style>
       <summary>
         Notifications <span aria-live="polite">{unread}</span>
       </summary>

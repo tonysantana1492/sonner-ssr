@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { showNotification } from './json-client.js';
+import { showCard } from './cards.js';
 import { notificationTitle, type NotificationJSON } from './json.js';
 import { parseFrame, walk } from './flow.js';
 import { toast } from './renderer.js';
@@ -70,7 +70,7 @@ export function NotificationDevTools() {
           <summary>{label}</summary>
           {doc && (
             <>
-              <button type="button" onClick={() => showNotification(doc, { simulate: () => 'Simulated' })}>
+              <button type="button" onClick={() => showCard(doc, { simulate: () => 'Simulated' })}>
                 Replay
               </button>
               {inspectNotification(doc).join(' · ')}

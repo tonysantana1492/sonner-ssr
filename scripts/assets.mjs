@@ -5,8 +5,13 @@ copyFileSync('scripts/cli.mjs', 'dist/cli.mjs');
 import { readFileSync, writeFileSync } from 'node:fs';
 import { build, transformSync } from 'esbuild';
 writeFileSync('dist/presets-css.d.ts', 'export {};\n');
-const css = transformSync(readFileSync('studio/renderer.css', 'utf8'), { loader: 'css', minify: true }).code;
-writeFileSync('dist/renderer-css.js', 'export default ' + JSON.stringify(css) + ';\n');
+for (const [file, name] of [
+  ['renderer', 'renderer'],
+  ['presets', 'cards'],
+]) {
+  const css = transformSync(readFileSync('studio/' + file + '.css', 'utf8'), { loader: 'css', minify: true }).code;
+  writeFileSync('dist/' + name + '-css.js', 'export default ' + JSON.stringify(css) + ';\n');
+}
 import './schema.mjs';
 copyFileSync('scripts/mcp.mjs', 'dist/mcp.mjs');
 
