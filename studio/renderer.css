@@ -60,6 +60,9 @@
 .ssr-native [data-sonner-theme='dark'] {
   color-scheme: dark;
 }
+.ssr-native [data-sonner-theme='light'] {
+  color-scheme: light;
+}
 .ssr-native > li {
   --ssr-bg: var(--normal-bg, Canvas);
   --ssr-ink: var(--normal-text, CanvasText);

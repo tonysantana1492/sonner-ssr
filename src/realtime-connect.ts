@@ -2,17 +2,10 @@ import { createLiveReceiver } from './live-receiver.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { toast } from './renderer.js';
 
-export function connectRealtime(
-  url = defaultRealtimeUrl,
-  onError?: (error: unknown) => void,
-  sessionKey?: string,
-  /** Cards without `appearance` look like the other toasts of the viewport. */
-  themed = false,
-) {
+export function connectRealtime(url = defaultRealtimeUrl, onError?: (error: unknown) => void, sessionKey?: string) {
   const ids = new Set<string>();
   function receiver() {
     return createLiveReceiver({
-      themed,
       onFrame(frame) {
         if (!frame.notification) {
           ids.delete(frame.id);

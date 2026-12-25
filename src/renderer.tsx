@@ -93,7 +93,11 @@ export interface ToastT extends ToastOptions {
   delete?: boolean;
   promise?: PromiseLike<unknown> | (() => PromiseLike<unknown>);
 }
-export type Arrangement = { position?: Position; theme?: 'light' | 'dark'; limit?: number };
+export type Arrangement = {
+  position?: Position | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  limit?: number | undefined;
+};
 // What a card keeps when it mounts again, because it follows a dialog or returns from the queue.
 type Memory = {
   cue?: string;
@@ -678,7 +682,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     if (appearance) loadCards().catch(() => {});
     return setDefaults(id, { appearance, durations, duration });
   }, [id, appearance, durations, duration]);
-  useRealtime(realtime, true);
+  useRealtime(realtime);
   const { anchor, held } = useModalHost(props.id !== undefined);
   const host = held === true ? false : held;
   const { toasts } = useSonner();

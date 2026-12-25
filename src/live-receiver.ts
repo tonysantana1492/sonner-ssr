@@ -10,8 +10,6 @@ export type LiveOptions = {
   onAction?: (command: Command) => unknown;
   onFrame?: (frame: Frame) => void;
   onError?: (error: unknown) => void;
-  /** Cards without `appearance` look like the other toasts of the viewport. */
-  themed?: boolean;
 };
 export function createLiveReceiver(options: LiveOptions = {}) {
   const receive = frameReceiver(options);
@@ -30,11 +28,10 @@ export function frameReceiver(options: LiveOptions) {
     // Someone closed this card. It returns with the next state or the result, not with the next tick.
     if (doc && !f.done && last?.closed === f.state) entry.closed = f.state;
     else if (doc) {
-      const event = createFlash(doc.type, notificationTitle(doc), { id, duration: doc.behavior?.duration ?? 4000 });
+      const event = createFlash(doc.type, notificationTitle(doc), { id });
       showCard(doc, {
         event,
         instanceKey: id + ':' + f.state,
-        themed: !!options.themed,
         running: !f.done,
         onClose: () => {
           const now = seen.get(id);

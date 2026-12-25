@@ -3,7 +3,6 @@
 import type { Durations } from './core.js';
 import type { NotificationJSON } from './json.js';
 import { diagnostic } from './diagnostic.js';
-import { refresh } from './renderer.js';
 export type Cards = typeof import('./cards.js');
 let loading: Promise<Cards> | undefined, loaded: Cards | undefined;
 /** One shared import. A failure is forgotten, so the next card tries again. */
@@ -39,13 +38,3 @@ export function setDefaults(toasterId: string | undefined, next: Defaults) {
   };
 }
 export const defaultsFor = (toasterId: string | undefined) => defaults.get(toasterId);
-// Only JsonHost places cards one by one. In any other viewport they join the rest.
-let placing = 0;
-export const hosted = () => placing > 0;
-export function hostCards() {
-  placing++;
-  refresh();
-  return () => {
-    placing--;
-  };
-}

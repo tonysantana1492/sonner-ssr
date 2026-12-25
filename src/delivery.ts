@@ -1,6 +1,6 @@
-import { loadCards, loadedCards, type Cards } from './card-loader.js';
+import { defaultsFor, loadCards, loadedCards, type Cards } from './card-loader.js';
 import { documentText, type Flash } from './core.js';
-import type { Block, NotificationJSON } from './json.js';
+import type { Block, MessageInput, NotificationJSON } from './json.js';
 import { showPlain, type ReceiveOptions } from './plain.js';
 
 // Messages behind a card whose code is still on its way. The queue outlives the component that received them, because
@@ -25,14 +25,29 @@ function outline(event: Flash, card?: NotificationJSON): Flash {
   }
 }
 function show(event: Flash, options: ReceiveOptions, card?: NotificationJSON, cards?: Cards) {
-  const doc = cards && (card ?? cards.readCard(event));
+  const { type, title, description } = event;
+  const translate = (text: string) => options.translate?.(text, event.metadata) ?? text;
+  // A Toaster with a design draws plain messages as cards.
+  const doc: MessageInput | NotificationJSON | undefined =
+    cards &&
+    (card ??
+      cards.readCard(event) ??
+      (defaultsFor(event.toasterId)?.appearance && {
+        type,
+        title: translate(title),
+        ...(description && { description: translate(description) }),
+      }));
   // The id in the document names the card, so sending it again updates that card.
-  if (doc) cards.showCard(doc, { event: doc.id ? { ...event, id: doc.id } : event });
+  if (cards && doc)
+    cards.showCard(doc, {
+      event: doc.id ? { ...event, id: doc.id } : event,
+      durations: options.durations,
+    });
   else showPlain(cards ? event : outline(event, card), options);
 }
 /** Show a message of the server, plain or with a document, in the order of arrival. */
 export function deliver(event: Flash, options: ReceiveOptions = {}, card?: NotificationJSON) {
-  const rich = card !== undefined || documentText(event) !== undefined;
+  const rich = !!card || documentText(event) !== undefined || !!defaultsFor(event.toasterId)?.appearance;
   const cards = loadedCards();
   if (!waiting && (!rich || cards)) return show(event, options, card, rich ? cards : undefined);
   const code = rich ? loadCards().catch(() => undefined) : undefined;

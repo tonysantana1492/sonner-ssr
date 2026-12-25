@@ -37,14 +37,23 @@ import { NotificationInbox } from 'sonner-ssr/inbox/react';
 import { defaultInbox } from 'sonner-ssr/agent';
 import { template } from 'sonner-ssr/designer';
 import { createPresetAdapter } from './dist/presets.mjs';
+import { deliver } from './dist/delivery.js';
+import { createFlash } from './dist/core.js';
 function App() {
   const [n, setN] = useState(0);
   window.rerender = () => setN(n + 1);
   return h(NotificationInbox, { scope: 'v', settings: { ...defaultInbox }, onOpen: (item) => window.opened.push(item.id + n) });
 }
-Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
+Object.assign(window, { h, useState, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
-  createPresetAdapter,
+  createPresetAdapter, deliver, createFlash,
+  look: (el) => ({
+    classes: el.className,
+    place: el.closest('ol').dataset.place,
+    dark: getComputedStyle(el).colorScheme === 'dark',
+    close: !!el.querySelector('[data-close-button]'),
+    surface: getComputedStyle(el).getPropertyValue('--surface').trim(),
+  }),
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   async until(check) { for (let i = 0; i < 100 && !check(); i++) await sleep(50); return check(); },
   render: (node) => createRoot(document.querySelector('main')).render(node),
@@ -364,6 +373,110 @@ const tests = {
     const shown = await page.evaluate(() => texts());
     assert.equal(shown.length, 1);
     assert.match(shown[0], /New version.*Reload/);
+  },
+  async 'a card takes what it leaves out from its Toaster'(page) {
+    const show = (card, more = {}, times = 1) =>
+      page.evaluate(
+        async ({ card, more, times }) => {
+          const stop = mount(h(Toaster, { theme: 'dark', position: 'top-left', visibleToasts: 2, ...more }));
+          await sleep(50);
+          for (let i = 0; i < times; i++) await toast.send({ type: 'info', title: 'Card ' + i, ...card });
+          await until(() => cards().length);
+          await sleep(50);
+          const result = { ...look(cards()[0]), count: cards().length };
+          stop();
+          toast.dismiss();
+          await until(() => !document.querySelector('[data-sonner-toast]') && !toast.getToasts().length);
+          return result;
+        },
+        { card, more, times },
+      );
+    const plain = await show({}, {}, 3);
+    assert.match(plain.classes, /ssr-themed/);
+    const { classes: _, surface: __, ...rest } = plain;
+    assert.deepEqual(rest, { place: 'top-left', dark: true, close: false, count: 2 });
+    assert.match((await show({}, { appearance: { preset: 'solid' } })).classes, /demo-toast--solid/);
+    const accent = await show({ appearance: { accent: '#0ea5e9' } });
+    assert.match(accent.classes, /demo-toast--glass/);
+    assert.deepEqual([accent.place, accent.dark], ['top-left', true]);
+    const light = await show({ appearance: { preset: 'glass', theme: 'light' } });
+    assert.deepEqual([light.surface, light.dark], ['#fff', false]);
+    const placed = await show({ appearance: { position: 'bottom-center', limit: 1 } }, {}, 2);
+    assert.deepEqual([placed.place, placed.count], ['bottom-center', 1]);
+    assert.equal((await show({ behavior: { closeButton: true } })).close, true);
+  },
+  async 'cards last as long as the Toaster says'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(Toaster, { durations: { error: 700 } }));
+      await sleep(50);
+      await toast.send({ type: 'error', title: 'Failed' });
+      await toast.send({ type: 'info', title: 'Note' });
+      await until(() => cards().length === 2);
+      await sleep(1450);
+      return cards().map((el) => el.dataset.type);
+    });
+    assert.deepEqual(left, ['info']);
+  },
+  async 'a card stays when the Toaster never closes'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(Toaster, { duration: Infinity }));
+      await sleep(50);
+      await toast.send({ type: 'info', title: 'Note' });
+      await until(() => cards().length === 1);
+      await sleep(600);
+      return cards().length;
+    });
+    assert.equal(left, 1);
+  },
+  async 'an open card follows a new theme of the Toaster'(page) {
+    const result = await page.evaluate(async () => {
+      let change;
+      function Page() {
+        const [theme, setTheme] = useState('light');
+        change = setTheme;
+        return h(Toaster, { theme });
+      }
+      render(h(Page));
+      await sleep(50);
+      await toast.send({ type: 'info', title: 'Note', behavior: { sticky: true } });
+      await until(() => cards().length === 1);
+      const [card] = cards();
+      const color = () => getComputedStyle(card.querySelector('.json-block-title')).color;
+      const before = color();
+      change('dark');
+      await until(() => color() !== before);
+      return { changed: color() !== before, same: cards()[0] === card };
+    });
+    assert.deepEqual(result, { changed: true, same: true });
+  },
+  async 'a plain server message takes the appearance of its Toaster'(page) {
+    const classes = await page.evaluate(async () => {
+      render(h(Toaster, { appearance: { preset: 'solid' } }));
+      await sleep(50);
+      deliver(createFlash('success', 'From the server', { description: 'Details' }));
+      await until(() => cards().length === 1);
+      toast.success('Saved');
+      await until(() => cards().length === 2);
+      return cards().map((el) => [el.textContent.includes('Details'), el.className.includes('demo-toast--solid')]);
+    });
+    assert.deepEqual(classes, [
+      [false, false],
+      [true, true],
+    ]);
+  },
+  async 'a card goes to the Toaster that it names'(page) {
+    const place = await page.evaluate(async () => {
+      render([
+        h(Toaster, { key: 1 }),
+        h(Toaster, { key: 2, id: 'editor', position: 'top-left', appearance: { preset: 'solid' } }),
+      ]);
+      await sleep(50);
+      deliver(createFlash('success', 'Saved', { toasterId: 'editor' }));
+      await until(() => cards().length === 1);
+      return { ...look(cards()[0]), id: cards()[0].closest('ol').dataset.toasterId };
+    });
+    assert.match(place.classes, /demo-toast--solid/);
+    assert.deepEqual([place.place, place.id], ['top-left', 'editor']);
   },
   async 'a card brings its styles once'(page) {
     const styles = await page.evaluate(async () => {

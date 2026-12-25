@@ -21,7 +21,7 @@
 .demo-toast[data-type="info"] { --tone:#3065b5; --tone-top:#83c8ff; --tone-deep:#245bc9; --tone-glow:#559dff; }
 .demo-toast[data-type="warning"] { --tone:#9a5d13; --tone-top:#ffd56b; --tone-deep:#b86c0a; --tone-glow:#e9a232; }
 .demo-toast[data-type="error"] { --tone:#be394d; --tone-top:#ff9a9f; --tone-deep:#bc2c4a; --tone-glow:#f45f76; }
-:is([data-theme="dark"],[data-sonner-theme="dark"]) :where(.demo-toast)/* react-only */,:where(.demo-toast)[data-sonner-theme="dark"]/* end-react-only */ {
+:is([data-theme="dark"],[data-sonner-theme="dark"]) :where(.demo-toast/* react-only */:not([data-sonner-theme="light"])/* end-react-only */)/* react-only */,:where(.demo-toast)[data-sonner-theme="dark"]/* end-react-only */ {
   --surface:#232427; --surface-alt:#2b2c30; --toast-text:#f6f6f6; --toast-secondary:#b6bac2;
   --demo-shadow:0 8px 28px #0006;
   --icon-ink:var(--tone-top); --icon-bg:color-mix(in srgb,var(--tone-top) 12%,transparent);
@@ -31,13 +31,13 @@
   --demo-bg:#ffffffd6;
   --demo-shadow:inset 0 0 0 1px #fffa,0 8px 28px #1112;
 }
-:is([data-theme="dark"],[data-sonner-theme="dark"]) :is(.demo-toast--glass,.demo-toast--progress,.demo-toast--interactive)/* react-only */,[data-sonner-theme="dark"]:is(.demo-toast--glass,.demo-toast--progress,.demo-toast--interactive)/* end-react-only */ {
+:is([data-theme="dark"],[data-sonner-theme="dark"]) :is(.demo-toast--glass,.demo-toast--progress,.demo-toast--interactive)/* react-only */:where(:not([data-sonner-theme="light"])),[data-sonner-theme="dark"]:is(.demo-toast--glass,.demo-toast--progress,.demo-toast--interactive)/* end-react-only */ {
   --demo-bg:#19192ed1;
   --demo-shadow:inset 0 0 0 1px #fff3,0 8px 28px #0006;
 }
 @supports (backdrop-filter:blur(1px)) {
   .demo-toast--glass {--demo-bg:#ffffff80;--toast-secondary:#292935}
-  :is([data-theme="dark"],[data-sonner-theme="dark"]) .demo-toast--glass/* react-only */,[data-sonner-theme="dark"].demo-toast--glass/* end-react-only */ {--demo-bg:#13132885;--toast-secondary:#f0f0fc}
+  :is([data-theme="dark"],[data-sonner-theme="dark"]) .demo-toast--glass/* react-only */:where(:not([data-sonner-theme="light"])),[data-sonner-theme="dark"].demo-toast--glass/* end-react-only */ {--demo-bg:#13132885;--toast-secondary:#f0f0fc}
 }
 .demo-toast--solid {
   --demo-radius:18px;
