@@ -34,7 +34,7 @@ import { Toaster } from 'sonner-ssr/json/next';
 <Toaster />
 ```
 
-3. Set `SONNER_SSR_SECRET` on the server: `openssl rand -hex 32`, the same value on every replica, never in Git and never `NEXT_PUBLIC_`. Without it, sending and the receiver both throw.
+3. Set `SONNER_SSR_SECRET` on the server: `openssl rand -hex 32`, the same value on every replica, never in Git and never `NEXT_PUBLIC_`. Without it, sending throws.
 4. For live jobs, set `APP_ORIGIN` to the exact address people type, without a final slash: `http://localhost:3000` in development too. Behind `next start` or a proxy the request carries another address, and buttons would answer 403.
 
 `npx sonner-ssr init` also installs and creates the secret, but it mounts `Notifications` from `sonner-ssr/next`, which supports global realtime via the realtime prop. Use the JSON receiver above for signed JSON designs. `npx sonner-ssr doctor` checks the setup.

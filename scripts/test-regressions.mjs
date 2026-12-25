@@ -29,6 +29,7 @@ import { toast as actions, registerActions } from 'sonner-ssr/actions';
 import { LiveNotifications, createLiveReceiver, connectLive } from 'sonner-ssr/live/client';
 import { createJob, live } from 'sonner-ssr/live/server';
 import { createServer } from 'sonner-ssr/server';
+import { createJsonServer } from 'sonner-ssr/json/server';
 import { createSmart } from 'sonner-ssr/smart';
 import { mountInbox } from 'sonner-ssr/inbox';
 import { NotificationInbox } from 'sonner-ssr/inbox/react';
@@ -41,7 +42,7 @@ function App() {
   return h(NotificationInbox, { scope: 'v', settings: { ...defaultInbox }, onOpen: (item) => window.opened.push(item.id + n) });
 }
 Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
-  createLiveReceiver, connectLive, createJob, live, createServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
+  createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
   createPresetAdapter,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   async until(check) { for (let i = 0; i < 100 && !check(); i++) await sleep(50); return check(); },
@@ -123,6 +124,30 @@ const tests = {
       if (rest.tap) assert.equal(rest.tap === 'rgba(0, 0, 0, 0)', name !== 'own', name + ' ' + rest.tap);
       assert.deepEqual([rest.opacity, pressed], ['1', end], name);
     }
+  },
+  async 'JSON cards arrive from the cookies of a static page'(page) {
+    const {
+      left,
+      titles,
+      cards: count,
+    } = await page.evaluate(async () => {
+      const { toast: send } = createJsonServer({ secure: false });
+      const grouped = card('Grouped', { behavior: { sticky: true, grouping: true } }, [{ kind: 'badge', text: 'New' }]);
+      for (const doc of [card('Alone', { behavior: { sticky: true } }), grouped, grouped]) await send.send(doc);
+      // biome-ignore lint/suspicious/noDocumentCookie: the server would set it with a header.
+      for (const { name, value } of jar) document.cookie = name + '=' + value + '; Path=/; Max-Age=30';
+      render(h(JsonHost, { flash: { secure: false } }));
+      await until(() => cards().length > 1);
+      await sleep(200);
+      return {
+        left: document.cookie,
+        titles: cards().map((el) => el.querySelector('.json-block-title').textContent),
+        cards: cards().length,
+      };
+    });
+    assert.equal(left, '');
+    assert.equal(count, 2);
+    assert.deepEqual(titles.toSorted(), ['Alone', 'Grouped']);
   },
   async 'one stack per position, whatever the theme and limit'(page) {
     const rects = await page.evaluate(async () => {

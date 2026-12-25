@@ -13,8 +13,9 @@ const { outputFiles } = await build({
     loader: 'tsx',
     contents: `import { createRoot } from 'react-dom/client';
       import { RealtimeToaster } from 'sonner-ssr/realtime/client';
-      import { Toaster } from 'sonner-ssr/sonner';
-      createRoot(document.querySelector('main')).render(location.pathname==='/shared'?<Toaster realtime={{sessionKey:'login-1'}}/>:<RealtimeToaster />);`,
+      import { Toaster, toast } from 'sonner-ssr/sonner';
+      window.toast = toast;
+      createRoot(document.querySelector('main')).render(location.pathname==='/themed'?<Toaster realtime icons={{success:<b>ok</b>,loading:<b>wait</b>}}/>:location.pathname==='/shared'?<Toaster realtime={{sessionKey:'login-1'}}/>:<RealtimeToaster />);`,
   },
   jsx: 'automatic',
   bundle: true,
@@ -132,6 +133,60 @@ try {
     await page.close();
     for (let i = 0; active.size && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
     console.log('Pub/Sub delivered', sent.length, 'messages once each over', connections - before, 'connections.');
+  }
+  {
+    // A message without a design of its own looks like the other toasts of the page.
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(origin + '/themed');
+    await page.addStyleTag({ content: readFileSync('dist/presets.css', 'utf8') });
+    await page.addStyleTag({
+      content:
+        'body{--normal-bg:rgb(10,20,30);--normal-text:rgb(250,240,230);--normal-border:rgb(90,90,90);--border-radius:7px}',
+    });
+    await page.addScriptTag({ content: outputFiles[0].text });
+    for (let i = 0; !active.size && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+    const look = async (title) => {
+      const card = page.locator('[data-sonner-toast]').filter({ hasText: title });
+      await card.waitFor();
+      return card.evaluate((el) => {
+        const { backgroundColor, color, borderColor, borderRadius, padding, boxShadow } = getComputedStyle(el);
+        const text = [...el.querySelectorAll('*')].find((x) => !x.children.length && x.textContent.length > 4);
+        const { fontSize, fontWeight, fontFamily, color: ink } = getComputedStyle(text);
+        const icon = el.querySelector('[data-icon]')?.textContent;
+        return {
+          backgroundColor,
+          color,
+          borderColor,
+          borderRadius,
+          padding,
+          boxShadow,
+          fontSize,
+          fontWeight,
+          fontFamily,
+          ink,
+          icon,
+          height: el.offsetHeight,
+        };
+      });
+    };
+    await page.evaluate(() => window.toast.success('Saved here', { duration: Infinity }));
+    const local = await look('Saved here');
+    assert.equal(local.icon, 'ok');
+    await api.notify('alice').success('Sent by the server');
+    assert.deepEqual(await look('Sent by the server'), local);
+    const job = await api.notify('alice').loading('Exporting');
+    assert.equal((await look('Exporting')).icon, 'wait');
+    await job.progress(40);
+    await page.locator('progress[value="40"]').waitFor();
+    await job.success('Exported');
+    assert.deepEqual(await look('Exported'), local);
+    // A designed card keeps its design.
+    await api.send('alice', { type: 'info', title: 'Designed', appearance: { preset: 'solid' } });
+    await page.locator('.demo-toast--solid').waitFor();
+    await page.close();
+    for (let i = 0; active.size && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+    console.log('Realtime messages follow the theme and the icons of the Toaster.');
   }
   const context = await browser.newContext();
   context.setDefaultTimeout(8000);

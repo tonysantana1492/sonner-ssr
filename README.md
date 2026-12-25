@@ -171,7 +171,7 @@ openssl rand -hex 32
 
 Save the random output as `SONNER_SSR_SECRET` in your server environment. Keep it consistent across replicas and private. Never prefix it with `NEXT_PUBLIC_` or pass it to a client component.
 
-Add one component to a shared dynamic layout.
+Add one component to a shared layout. Static pages stay static.
 
 ```tsx
 // app/layout.tsx
@@ -203,7 +203,7 @@ export async function finishTutorial() {
 }
 ```
 
-Attach the action to a form with `<form action={finishTutorial}><button type="submit">Finish</button></form>`. The receiver reads signed cookies during server rendering. React passes validated data to the browser. The receiver expires each cookie before handing it to your adapter.
+Attach the action to a form with `<form action={finishTutorial}><button type="submit">Finish</button></form>`. The receiver reads the cookie in the browser, so the layout and its pages can stay static. It expires each cookie before handing the message to your adapter. With a [scope](#redirects-and-async-work), the server verifies the message first, and that makes the page dynamic.
 
 ## Vue, Svelte, Angular and plain HTML
 
@@ -335,7 +335,7 @@ export const templates = { release };
 export const { toast } = createJsonServer({ templates });
 ```
 
-Mount `<Toaster templates={templates} />` from `sonner-ssr/json/next`. In the Server Action call `await toast.template('release', { name: 'Ana', projectId: 42 }, { redirect: '/projects' })`. Only the template reference, variables and normal flash fields travel through the signed cookie. Use placeholders like `Hello {{name}}` and `/projects/{{projectId}}` in the file. URL variables are encoded as components. Missing variables are rejected.
+Mount `<Toaster templates={templates} />` from `sonner-ssr/json/next`. Templates stay on the server, so the pages of this layout are dynamic. In the Server Action call `await toast.template('release', { name: 'Ana', projectId: 42 }, { redirect: '/projects' })`. Only the template reference, variables and normal flash fields travel through the signed cookie. Use placeholders like `Hello {{name}}` and `/projects/{{projectId}}` in the file. URL variables are encoded as components. Missing variables are rejected.
 
 For an action that returns state without redirecting, return the validated object from `parseNotification` in `sonner-ssr/json` and call `showNotification(result)` from `sonner-ssr/json/client` on the client. This uses the mounted JSON receiver and avoids the cookie size limit. A client-only app can mount `JsonHost` from the same client module.
 
@@ -447,7 +447,7 @@ Supply progress from your own operation. Mount `NotificationCenter` from `sonner
 | --- | --- | --- |
 | Client click | `sonner-ssr/sonner` | No transport needed |
 | Form stays on the same page | Return `createFlash()` and call `useFlash()` | No cookie or secret needed |
-| Action or POST handler redirects | `await toast.success(...)` then `redirect()` in an action or return HTTP 303 in a POST handler | Short-lived browser cookie and dynamic rendering |
+| Action or POST handler redirects | `await toast.success(...)` then `redirect()` in an action or return HTTP 303 in a POST handler | Short-lived browser cookie. Static pages stay static |
 | Background worker or strict once-only requirement | Use a durable server queue | Outside this package's guarantees |
 
 ### Same-page form state
@@ -496,7 +496,7 @@ await toast.info('Changes saved', { toasterId: 'dashboard' });
 </>
 ```
 
-Import `createServer` from `sonner-ssr/server`. Scope is covered by the signature and stays server-side. The default scope is public. Cookies are **readable**, including by other tabs and scripts on your origin. Only send non-sensitive display text.
+Import `createServer` from `sonner-ssr/server`. Scope is covered by the signature and stays server-side. A receiver with a scope reads cookies on the server, so its page is dynamic. The default scope is public, and the browser reads those messages by itself. Cookies are **readable**, including by other tabs and scripts on your origin. Only send non-sensitive display text.
 
 ### Community options
 
@@ -533,6 +533,8 @@ export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
 }
 ```
 
+For public messages, leave `deliveries` out: the receiver reads them in the browser and the page stays static. In development pass `secure={false}`, because cookies have no `__Host-` prefix there.
+
 Any synchronous `(event: Flash) => void` can replace the adapter. Render strings as text. Hooks report delivery to the adapter or suppression as a duplicate. They do not observe unrelated Sonner calls, animation completion or actual user attention.
 
 </details>
@@ -567,7 +569,7 @@ Any synchronous `(event: Flash) => void` can replace the adapter. Render strings
 Delivery is best effort. Each event gets its own cookie. Tabs share cookies. Usually the first active receiver consumes the event. Concurrent tabs can race, and a failed adapter can lose a consumed message. Expired and invalid messages are ignored. The adapter needs browser JavaScript. Cookies can be replayed until expiry. See [Security](SECURITY.md).
 
 - **Missing toast** — mount one viewport before the receiver, check the same host, secret, scope, HTTPS and expiry on both requests. Await the write before redirecting. Only write inside Server Actions or Route Handlers.
-- **Stale layout** — cookie reads opt the receiving route into dynamic rendering. Put the receiver in a dynamic segment. A background fetch to a Route Handler needs a subsequent server render, for example router.refresh(). Do not cache personalized results.
+- **Static and dynamic pages** — public messages keep a page static. A `scope`, a `secret` of its own or JSON `templates` on the receiver read cookies on the server and make it dynamic. The receiver looks for messages when the page loads, when the address changes and when an action ends. After a background fetch to a Route Handler, call router.refresh(). Do not cache personalized results.
 - **Two messages** — use a single receiver. Keep the viewport mounted across navigation. Repeated text may represent distinct actions. Enable dedupeMs only where grouping is desirable.
 - **Strict CSP** — the bridge emits no script tags. Your framework and renderer still control their own script and style policy.
 

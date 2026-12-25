@@ -29,7 +29,7 @@ export function Toaster({ realtime, ...props }: ToasterProps) {
       window.dispatchEvent(new CustomEvent('sonner-ssr:realtime-error', { detail: error }));
     void import('./realtime-client.js')
       .then(({ connectRealtime }) => {
-        if (active) dispose = connectRealtime(url, report, sessionKey);
+        if (active) dispose = connectRealtime(url, report, sessionKey, true);
       })
       .catch(report);
     return () => {

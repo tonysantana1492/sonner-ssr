@@ -9,12 +9,15 @@ Realtime and delivery
 - Add an `sms` adapter for AWS End User Messaging with a maximum price, a lifetime and a trial run. SNS keeps working.
 - The PostgreSQL adapter groups recipients in one transaction, because `NOTIFY` commits them one at a time.
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
+- Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
+- `init --realtime` recognizes the `Toaster` of shadcn/ui.
 - Keep the ordinary Toaster compatible through a lazy realtime import. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
 
 Moving from Sonner
 
 - `npx sonner-ssr migrate` moves the whole project: the `Toaster` of shadcn/ui, components, hooks, dynamic imports and test mocks, inside or outside `src`. Before, it stopped at `components/ui/sonner.tsx`. It changes nothing when a Server Action imports `toast` from `sonner`, and names the file.
 - Cards follow the theme variables of Sonner: `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius`, `--width`, and `--success-bg`, `--success-text`, `--success-border` and the same for the other types. A shadcn/ui theme works without changes.
+- The receiver of Next.js no longer makes every page dynamic. The browser reads public messages by itself. A `scope`, a `secret` on the receiver or JSON `templates` still need the server.
 - Action and cancel buttons have a style. They carry `data-button`.
 - When another package brings the original Sonner, its stylesheet no longer hides or moves our cards.
 
@@ -23,6 +26,8 @@ Moving from Sonner
 - An update with the id of a visible toast keeps what it does not mention, such as the description, the action and the duration, and keeps its place in the stack. Pass `replace: true` to start clean. Messages from the server and JSON cards always do.
 - `onDismiss` no longer runs when someone presses the action or cancel button. An Undo button does not trigger the final step anymore.
 - `richColors` leaves plain and loading toasts neutral. The attribute is now `data-rich-colors`.
+- The browser shows public messages without checking their signature. In production their `__Host-` cookies can only come from your own site. Give the message a `scope` to verify it on the server. See [Security](SECURITY.md).
+- Cookies of messages with a scope have a new name, `ssrflash-s-…`.
 - `toast.custom` no longer sets `unstyled` on the stored toast.
 
 # 2.5.1

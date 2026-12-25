@@ -1,7 +1,7 @@
 import { redirect, unstable_rethrow } from 'next/navigation.js';
 import { cookies } from 'next/headers.js';
 import type { Kind, Options } from './core.js';
-import { createTransport, type Config } from './transport.js';
+import { createTransport, publicScope, type Config } from './transport.js';
 export { createTransport, type Config, type Delivery, type Reader, type Writer } from './transport.js';
 
 type SendOptions = Options & { redirect?: string };
@@ -15,12 +15,20 @@ function destination(path: string) {
   )
     throw new Error('Expected a local redirect path');
 }
+const secureByDefault = () => process.env.NODE_ENV === 'production';
+/**
+ * Public messages say nothing about a session, so the browser can read them and the page stays static. A scope or a
+ * secret of its own needs the check on the server, which makes the page dynamic.
+ */
+export function browserFlash({ scope = publicScope, secret, secure = secureByDefault() }: Partial<Config> = {}) {
+  return scope === publicScope && secret === undefined ? { secure } : undefined;
+}
 export function createServer(options: Partial<Config> = {}) {
   const transport = () =>
     createTransport({
       secret: options.secret ?? process.env.SONNER_SSR_SECRET ?? '',
-      scope: options.scope ?? 'public',
-      secure: options.secure ?? process.env.NODE_ENV === 'production',
+      scope: options.scope ?? publicScope,
+      secure: options.secure ?? secureByDefault(),
       ttl: options.ttl ?? 30,
     });
   const send =

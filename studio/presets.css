@@ -121,6 +121,11 @@
 .demo-toast--monochrome { --icon-bg:var(--toast-text);--icon-ink:var(--surface);--demo-radius:10px }
 .demo-toast--compact[data-sonner-toast][data-styled=true],.demo-toast--compact.style-preview {min-height:48px;gap:8px;--card-gap:8px;--icon-size:28px;--demo-radius:14px}
 /* react-only */
+/* A message without a design takes the colors of the ordinary toasts next to it. */
+.ssr-themed{--toast-text:var(--ssr-ink);--toast-secondary:color-mix(in srgb,var(--ssr-ink) 78%,transparent);--tone:var(--ssr-tint-ink,var(--status,var(--ssr-ink)));--demo-radius:var(--border-radius);isolation:isolate}
+.ssr-themed .qa-card{font:inherit}
+.ssr-themed .json-body{gap:0}
+.ssr-themed .json-block-title{font-size:inherit;font-weight:600}
 [data-sonner-toast].studio-still,.studio-still .toast-fill {transition:none!important;animation:none!important}
 @media(prefers-reduced-motion:reduce){[data-sonner-toast].demo-toast{transition:none!important}}
 .ssr-studio {--success:#087b4f;--info:#285fc0;--warning:#a36309;--error:#c13348}
