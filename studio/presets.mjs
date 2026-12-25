@@ -1,5 +1,6 @@
 "use client";
-import {Quick} from "./quick.mjs";
+import {Quick, statusIcon} from "./quick.mjs";
+export {statusIcon} from "./quick.mjs";
 // Optional, copyable presentation recipes for Sonner SSR 2.5.1.
 // Delivery stays in sonner-ssr; quick actions are local, never executable server data.
 import { createElement as h, Fragment, useRef } from "react";
@@ -9,13 +10,8 @@ import { glow } from "./glow.js";
 
 export const presets = ["native", "glass", "progress", "solid", "minimal", "pressjet", "spotlight", "interactive", "outline", "compact", "monochrome"];
 export const statusTypes = ["success", "info", "warning", "error"];
-import { shapes, designStyle } from './primitives.mjs';
+import { designStyle } from './primitives.mjs';
 export { designStyle } from './primitives.mjs';
-export function statusIcon(type) {
-  const [d, fill, width] = shapes[type] ?? shapes.info;
-  return h("svg", { viewBox:"0 0 24 24", "aria-hidden":true, "data-status-icon":type },
-    h("path", {d, fill, stroke:width ? "currentColor" : "none", strokeWidth:width, strokeLinecap:"round",strokeLinejoin:"round"}));
-}
 export const interactiveActions = {
   layout: "expandable", sticky:true, gestures:true,
   actions: [

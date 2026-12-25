@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sonnerAdapter, toast } from 'sonner-ssr/sonner';
+import { refresh } from '../dist/renderer.js';
 
 test('abort, omitted results and stale promises respect newer updates', async () => {
   toast.dismiss();
@@ -162,4 +163,17 @@ test('a message from the server replaces the whole card with the same id', () =>
   const [item] = toast.getToasts();
   assert.deepEqual([item.title, item.description, item.duration], ['Sent', undefined, undefined]);
   toast.dismiss();
+});
+
+test('asking every place again changes no toast and tells no observer', () => {
+  toast.dismiss();
+  toast('Placed', { id: 'placed', duration: Infinity });
+  const seen = [];
+  const stop = toast.subscribe((kind, id) => seen.push([kind, id]));
+  const before = toast.getToasts();
+  refresh();
+  stop();
+  assert.deepEqual(seen, []);
+  assert.deepEqual(toast.getToasts(), before);
+  toast.dismiss('placed');
 });

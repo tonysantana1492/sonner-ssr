@@ -74,6 +74,8 @@ export interface ToastOptions {
   /** The toast was closed or dismissed. Its action and cancel buttons only run their own onClick. */
   onDismiss?: (toast: ToastT) => void;
   onAutoClose?: (toast: ToastT) => void;
+  /** @internal Where a card asks to be. The viewport decides what it leaves out. One position is always one stack. */
+  place?: () => Arrangement | undefined;
 }
 export type ExternalToast = ToastOptions;
 export type ToastToDismiss = { id: ID; dismiss: boolean };
@@ -111,8 +113,6 @@ export interface ToasterProps {
   direction?: 'top' | 'bottom';
   popover?: boolean;
   durations?: Partial<Record<Kind, number>>;
-  /** Place cards individually. All of them still share one stack per position. */
-  arrange?: (toast: ToastT) => Arrangement | undefined;
 
   id?: string;
   theme?: 'system' | 'light' | 'dark';
@@ -144,6 +144,10 @@ function publish(next: Item[]) {
   if (next.length > items.length) scan();
   items = next;
   for (const fn of listeners) fn();
+}
+/** Ask every open card for its place again. */
+export function refresh() {
+  publish([...items]);
 }
 const observers = new Set<(type: Kind | 'dismiss', id: ID) => void>();
 const mounts = new Map<string | undefined, number>();
@@ -697,7 +701,7 @@ export function Toaster(props: ToasterProps) {
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [opened]);
   const scoped = toasts.filter((item) => item.toasterId === props.id);
-  const places = new Map(scoped.map((item) => [item, props.arrange?.(item)]));
+  const places = new Map(scoped.map((item) => [item, item.place?.()]));
   const where = (item: Item) => places.get(item)?.position ?? item.position ?? position;
   const positions = new Set([position, ...scoped.map(where)]);
   const view = Array.from(positions, (place) => {

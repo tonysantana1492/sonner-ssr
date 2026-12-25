@@ -44,7 +44,6 @@ try {
   await page.route('http://localhost/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto('http://localhost/');
   await page.setContent('<main></main><sonner-notifications></sonner-notifications>');
-  await page.addStyleTag({ path: 'dist/presets.css' });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.evaluate(() => {
     const host = document.querySelector('sonner-notifications');

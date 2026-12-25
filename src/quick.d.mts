@@ -16,3 +16,4 @@ export function Quick(props: {
   renderIcon: (icon: JsonAction['icon']) => ReactNode;
 }): ReactNode;
 export function execute(action: JsonAction, event: Flash): Promise<unknown>;
+export function statusIcon(type: string): ReactNode;

@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { browserFlash, createServer, type Config } from './server.js';
 import { decodeNotification, type NotificationJSON, type Templates } from './json.js';
 import { PageJsonHost } from './json-next-client.js';
-import { RealtimeNotifications } from './realtime-client.js';
+import { RealtimeNotifications } from './realtime-notifications.js';
 type Props = Partial<Config> & {
   templates?: Templates;
   realtime?: boolean | { url?: string; sessionKey?: string };

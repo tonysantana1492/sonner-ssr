@@ -1,10 +1,10 @@
 // Install reference packages outside the project. Keep production dependencies unchanged.
 import { build, version } from 'esbuild';
-import { gzipSync } from 'node:zlib';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { firstLoad } from './first-load.mjs';
 const dir = mkdtempSync(join(tmpdir(), 'sonner-compare-'));
 try {
   execFileSync('npm', [
@@ -45,17 +45,9 @@ try {
       minify: true,
       write: false,
     });
-    const lazy = Object.values(result.metafile.outputs).flatMap((o) =>
-      o.imports.filter((i) => i.kind === 'dynamic-import').map((i) => basename(i.path)),
-    );
-    const size = (files) =>
-      files.reduce((n, f) => n + f.contents.length, 0) +
-      ' bytes ' +
-      files.reduce((n, f) => n + gzipSync(f.contents).length, 0) +
-      ' gzip';
-    const optional = result.outputFiles.filter((f) => lazy.includes(basename(f.path)));
-    console.log(entry, names, size(result.outputFiles.filter((f) => !optional.includes(f))));
-    if (optional.length) console.log('  loaded only with realtime:', size(optional));
+    const { initial, lazy } = firstLoad(result);
+    console.log(entry, names, initial.bytes, 'bytes', initial.gzip, 'gzip');
+    if (lazy.gzip) console.log('  on demand:', lazy.bytes, 'bytes', lazy.gzip, 'gzip');
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

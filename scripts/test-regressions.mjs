@@ -3,6 +3,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { basename } from 'node:path';
 import assert from 'node:assert/strict';
 
 const jar =
@@ -59,14 +60,57 @@ Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, acti
   plugins: [next],
   define: { 'process.env.NODE_ENV': '"production"', 'process.env.SONNER_SSR_SECRET': '"' + 'x'.repeat(32) + '"' },
 });
-const css = await build({ entryPoints: ['dist/presets.css'], bundle: true, minify: true, write: false });
-const html = `<!doctype html><style>${css.outputFiles[0].text}</style><main></main><div id="x"></div>`;
+// Here the card code is a file of its own, so a test can delay or refuse it.
+const lazy = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    sourcefile: 'app.js',
+    contents: `
+import { createElement as h } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JsonHost } from './dist/json-host.js';
+import { deliver } from './dist/delivery.js';
+import { createFlash } from './dist/core.js';
+import { composeNotification, encodeNotification, notificationTitle } from './dist/json.js';
+createRoot(document.querySelector('main')).render(h(JsonHost));
+window.diagnostics = [];
+window.addEventListener('sonner-ssr:diagnostic', (event) => window.diagnostics.push(event.detail));
+Object.assign(window, {
+  deliver,
+  createFlash,
+  // The same event that toast.send writes on the server: only the document has the description.
+  carrying(title, more) {
+    const doc = composeNotification({ type: 'info', title, ...more });
+    return createFlash(doc.type, notificationTitle(doc), { metadata: encodeNotification(doc) });
+  },
+  texts: () => [...document.querySelectorAll('[data-sonner-toast]')].map((el) => el.textContent),
+});`,
+  },
+  bundle: true,
+  write: false,
+  splitting: true,
+  format: 'esm',
+  platform: 'browser',
+  outdir: 'lazy',
+  entryNames: 'app',
+  chunkNames: '[name]-[hash]',
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
+const files = new Map(lazy.outputFiles.map((file) => ['/lazy/' + basename(file.path), file.contents]));
+const cardFile = '**/lazy/cards-*.js';
+assert(
+  [...files.keys()].some((path) => path.startsWith('/lazy/cards-')),
+  'the card code has no file of its own',
+);
+// No stylesheet: a card brings its own styles.
+const html = '<!doctype html><main></main><div id="x"></div>';
 const requests = new Map();
 const server = createServer((req, res) => {
   if (req.url === '/gone') {
     requests.set(req.url, (requests.get(req.url) ?? 0) + 1);
     return res.writeHead(404).end();
   }
+  if (files.has(req.url)) return res.setHeader('content-type', 'text/javascript').end(files.get(req.url));
   if (!req.url.startsWith('/job')) return res.setHeader('content-type', 'text/html').end(html);
   const n = (requests.get(req.url) ?? 0) + 1;
   requests.set(req.url, n);
@@ -181,6 +225,127 @@ const tests = {
     assert.notEqual(rects.cards[1].text, rects.cards[2].text);
     const sorted = rects.cards.toSorted((a, b) => a.top - b.top);
     for (const [i, c] of sorted.slice(1).entries()) assert.ok(c.top >= sorted[i].bottom, JSON.stringify(sorted));
+  },
+  async 'messages that arrive together keep their order'(page) {
+    await page.reload();
+    await page.route(cardFile, async (route) => {
+      await new Promise((done) => setTimeout(done, 300));
+      await route.continue();
+    });
+    await page.evaluate(() => import('/lazy/app.js'));
+    const early = await page.evaluate(async () => {
+      deliver(carrying('First'));
+      deliver(createFlash('info', 'Second'));
+      await new Promise((done) => setTimeout(done, 100));
+      return texts().length;
+    });
+    assert.equal(early, 0);
+    await page.waitForFunction(() => texts().length === 2);
+    const words = (list) => list.map((text) => text.match(/First|Second|Third|Fourth/)[0]);
+    assert.deepEqual(words(await page.evaluate(() => texts())), ['Second', 'First']);
+    const all = await page.evaluate(() => {
+      // The code is here now, so nobody waits.
+      deliver(carrying('Third'));
+      deliver(createFlash('info', 'Fourth'));
+      return new Promise((done) => setTimeout(() => done(texts()), 100));
+    });
+    // Three are visible at a time.
+    assert.deepEqual(words(all), ['Fourth', 'Third', 'Second']);
+  },
+  async 'a message survives when the card code does not load'(page) {
+    await page.reload();
+    await page.route(cardFile, (route) => route.abort());
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(() => {
+      deliver(carrying('First', { description: 'With its description' }));
+      deliver(carrying('Saving', { id: 'order' }));
+      deliver(carrying('Second', { id: 'order' }));
+    });
+    await page.waitForFunction(() => texts().length === 2 && texts()[0].includes('Second'));
+    const { shown, diagnostics } = await page.evaluate(() => ({ shown: texts(), diagnostics }));
+    assert.match(shown[1], /First.*With its description/);
+    assert.match(shown[0], /Second/);
+    assert.deepEqual([...new Set(diagnostics)], ['Card code did not load']);
+  },
+  async 'a card code that never answers holds nobody for long'(page) {
+    await page.reload();
+    const held = [];
+    await page.route(cardFile, (route) => held.push(route));
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(() => {
+      deliver(carrying('First', { description: 'With its description' }));
+      deliver(createFlash('error', 'Payment declined'));
+    });
+    await page.waitForFunction(() => texts().length === 2, undefined, { timeout: 7000 });
+    const shown = await page.evaluate(() => texts());
+    assert.match(shown[0], /Payment declined/);
+    assert.match(shown[1], /First.*With its description/);
+    for (const route of held) await route.continue();
+    // The answer came late. Cards use it from now on.
+    await page.waitForFunction(() => {
+      deliver(carrying('Third', { id: 'late' }));
+      return document.querySelector('[data-toast-id=late] .json-body');
+    });
+  },
+  async 'a card brings its styles once'(page) {
+    const styles = await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      showNotification(card('First', { appearance: { preset: 'outline' } }));
+      showNotification(card('Second', { appearance: { preset: 'solid' } }));
+      await until(() => cards().length === 2);
+      return {
+        radius: cards().map((el) => getComputedStyle(el).borderRadius),
+        sheets: document.querySelectorAll('style[data-href*="sonner-ssr-cards"]').length,
+      };
+    });
+    assert.deepEqual(styles, { radius: ['18px', '12px'], sheets: 1 });
+  },
+  async 'a style of the app wins over the card'(page) {
+    // Next.js marks its stylesheets, and React puts ours behind them. There the app needs one class more.
+    for (const [mark, selector] of [
+      ['', '.demo-toast--solid'],
+      [' data-precedence="next" data-href="app"', '.demo-toast.demo-toast--solid'],
+    ]) {
+      await page.reload();
+      await page.evaluate(
+        ([mark, selector]) =>
+          document.head.insertAdjacentHTML('beforeend', `<style${mark}>${selector}{--demo-bg:rgb(1, 2, 3)}</style>`),
+        [mark, selector],
+      );
+      await page.evaluate(outputFiles[0].text);
+      const background = await page.evaluate(async () => {
+        render(h(JsonHost));
+        await sleep(50);
+        showNotification(card('Mine', { appearance: { preset: 'solid' } }));
+        await until(() => cards().length === 1);
+        return getComputedStyle(cards()[0]).backgroundColor;
+      });
+      assert.equal(background, 'rgb(1, 2, 3)', selector);
+    }
+  },
+  async 'open cards follow the width and the color scheme'(page) {
+    await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      showNotification(
+        card('Placed', {
+          appearance: { position: 'top-right', mobile: 'bottom-center', theme: 'system' },
+          behavior: { sticky: true },
+        }),
+      );
+      await until(() => cards().length === 1);
+    });
+    const place = () =>
+      page.evaluate(() => {
+        const [notice] = cards();
+        return [notice.closest('[data-place]').dataset.place, notice.dataset.sonnerTheme];
+      });
+    assert.deepEqual(await place(), ['top-right', 'light']);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForTimeout(100);
+    assert.deepEqual(await place(), ['bottom-center', 'dark']);
   },
   async 'a phone uses the mobile position'(page) {
     await page.setViewportSize({ width: 380, height: 700 });
@@ -754,6 +919,7 @@ const tests = {
     assert.equal(left, false);
   },
   async 'a preset card buzzes once and its bar goes on when a dialog closes'(page) {
+    await page.addStyleTag({ path: 'dist/presets.css' });
     const state = await page.evaluate(async () => {
       let buzzes = 0;
       navigator.vibrate = () => buzzes++;
