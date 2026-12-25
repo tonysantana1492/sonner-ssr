@@ -1,9 +1,10 @@
-# Bundle comparison · 2.5.1
+# Bundle comparison
 
 Run `npm run build && npm run bench:compare` to repeat this test. The script installs pinned reference versions into a temporary directory, bundles named public exports individually and removes the temporary directory. No reference library ships with Sonner SSR.
 
 | Browser entry | Exports | Minified bytes | gzip bytes |
 | --- | --- | ---: | ---: |
+| Sonner SSR (`main`, unreleased) | toast, Toaster | 18,986 | 7,498 |
 | Sonner SSR 2.5.1 | toast, Toaster | 16,797 | 6,842 |
 | Sonner 2.0.8 | toast, Toaster | 34,339 | 9,754 |
 | React Toastify 11.0.5 | toast, ToastContainer | 31,097 | 9,547 |
@@ -11,4 +12,6 @@ Run `npm run build && npm run bench:compare` to repeat this test. The script ins
 | Sonner SSR Inbox | mountInbox | 13,053 | 5,260 |
 | Sonner SSR agent client with Inbox | mountWorkspace | 25,823 | 9,712 |
 
-Local sample with Node 24.22.1 and esbuild 0.28.2, minified browser ESM, React and React DOM external, default Node gzip. Includes inline styles shipped by each entry. Other assets, application code, server code and external peer packages are excluded. The last three rows are optional standalone imports with overlapping code. The sizes should not be added. The renderer-only size budget uses a different entry point. These numbers describe download size for the specified imports. They do not measure runtime, reliability or feature parity.
+Local sample with Node 24.22.1 and esbuild 0.28.2, minified browser ESM, React and React DOM external, default Node gzip. Includes inline styles shipped by each entry. Other assets, application code, server code and external peer packages are excluded. The last three rows are optional standalone imports with overlapping code. The sizes should not be added. The renderer-only size budget uses a different entry point. The figures count the first download, with code splitting, as Next.js, Vite and webpack do. A `Toaster` with `realtime` loads another 30,043 bytes, 12,624 gzip, after the page. A bundler that writes a single file includes that code from the start. Since 2.5.1 the first download grew by 656 bytes gzip: the theme variables of Sonner, updates that keep what they do not mention, styled action buttons and the realtime option.
+
+These numbers describe download size for the specified imports. They do not measure runtime, reliability or feature parity.

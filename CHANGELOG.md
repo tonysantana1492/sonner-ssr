@@ -11,7 +11,7 @@ Realtime and delivery
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
-- Keep the ordinary Toaster compatible through a lazy realtime import. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
+- Keep the ordinary Toaster compatible through a lazy realtime import. The first download of `toast` and `Toaster` is 7.5 kB gzip, and a size check keeps the code of server messages out of it. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
 
 Moving from Sonner
 

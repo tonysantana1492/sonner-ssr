@@ -1,6 +1,7 @@
 'use client';
 import { Component, createRef, isValidElement, useSyncExternalStore, type ReactNode, type Ref } from 'react';
-import { FlashViewport, toast, sonnerAdapter, type ToastT } from './sonner.js';
+import { toast, Toaster, type ToastT } from './renderer.js';
+import { sonnerAdapter } from './sonner.js';
 import { FlashReceiver } from './client.js';
 import { createFlash, type Flash } from './core.js';
 import type { Delivery } from './transport.js';
@@ -301,7 +302,7 @@ export function JsonHost({
   };
   return (
     <>
-      <FlashViewport closeButton haptics={haptics} arrange={arrange} />
+      <Toaster closeButton haptics={haptics} arrange={arrange} />
       <FlashReceiver
         {...(flash ?? { deliveries })}
         dedupeMs={(event) => (find(event)?.behavior?.grouping ? 800 : 0)}
