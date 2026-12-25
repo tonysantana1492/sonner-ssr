@@ -1,4 +1,5 @@
-import { diagnostic, loadCards, loadedCards, type Cards } from './card-loader.js';
+import { loadCards, loadedCards, type Cards } from './card-loader.js';
+import { diagnostic } from './diagnostic.js';
 import { documentText, type Flash } from './core.js';
 import type { Block, NotificationJSON } from './json.js';
 import { showPlain, type ReceiveOptions } from './plain.js';

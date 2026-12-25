@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import { diagnostic } from './card-loader.js';
+import { diagnostic } from './diagnostic.js';
 import { toast } from './renderer.js';
 import { parseFrame } from './flow.js';
 import { openStream } from './stream.js';

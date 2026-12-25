@@ -18,7 +18,7 @@ const entries = [
   'channels-aws',
 ].map((n) => ['dist/' + n + '.js', n]);
 // What most applications import. The receiver of server messages must not reach their first download.
-entries.push(["export { toast, Toaster } from './dist/sonner.js'", 'toaster']);
+entries.push(["export { toast, Toaster } from 'sonner-ssr'", 'toaster']);
 // The two client components of sonner-ssr/json/next.
 entries.push([
   "export { PageJsonHost } from './dist/json-next-client.js'; export { RealtimeNotifications } from './dist/realtime-notifications.js'",
@@ -54,11 +54,11 @@ for (const [file, name] of entries) {
     {
       renderer: 7300,
       web: 16300,
-      next: 11100,
-      sonner: 9600,
-      toaster: 7700,
-      'json-next': 10200,
-      'studio-client': 20900,
+      next: 11400,
+      sonner: 9900,
+      toaster: 8000,
+      'json-next': 10400,
+      'studio-client': 21200,
       server: 7750,
       'realtime-server': 7900,
       'realtime-client': 26600,

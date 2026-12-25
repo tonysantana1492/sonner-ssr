@@ -9,20 +9,11 @@ export {
   type ToastT,
   type ToastToDismiss,
 } from './renderer.js';
-import { useEffect, useState } from 'react';
-import { Toaster as Renderer, type ToasterProps as BaseProps } from './renderer.js';
-import type { RealtimeOption } from './realtime-stream.js';
-import { useRealtime } from './use-realtime.js';
+export { Toaster, type ToasterProps } from './toaster.js';
+import { Toaster, type ToasterProps } from './toaster.js';
 import { FlashReceiver, type ReceiverProps } from './client.js';
 import { showPlain, type ReceiveOptions } from './plain.js';
 import type { Adapter } from './core.js';
-export interface ToasterProps extends BaseProps {
-  realtime?: RealtimeOption;
-}
-export function Toaster({ realtime, ...props }: ToasterProps) {
-  useRealtime(realtime, true);
-  return <Renderer {...props} />;
-}
 
 export type SonnerOptions = ReceiveOptions;
 export function sonnerAdapter(options: SonnerOptions = {}): Adapter {
@@ -38,31 +29,8 @@ export function SonnerReceiver({ durations, translate, ...props }: Omit<Receiver
   );
 }
 
-export interface ViewportProps extends ToasterProps {
-  closeButtonPosition?: 'left' | 'right';
-  mobileBreakpoint?: number;
-  mobile?: Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'>;
-}
+export type ViewportProps = ToasterProps;
 /** Optional convenience wrapper. The built-in renderer handles display and accessibility. */
-export function FlashViewport({ closeButtonPosition, mobileBreakpoint = 600, mobile, style, ...props }: ViewportProps) {
-  const [compact, setCompact] = useState(false);
-  useEffect(() => {
-    if (!mobile) {
-      setCompact(false);
-      return;
-    }
-    const media = window.matchMedia('(max-width: ' + mobileBreakpoint + 'px)');
-    const update = () => setCompact(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [mobileBreakpoint, mobile]);
-  return (
-    <Toaster
-      {...props}
-      {...(compact && mobile)}
-      closeButtonPosition={closeButtonPosition ?? 'right'}
-      {...(style && { style })}
-    />
-  );
+export function FlashViewport({ closeButtonPosition = 'right', ...props }: ViewportProps) {
+  return <Toaster {...props} closeButtonPosition={closeButtonPosition} />;
 }

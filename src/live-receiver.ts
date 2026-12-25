@@ -1,5 +1,5 @@
 import { createFlash } from './core.js';
-import { diagnostic } from './card-loader.js';
+import { diagnostic } from './diagnostic.js';
 import { notificationTitle } from './json.js';
 import { showCard } from './cards.js';
 import { toast } from './renderer.js';

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFlash, isFlash } from 'sonner-ssr';
+import { createFlash } from 'sonner-ssr';
+import { isFlash } from '../dist/core.js';
 import { createTransport } from 'sonner-ssr/transport';
 import { readFlashCookies } from '../dist/cookies.js';
 import { createInbox } from 'sonner-ssr/client';

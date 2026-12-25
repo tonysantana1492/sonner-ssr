@@ -1,4 +1,4 @@
-import { createFlash } from 'sonner-ssr';
+import { Toaster, createFlash, toast as browserToast, type FlashKind, type ToasterProps } from 'sonner-ssr';
 import { toast } from 'sonner-ssr/server';
 import { sonnerAdapter } from 'sonner-ssr/sonner';
 import { FlashToaster } from 'sonner-ssr/next';
@@ -13,6 +13,17 @@ void toast.success('Saved', { toasterId: 'editor' });
 createFlash('info', 'oops', { metadata: { run: () => null } });
 // @ts-expect-error HTML and arbitrary JSX are unsupported
 void toast.info({ title: 'bad' });
+const toasterProps: ToasterProps = {
+  appearance: { preset: 'glass', accent: '#0ea5e9' },
+  realtime: true,
+  mobileBreakpoint: 740,
+};
+void Toaster(toasterProps);
+const flashKind: FlashKind = 'warning';
+void createFlash(flashKind, 'Low stock');
+void browserToast.loading('Saving');
+// @ts-expect-error an unknown preset
+void Toaster({ appearance: { preset: 'unknown' } });
 // @ts-expect-error invalid kind
 createFlash('pending', 'Loading');
 

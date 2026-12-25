@@ -9,7 +9,7 @@ const bundle = await build({
     contents: `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {Toaster,toast as native} from 'sonner-ssr/sonner';
+import {Toaster,toast as native} from 'sonner-ssr';
 import {toast,registerActions} from 'sonner-ssr/actions';
 import {NotificationCenter} from 'sonner-ssr/center';
 import 'sonner-ssr/presets.css';
@@ -287,6 +287,20 @@ try {
   await page.evaluate(() => window.custom());
   await page.getByRole('button', { name: 'Custom content' }).click();
   await page.locator('[data-toast-id=content]').waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    window.native.dismiss();
+    window.configure({ position: 'bottom-right', mobile: { position: 'top-center' }, mobileBreakpoint: 740 });
+  });
+  await page.locator('[data-toast-id=pinned]').waitFor({ state: 'detached' });
+  for (const [width, place] of [
+    [1000, 'bottom-right'],
+    [700, 'top-center'],
+    [1000, 'bottom-right'],
+  ]) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.locator('[data-sonner-toaster][data-place=' + place + ']').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('[data-sonner-toaster]').count(), 1);
+  }
   console.log('Custom JSX, callbacks, cancel, preventDefault, class names, hotkey, RTL, icons and positions passed.');
 } finally {
   await browser.close();

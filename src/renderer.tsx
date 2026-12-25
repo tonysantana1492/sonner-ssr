@@ -627,6 +627,22 @@ function useModalHost(scoped: boolean) {
   return { anchor, held: !scoped && host };
 }
 
+/** False on the server, before the first effect and without a query. */
+export function useMedia(query: string | false) {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    if (!query) return;
+    const media = matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+      setMatches(false);
+    };
+  }, [query]);
+  return matches;
+}
 export function Toaster(props: ToasterProps) {
   const { anchor, held } = useModalHost(props.id !== undefined);
   const host = held === true ? false : held;
@@ -636,15 +652,7 @@ export function Toaster(props: ToasterProps) {
     const value = typeof offset === 'object' ? (offset[side as Side] ?? fallback) : (offset ?? fallback);
     return typeof value === 'number' ? value + 'px' : value;
   };
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    if (props.theme !== 'system') return;
-    const media = matchMedia('(prefers-color-scheme: dark)');
-    const update = () => setDark(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [props.theme]);
+  const dark = useMedia(props.theme === 'system' && '(prefers-color-scheme: dark)');
   // A dialog can transform, animate or clip what it holds. The top layer keeps the place of the viewport.
   const lifted = props.popover || held;
   const placed = useRef(host);
