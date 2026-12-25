@@ -68,37 +68,58 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .find(Boolean) ||
     'npm';
   if (!Object.hasOwn(managers, manager)) stop('Unsupported package manager');
-  const files = [];
-  function scan(dir) {
+  function scan(dir, files = []) {
     for (const item of readdirSync(dir, { withFileTypes: true })) {
       const file = join(dir, item.name);
-      if (item.isDirectory() && !['node_modules', '.next', '.git', 'dist'].includes(item.name)) scan(file);
-      if (item.isFile() && /\.[jt]sx?$/.test(file)) files.push(file);
+      // A folder with its own package.json is another project.
+      if (
+        item.isDirectory() &&
+        !/^(\..*|node_modules|dist|build|out|coverage|public)$/.test(item.name) &&
+        !existsSync(join(file, 'package.json'))
+      )
+        scan(file, files);
+      if (item.isFile() && /\.[cm]?[jt]sx?$/.test(file)) files.push(file);
     }
+    return files;
   }
-  scan(app);
+  const files = scan(app);
   const migrations = new Map();
+  const current = (file) => migrations.get(file) ?? read(file);
   function migrateClientImports(file, code) {
     if (command !== 'migrate') return code;
     // Restrict automatic rewrites to named client APIs with the same semantics.
-    const updated = code.replace(
-      /^(import\s*\{([^}]+)\}\s*from\s*)['"]sonner(?:-ssr)?['"]/gm,
-      (match, prefix, names) => {
-        const members = names
-          .split(',')
-          .map((v) => v.trim())
-          .filter(Boolean);
-        if (!members.length || !members.every((name) => /^(Toaster|toast|useSonner)( as \w+)?$/.test(name)))
-          return match;
-        if (members.some((name) => !name.startsWith('Toaster')) && !/^\s*['"]use client['"]/m.test(code)) return match;
-        return prefix + "'sonner-ssr/sonner'";
-      },
-    );
+    const updated = code.replace(/^(import\s*\{([^}]+)\}\s*from\s*)['"]sonner-ssr['"]/gm, (match, prefix, names) => {
+      const members = names
+        .split(',')
+        .map((v) => v.trim())
+        .filter(Boolean);
+      if (!members.length || !members.every((name) => /^(Toaster|toast|useSonner)( as \w+)?$/.test(name))) return match;
+      if (members.some((name) => !name.startsWith('Toaster')) && !/^\s*['"]use client['"]/m.test(code)) return match;
+      return prefix + "'sonner-ssr/sonner'";
+    });
     if (updated !== code) migrations.set(file, updated);
     return updated;
   }
   const external = [],
     bare = new Set();
+  // sonner-ssr/sonner has every name of Sonner, so only the package name changes. The wrapper of shadcn/ui, hooks
+  // and tests live outside the app folder. On the server the toast is another one, with its own import.
+  if (command === 'migrate')
+    for (const file of scan('.')) {
+      const code = read(file);
+      const updated = code.replace(
+        /(\bfrom\s*|\bimport\s*\(?\s*|\b(?:require|mock)\s*\(\s*)(['"])sonner\2/g,
+        '$1$2sonner-ssr/sonner$2',
+      );
+      if (updated === code) continue;
+      if (/^\s*['"]use server['"]/.test(code)) external.push(file);
+      else migrations.set(file, updated);
+    }
+  if (external.length)
+    stop(
+      'No files changed. Server Actions send toasts with sonner-ssr/server. Change the import from sonner in ' +
+        external.join(', '),
+    );
   // Follow './x', '../x' and the usual '@/x' to a file of this project.
   function source(file, from) {
     const bases = from.startsWith('.')
@@ -119,7 +140,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     legacy = [],
     redirects = [];
   for (const file of files) {
-    const code = migrateClientImports(file, read(file));
+    const code = migrateClientImports(file, current(file));
     if (/from\s*['"]sonner['"]/.test(code)) external.push(file);
     // Classify the JSX binding, including aliases, rather than inferring it from unrelated imports.
     const mounts = new Map([
@@ -135,8 +156,8 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       const local = members.match(/(?:^|,)\s*(?:\w+\s+as\s+)?(Toaster)\s*(?:,|$)/);
       if (!local || /^sonner(-ssr)?($|\/)/.test(from)) continue;
       const wrapper = source(file, from);
-      if (wrapper && /from\s*['"]sonner['"]/.test(read(wrapper))) external.push(wrapper);
-      else if (wrapper ? !/from\s*['"]sonner-ssr\//.test(read(wrapper)) : !/^[@~#.]/.test(from))
+      if (wrapper && /from\s*['"]sonner['"]/.test(current(wrapper))) external.push(wrapper);
+      else if (wrapper ? !/from\s*['"]sonner-ssr\//.test(current(wrapper)) : !/^[@~#.]/.test(from))
         mounts.delete('Toaster');
       else if (!wrapper) console.warn('Check that Toaster from', from, 'renders sonner-ssr/sonner:', file);
     }
@@ -164,7 +185,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     console.log('Client delivery adapters:', ...deliveryAdapters);
     if (!receivers.length) receivers.push(...deliveryAdapters);
   }
-  const page = migrations.get(layout) ?? read(layout);
+  const page = current(layout);
   for (const file of migrations.keys()) console.log('Update client imports:', file);
   const envFiles = ['.env.local', '.env'];
   const key =
@@ -189,17 +210,14 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     console.warn('FlashReceiver shows nothing alone. Mount Toaster from sonner-ssr/sonner, or use Notifications.');
   if (receivers.length > 1) console.warn('Possible duplicate receivers:', ...receivers);
   if (external.length)
-    stop(
-      'Use migrate for simple imports or move viewport and client calls to sonner-ssr/sonner in ' + external.join(', '),
-    );
+    stop('Run npx sonner-ssr migrate to move this project from Sonner. It is still used in ' + external.join(', '));
   if (command === 'doctor') {
     process.exitCode = Number(needsInstall || !valid || receivers.length !== 1 || legacy.length > 0);
   } else {
     if (
       legacy.length ||
       (version?.startsWith('1.') &&
-        (!migrations.size ||
-          files.some((file) => /from\s*['"]sonner-ssr['"]/.test(migrations.get(file) ?? read(file)))))
+        (!migrations.size || files.some((file) => /from\s*['"]sonner-ssr['"]/.test(current(file)))))
     )
       stop('Review v1 imports and remove legacy bootstrap before upgrading. See the migration guide.');
     if (key !== undefined && !valid) stop('Fix the existing SONNER_SSR_SECRET first (minimum 32 bytes).');
@@ -224,6 +242,13 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         page.replace('</body>', '<' + component + ' />\n</body>');
     }
     if (needsInstall) console.log(manager, manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.5.1');
+    if (command === 'migrate' && deps.sonner)
+      console.log(
+        'Afterwards, if nothing else needs it:',
+        manager,
+        manager === 'npm' ? 'uninstall' : 'remove',
+        'sonner',
+      );
     if (key === undefined) console.log('Generate private SONNER_SSR_SECRET in .env.local and exclude it from Git');
     if (!dry) {
       for (const file of [layout, '.gitignore', '.env.local'])

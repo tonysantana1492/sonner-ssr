@@ -223,6 +223,7 @@ export function showNotification(
     {
       ...view(doc),
       id: event.id,
+      replace: true,
       hapticKey: notificationTitle(doc),
       ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
       onDismiss: () => expired || options.onClose?.(),

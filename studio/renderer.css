@@ -11,6 +11,16 @@
   overflow: visible;
   --edge: var(--offset);
   --v: var(--vertical);
+  /* The names of Sonner. Its own stylesheet can be on the page too, and then it agrees with this one. */
+  --width: 356px;
+  --offset-top: max(var(--v), env(safe-area-inset-top));
+  --offset-bottom: max(var(--v), env(safe-area-inset-bottom));
+  --offset-left: var(--edge);
+  --offset-right: var(--edge);
+  --mobile-offset-top: var(--offset-top);
+  --mobile-offset-bottom: var(--offset-bottom);
+  --mobile-offset-left: var(--edge);
+  --mobile-offset-right: var(--edge);
   position: fixed;
   z-index: 9999;
   display: grid;
@@ -19,7 +29,8 @@
 
   margin: 0;
   padding: 0;
-  width: min(356px, 100% - 2 * var(--edge));
+  width: var(--width);
+  max-width: calc(100% - 2 * var(--edge));
   font: 14px/1.45 system-ui;
   pointer-events: none;
 }
@@ -28,18 +39,18 @@
   visibility: visible;
 }
 .ssr-native[data-y-position='bottom'] {
-  bottom: max(var(--v), env(safe-area-inset-bottom));
+  bottom: var(--offset-bottom);
   align-items: end;
   --dir: -1;
 }
 .ssr-native[data-y-position='top'] {
-  top: max(var(--v), env(safe-area-inset-top));
+  top: var(--offset-top);
 }
 .ssr-native[data-x-position='left'] {
-  left: var(--edge);
+  left: var(--offset-left);
 }
 .ssr-native[data-x-position='right'] {
-  right: var(--edge);
+  right: var(--offset-right);
 }
 .ssr-native[data-x-position='center'] {
   left: 50%;
@@ -50,6 +61,12 @@
   color-scheme: dark;
 }
 .ssr-native > li {
+  --ssr-bg: var(--normal-bg, Canvas);
+  --ssr-ink: var(--normal-text, CanvasText);
+  --ssr-line: var(--normal-border, #8882);
+  --width: 100%;
+  --mobile-offset-left: 0px;
+  opacity: 1;
   touch-action: pan-y;
   grid-area: 1/1;
   min-width: 0;
@@ -69,14 +86,33 @@
   pointer-events: auto;
   overflow-wrap: anywhere;
 }
-.ssr-native [data-styled='true']:not(.demo-toast) {
-  padding: 14px;
-  border-radius: 16px;
-  background: Canvas;
-  color: CanvasText;
-  box-shadow:
-    0 6px 30px #10182821,
-    0 0 0 1px #8882;
+/* A theme can set the radius for these cards. One of the page itself is not meant for them. */
+:where(.ssr-native) {
+  --border-radius: 16px;
+}
+.ssr-native [data-styled='true']:where(:not(.demo-toast)) {
+  padding: 13px;
+  border: 1px solid var(--ssr-line);
+  border-radius: var(--border-radius);
+  background: var(--ssr-bg);
+  color: var(--ssr-ink);
+  box-shadow: 0 6px 30px #10182821;
+}
+.ssr-native [data-styled='true'] [data-button] {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ssr-ink);
+  color: var(--ssr-bg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ssr-native [data-styled='true'] [data-cancel] {
+  background: color-mix(in srgb, var(--ssr-ink) 10%, transparent);
+  color: inherit;
 }
 .ssr-native [data-content] {
   min-width: 0;
@@ -100,21 +136,43 @@
   width: 22px;
   height: 22px;
 }
-.ssr-native [data-styled='true'][data-rich='true'] {
-  color: CanvasText;
-  background: color-mix(in srgb, var(--status, #2773bf) 10%, Canvas);
+.ssr-native > li[data-invert='true'] {
+  --ssr-bg: Canvas;
+  --ssr-ink: CanvasText;
+  --ssr-line: #8882;
+  color-scheme: dark;
 }
-.ssr-native [data-type='success'] {
+.ssr-native > li[data-type='success'] {
   --status: #149166;
+  --ssr-tint: var(--success-bg);
+  --ssr-tint-ink: var(--success-text);
+  --ssr-tint-line: var(--success-border);
 }
-.ssr-native [data-type='error'] {
+.ssr-native > li[data-type='error'] {
   --status: #ce3851;
+  --ssr-tint: var(--error-bg);
+  --ssr-tint-ink: var(--error-text);
+  --ssr-tint-line: var(--error-border);
 }
-.ssr-native [data-type='warning'] {
+.ssr-native > li[data-type='warning'] {
   --status: #b77509;
+  --ssr-tint: var(--warning-bg);
+  --ssr-tint-ink: var(--warning-text);
+  --ssr-tint-line: var(--warning-border);
 }
-.ssr-native [data-styled='true'][data-rich='true'] [data-icon] {
-  color: var(--status, #2773bf);
+.ssr-native > li[data-type='info'] {
+  --status: #2773bf;
+  --ssr-tint: var(--info-bg);
+  --ssr-tint-ink: var(--info-text);
+  --ssr-tint-line: var(--info-border);
+}
+.ssr-native > li[data-rich-colors='true']:not([data-type='message'], [data-type='loading']) {
+  --ssr-bg: var(--ssr-tint, color-mix(in srgb, var(--status) 10%, var(--normal-bg, Canvas)));
+  --ssr-ink: var(--ssr-tint-ink, var(--normal-text, CanvasText));
+  --ssr-line: var(--ssr-tint-line, var(--normal-border, #8882));
+}
+.ssr-native [data-styled='true'][data-rich-colors='true'] [data-icon] {
+  color: var(--ssr-tint-ink, var(--status));
 }
 .ssr-native [data-close-button] {
   order: var(--close-order);
@@ -217,9 +275,6 @@
 [aria-hidden='true'] .ssr-native,
 [inert] .ssr-native {
   visibility: hidden;
-}
-.ssr-native [data-invert='true'] {
-  color-scheme: dark;
 }
 .ssr-native[data-sonner-theme='dark'] li[data-invert='true'] {
   color-scheme: light;

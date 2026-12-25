@@ -120,6 +120,69 @@ async function verify() {
   await item.getByText('Failed').waitFor();
   assert.notEqual(success, await color(), 'semantic backgrounds must differ');
   console.log('shadcn rich colors passed');
+  await visit('themed');
+  await page.addStyleTag({
+    content: `:root{--popover:rgb(10, 20, 30);--popover-foreground:rgb(200, 210, 220);--border:rgb(90, 0, 90);--radius:3px}`,
+  });
+  const card = page.locator('[data-sonner-toast]');
+  await page.evaluate(() => {
+    const { toast } = window.themed;
+    const action = { label: 'Undo', onClick: () => {} };
+    toast('Deleted', { action, cancel: { label: 'Later', onClick: () => {} }, duration: Infinity });
+  });
+  await card.waitFor();
+  const style = (locator, name) => locator.evaluate((el, name) => getComputedStyle(el)[name], name);
+  const paint = async (locator) => [await style(locator, 'backgroundColor'), await style(locator, 'color')];
+  assert.deepEqual(await paint(card), ['rgb(10, 20, 30)', 'rgb(200, 210, 220)']);
+  assert.equal(await style(card, 'borderColor'), 'rgb(90, 0, 90)');
+  assert.equal(await style(card, 'borderRadius'), '3px');
+  assert.deepEqual(await paint(card.locator('[data-button][data-action]')), ['rgb(200, 210, 220)', 'rgb(10, 20, 30)']);
+  assert.equal(await style(card.locator('[data-button][data-cancel]'), 'color'), 'rgb(200, 210, 220)');
+  await page.evaluate(() => window.themed.set({ richColors: true }));
+  await page.locator('[data-rich-colors=true]').waitFor();
+  assert.equal((await paint(card))[0], 'rgb(10, 20, 30)', 'a plain toast has no semantic color');
+  await page.evaluate(() => window.themed.set({ richColors: true, style: { '--error-bg': 'rgb(80, 0, 0)' } }));
+  await page.evaluate(() => window.themed.toast.error('Failed', { duration: Infinity }));
+  const failed = page.locator('[data-type=error]');
+  await failed.waitFor();
+  assert.equal((await paint(failed))[0], 'rgb(80, 0, 0)');
+  console.log('shadcn theme variables, buttons and rich colors passed');
+  // A dependency can still bring the original package. Its stylesheet must not hide or move our cards.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const places = async () => {
+    const found = {};
+    for (const width of [1280, 375])
+      for (const y of ['top', 'bottom'])
+        for (const x of ['left', 'center', 'right']) {
+          const position = y + '-' + x;
+          await page.setViewportSize({ width, height: 720 });
+          await page.evaluate((position) => window.themed.set({ position }), position);
+          await page.locator(`[data-place=${position}] [data-sonner-toast]`).waitFor();
+          found[width + position] = await card.evaluate((el, y) => {
+            const { left, width, top, bottom } = el.getBoundingClientRect();
+            const { opacity, backgroundColor } = getComputedStyle(el);
+            return { left, width, edge: y === 'top' ? top : bottom, opacity, backgroundColor };
+          }, y);
+        }
+    return found;
+  };
+  const start = async (first) => {
+    await visit('themed');
+    if (first) await page.evaluate(() => window.original());
+    await page.evaluate(() => window.themed.toast('Saved', { duration: Infinity }));
+    await card.waitFor();
+  };
+  await start(false);
+  const alone = await places();
+  assert.equal(alone['1280bottom-right'].opacity, '1');
+  assert.equal(alone['1280bottom-right'].width, 356);
+  await page.evaluate(() => window.original());
+  assert.deepEqual(await places(), alone, 'the stylesheet of Sonner arrived later');
+  await start(true);
+  assert.deepEqual(await places(), alone, 'the stylesheet of Sonner was there first');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  console.log('Original Sonner stylesheet on the same page passed');
   await visit('headless');
   await click('Save');
   const list = page.getByRole('dialog').getByRole('list', { name: 'Updates' });

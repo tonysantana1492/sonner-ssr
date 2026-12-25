@@ -1,3 +1,19 @@
+# Unreleased
+
+Moving from Sonner
+
+- `npx sonner-ssr migrate` moves the whole project: the `Toaster` of shadcn/ui, components, hooks, dynamic imports and test mocks, inside or outside `src`. Before, it stopped at `components/ui/sonner.tsx`. It changes nothing when a Server Action imports `toast` from `sonner`, and names the file.
+- Cards follow the theme variables of Sonner: `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius`, `--width`, and `--success-bg`, `--success-text`, `--success-border` and the same for the other types. A shadcn/ui theme works without changes.
+- Action and cancel buttons have a style. They carry `data-button`.
+- When another package brings the original Sonner, its stylesheet no longer hides or moves our cards.
+
+**Breaking**
+
+- An update with the id of a visible toast keeps what it does not mention, such as the description, the action and the duration, and keeps its place in the stack. Pass `replace: true` to start clean. Messages from the server and JSON cards always do.
+- `onDismiss` no longer runs when someone presses the action or cancel button. An Undo button does not trigger the final step anymore.
+- `richColors` leaves plain and loading toasts neutral. The attribute is now `data-rich-colors`.
+- `toast.custom` no longer sets `unstyled` on the stored toast.
+
 # 2.5.1
 
 - On phones, a button of a notification no longer shows the colored square of the browser when a finger presses it. It dims inside its own shape, in React, in the Web Component, in the agent panel and in the Inbox. Your own JSX keeps what your page decides.
