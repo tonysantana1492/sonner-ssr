@@ -206,7 +206,10 @@ try {
   const job = await api.notify('alice').loading('Shared');
   for (const page of [first, second]) await page.getByText('Shared', { exact: true }).waitFor();
   assert.equal(connections, before + 1);
+  // Until its stream ends, the first tab can still hand the message to the second one.
+  const [shared] = active;
   await first.close();
+  for (let i = 0; active.has(shared) && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
   await job.success('Recovered');
   await second.getByText('Recovered', { exact: true }).waitFor();
   assert.equal(connections, before + 2);
