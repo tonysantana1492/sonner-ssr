@@ -1,5 +1,7 @@
 # From a global toast list to per-request delivery
 
+> This page records why 2.0 changed the way messages travel. The [README](../README.md) has the current API.
+
 ## Audit
 
 Baseline [5757c06](https://github.com/tonysantana1492/sonner-ssr/tree/5757c06104ff4f97022d05743389e7bd484af533) contains 12 commits in February 2025. The toast renderer, animations, icons, observer and types closely follow [Sonner](https://github.com/emilkowalski/sonner/tree/main/src). Its MIT attribution is retained. The server register, observer removal and browser bootstrap through self.__toasts were the distinctive bridge. The README imported a missing provider and omitted the register. The server read a process-wide mutable list during rendering, emptied it and interpolated serialized data into JavaScript. Concurrent requests could share state. A render could drain the wrong messages. The client read the bootstrap once on mount. No tests in that tree established isolation or post-redirect delivery.

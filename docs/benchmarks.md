@@ -33,13 +33,15 @@ Heap deltas are noisy snapshots, not peak memory or evidence of leak freedom. Th
 
 ## Browser entry points in the 2.5.1 release
 
+These figures and names belong to 2.5.1. The [bundle comparison](benchmark.md) has the current ones.
+
 Use a local Sonner 2.0.8 ESM entry as the reference. After building, run `SONNER_REFERENCE_ENTRY=/path/to/sonner/dist/index.mjs npm run size`. The comparison bundles the same two public React exports with React and React DOM external. The standalone entry registers a browser custom element and includes its own shadow styles, JSON validator and local flow player.
 
 | Entry | Minified bytes | Gzip bytes |
 | --- | ---: | ---: |
 | Sonner 2.0.8 · toast and Toaster | 34,339 | 9,754 |
-| sonner-ssr/sonner · toast and Toaster | 16,797 | 6,842 |
-| sonner-ssr/web · standalone registration | 39,929 | 15,173 |
+| Sonner SSR 2.5.1 · toast and Toaster | 16,797 | 6,842 |
+| `sonner-ssr/web` · standalone registration | 39,929 | 15,173 |
 | React · JSON host, live updates and presets | 63,425 | 23,012 |
 
 These are separate browser builds. The complete npm tarball, the editor, development dependencies and optional model weights are outside this measurement. The React JSON measurement includes JsonHost, showNotification, LiveNotifications, connectSocket and presets.css. It sums the individually compressed JS and CSS files with React and React DOM external. The two React configurations and the custom element cover different APIs.

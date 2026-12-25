@@ -31,7 +31,7 @@ npm run typecheck
 npm run size
 ```
 
-`npm test` builds the package first. Also useful: `npm run coverage` and `npm run bench` for local timings.
+`npm test` builds the package first. It also checks the documentation: every entry and every name in the README, the guides and the skill must exist, and the examples use names that say what they hold, never one letter. Also useful: `npm run coverage` and `npm run bench` for local timings.
 
 ### Browser tests
 
@@ -44,6 +44,8 @@ PORT=3100 npm run demo
 ```
 
 In a second shell, run `npm run test:e2e`. Repeat against a production build with `npm run build:demo` and `PORT=3100 npm run start:demo`.
+
+After `npm run pack:demo`, `npm run test:bundle` builds a small app with webpack and with Turbopack and checks the first download of its page: the code of the server and of the cards must stay out of it. Run it when you change what an entry exports or imports.
 
 ## Open the pull request
 
