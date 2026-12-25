@@ -98,7 +98,9 @@ try {
   await page.getByRole('heading', { name: 'Grace' }).waitFor();
   // The receiver of the layout does not make a page dynamic.
   const still = await page.goto(new URL('/static', url).href, { waitUntil: 'networkidle' });
-  if (!process.env.DEV) assert.match(still.headers()['x-nextjs-prerender'] ?? '', /^1/);
+  // Only next dev adds this element, and it renders every page on request.
+  const dev = (await page.locator('nextjs-portal').count()) > 0;
+  if (!dev) assert.match(still.headers()['x-nextjs-prerender'] ?? '', /^1/);
   await press('Notify here');
   await toast('Saved without leaving');
   await press('Finish and return');
