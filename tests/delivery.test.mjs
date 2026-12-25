@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFlash, documentText } from '../dist/core.js';
+import { createFlash } from '../dist/create-flash.js';
+import { documentText } from '../dist/core.js';
 import { composeNotification, encodeNotification } from '../dist/json.js';
 import { wantsGrouping } from '../dist/delivery.js';
 

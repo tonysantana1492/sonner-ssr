@@ -9,16 +9,14 @@ const bundle = await build({
     contents: `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {Toaster,toast as native} from 'sonner-ssr/sonner';
-import {toast,registerActions} from 'sonner-ssr/actions';
-import {NotificationCenter} from 'sonner-ssr/center';
-import 'sonner-ssr/presets.css';
+import {NotificationCenter,Toaster,registerActions,toast as native} from 'sonner-ssr';
 registerActions({undo:async event=>document.body.dataset.undo=event.title});
 window.native=native;
 window.custom=()=>native.custom(id=><button onClick={()=>native.dismiss(id)}>Custom {id}</button>,{id:'content'});
 function send(){
- const id=toast.loading('Saving');
- setTimeout(()=>toast.update(id,{type:'success',title:'Published',duration:9000,design:{preset:'glass'},actions:[{label:'Undo',type:'undo'},{type:'copy',label:'Copy',value:'Shared',close:false}]}),120);
+ const id='publish';
+ native.loading('Saving',{id});
+ setTimeout(()=>native.send({id,type:'success',title:'Published',behavior:{duration:9000,startExpanded:true},appearance:{preset:'glass'},actions:[{label:'Undo',type:'undo'},{type:'copy',label:'Copy',value:'Shared',close:false}]}),120);
 }
 const root=createRoot(document.querySelector('main'));
 window.configure=props=>root.render(<>{props&&<Toaster closeButton {...props}/>}<NotificationCenter storageKey="test"/><button onClick={send}>Test</button></>);window.configure({});`,
@@ -287,6 +285,20 @@ try {
   await page.evaluate(() => window.custom());
   await page.getByRole('button', { name: 'Custom content' }).click();
   await page.locator('[data-toast-id=content]').waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    window.native.dismiss();
+    window.configure({ position: 'bottom-right', mobile: { position: 'top-center' }, mobileBreakpoint: 740 });
+  });
+  await page.locator('[data-toast-id=pinned]').waitFor({ state: 'detached' });
+  for (const [width, place] of [
+    [1000, 'bottom-right'],
+    [700, 'top-center'],
+    [1000, 'bottom-right'],
+  ]) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.locator('[data-sonner-toaster][data-place=' + place + ']').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('[data-sonner-toaster]').count(), 1);
+  }
   console.log('Custom JSX, callbacks, cancel, preventDefault, class names, hotkey, RTL, icons and positions passed.');
 } finally {
   await browser.close();

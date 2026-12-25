@@ -1,18 +1,22 @@
 'use client';
 import { Component, createRef, type ReactNode, type Ref } from 'react';
-import { hosted } from './card-loader.js';
+import { emit } from './emit.js';
+import { defaultsFor, type Appearance } from './card-loader.js';
 import { refresh, toast } from './renderer.js';
-import { createFlash, type Flash } from './core.js';
+import type { Durations, Flash } from './core.js';
+import { createFlash } from './create-flash.js';
 import { Quick, statusIcon, type Buttons } from './quick.mjs';
 import css from './cards-css.js';
 import {
   composeNotification,
   decodeNotification,
   parseNotification,
+  notificationDescription,
   notificationTitle,
   type Block,
   type IconSource,
   type JsonAction,
+  type MessageInput,
   type NotificationJSON,
 } from './json.js';
 
@@ -96,9 +100,9 @@ export interface CardOptions {
   event?: Flash;
   simulate?: Simulate;
   instanceKey?: string;
-  /** A card without `appearance` looks like the other toasts of the viewport: its theme, colors and icons. */
-  themed?: boolean;
-  /** The work goes on. A themed card shows the loading icon. */
+  /** The times of the receiver. They come before those of the Toaster. */
+  durations?: Durations | undefined;
+  /** The work goes on. A card with the ordinary look shows the loading icon. */
   running?: boolean;
   /** Someone closed the card. Not called when its time runs out. */
   onClose?: () => void;
@@ -139,7 +143,7 @@ function Body({
           layout: doc.expanded ? 'expandable' : 'bottom',
           pause: b.pauseOnExpand,
           startExpanded: b.startExpanded,
-          sticky: b.sticky,
+          sticky: b.sticky || event.duration === Infinity,
           gestures: b.gestures ?? true,
           progress: b.progress ?? doc.appearance?.preset === 'progress',
         }}
@@ -182,9 +186,10 @@ class Carry extends Component<{ doc: NotificationJSON; render: (anchor: Ref<HTML
 const pictured = (contents: Block[]): boolean =>
   contents.some((b) => ['icon', 'avatar', 'image'].includes(b.kind) || ('children' in b && pictured(b.children)));
 // The id in the document names the card, so sending it again updates that card.
-function asFlash(doc: NotificationJSON) {
-  const event = createFlash(doc.type, notificationTitle(doc), { duration: doc.behavior?.duration ?? 4000 });
-  return doc.id ? { ...event, id: doc.id } : event;
+export function asFlash(doc: NotificationJSON, id = doc.id) {
+  const description = notificationDescription(doc);
+  const event = createFlash(doc.type, notificationTitle(doc), description ? { description } : {});
+  return id ? { ...event, id } : event;
 }
 export function NotificationPreview({ notification, simulate }: { notification: unknown; simulate?: Simulate }) {
   const doc = parseNotification(notification),
@@ -214,21 +219,36 @@ function watch() {
   watching = true;
   for (const query of [narrow, night]) matchMedia(query).addEventListener('change', refresh);
 }
-function place({ position = 'bottom-right', mobile, theme, limit = 3 }: NonNullable<NotificationJSON['appearance']>) {
-  if (!hosted()) return;
+/** Only what the card asks for. Its Toaster decides the rest. */
+function place({ position, mobile, theme, limit }: Appearance) {
   watch();
   return {
     position: (matchMedia(narrow).matches && mobile) || position,
-    theme: theme && theme !== 'system' ? theme : matchMedia(night).matches ? ('dark' as const) : ('light' as const),
+    theme: theme !== 'system' ? theme : matchMedia(night).matches ? ('dark' as const) : ('light' as const),
     limit,
   };
 }
 export function showCard(input: unknown, options: CardOptions = {}) {
-  const doc = composeNotification(input),
-    event = options.event ?? asFlash(doc),
+  let doc = composeNotification(input);
+  const base = options.event ?? asFlash(doc),
+    defaults = defaultsFor(base.toasterId) ?? {},
+    appearance = doc.appearance ?? defaults.appearance;
+  // Without a design of its own, the card looks like the other toasts of its Toaster.
+  const themed = !appearance;
+  if (appearance) doc = { ...doc, appearance };
+  const event = {
+      ...base,
+      duration:
+        doc.behavior?.duration ??
+        base.duration ??
+        options.durations?.[doc.type] ??
+        defaults.toastOptions?.duration ??
+        defaults.durations?.[doc.type] ??
+        defaults.duration ??
+        4000,
+    },
     instance = options.instanceKey ?? event.id + event.issuedAt;
   let expired = false;
-  const themed = options.themed && !doc.appearance;
   return toast[themed && options.running && doc.type === 'info' ? 'loading' : doc.type](
     <Carry
       doc={doc}
@@ -249,6 +269,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
     {
       ...(themed ? { className: 'ssr-themed' } : view(doc)),
       id: event.id,
+      ...(event.toasterId && { toasterId: event.toasterId }),
       replace: true,
       hapticKey: notificationTitle(doc),
       ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
@@ -256,9 +277,29 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       ...(doc.behavior?.closeButton !== undefined && { closeButton: doc.behavior.closeButton }),
       ...(!(themed && !pictured(doc.content)) && { icon: null }),
       duration: Infinity,
-      place: () => place(doc.appearance ?? {}),
+      ...(appearance && { place: () => place(appearance) }),
     },
   );
+}
+/** Draw a message of the server and return its id. Nothing when it is plain text, or does not fit in a card. */
+export function receiveCard(event: Flash, message: MessageInput, durations?: Durations, card?: NotificationJSON) {
+  // A Toaster with a design draws plain messages as cards.
+  const doc = card ?? readCard(event) ?? (defaultsFor(event.toasterId)?.appearance && message);
+  try {
+    // The id in the document names the card, so sending it again updates that card.
+    return doc && showCard(doc, { event: doc.id ? { ...event, id: doc.id } : event, durations });
+  } catch (error) {
+    // A translation can be empty or longer than a card allows. The message was valid, so it still shows.
+    console.warn('Sonner SSR:', error);
+  }
+}
+/** What toast.send does. The history of the page learns about the card. */
+export function sendCard(input: unknown, options?: Pick<CardOptions, 'onClose'>) {
+  const doc = composeNotification(input);
+  const event = asFlash(doc);
+  const id = showCard(doc, { ...options, event });
+  emit('delivered', event);
+  return id;
 }
 const decoded = new WeakMap<Flash, NotificationJSON | undefined>();
 /** The document that a message carries. Undefined, with a warning, when it cannot be read. */

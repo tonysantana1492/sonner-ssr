@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { template } from 'sonner-ssr/designer';
-import { parseFlow, formatFlow } from 'sonner-ssr/flow';
-import { createJob, redisPublisher, redisSubscriber } from 'sonner-ssr/live/server';
+import { flowTemplate, formatFlow, parseFlow } from 'sonner-ssr/json';
+import { createJob, redisPublisher, redisSubscriber } from 'sonner-ssr/realtime';
 import { resend, webPush, createNotifier } from 'sonner-ssr/channels';
 import { vision } from '../scripts/vision.mjs';
 
 test('node layout, typography and movement round trip and validate', () => {
-  const f = template();
+  const f = flowTemplate();
   f.states.working.position = { x: 2, y: 400 };
   const a = f.states.working.notification.appearance;
   Object.assign(a, { motion: 'slide', motionMs: 250, distance: -60, font: 'rounded', easing: 'spring' });
@@ -30,7 +29,7 @@ test('node layout, typography and movement round trip and validate', () => {
   }
 });
 test('vision sends high-detail image only to the model and validates before returning', async () => {
-  const example = template('approval'),
+  const example = flowTemplate('approval'),
     input = { description: 'match it', image: 'data:image/png;base64,aGk=', example };
   const mock = async (url, options) => {
     assert.equal(url, 'https://api.openai.com/v1/responses');
@@ -55,7 +54,7 @@ test('vision sends high-detail image only to the model and validates before retu
   );
 });
 test('Redis forwarding keeps order and rejects cross-job and stale updates', async () => {
-  const job = createJob(template(), 'invoice');
+  const job = createJob(flowTemplate(), 'invoice');
   const received = [],
     errors = [];
   let listener;
@@ -110,7 +109,7 @@ test('configured mail and web push adapters send through bound clients', async (
       'subscription',
     ),
   });
-  const results = await notify(template().states.ready.notification, ['email', 'push']);
+  const results = await notify(flowTemplate().states.ready.notification, ['email', 'push']);
   assert.ok(results.every((x) => x.ok));
   assert.equal(sent[0].to, 'user@example.org');
   assert.equal(sent[1].dest, 'subscription');
@@ -118,7 +117,7 @@ test('configured mail and web push adapters send through bound clients', async (
 });
 
 test('screenshot styling survives agent handoff and rejects invalid visual overrides', () => {
-  const flow = template('approval');
+  const flow = flowTemplate('approval');
   const doc = flow.states.request.notification;
   doc.behavior.closeButton = false;
   doc.appearance.padding = 15;

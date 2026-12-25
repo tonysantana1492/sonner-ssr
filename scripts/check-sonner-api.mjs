@@ -9,7 +9,7 @@ try {
     resolve(temp, 'check.ts'),
     `
 import type * as Reference from './reference.js';
-import type * as Local from 'sonner-ssr/sonner';
+import type * as Local from 'sonner-ssr';
 type Missing<A,B>=Exclude<keyof A,keyof B>;
 type None<T extends never>=T;
 type Surface = None<

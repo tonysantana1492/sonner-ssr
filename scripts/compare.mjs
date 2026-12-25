@@ -22,7 +22,7 @@ try {
   ]);
   console.log('Node', process.version, 'esbuild', version, 'browser ESM · minified · React external');
   for (const [entry, names] of [
-    ['sonner-ssr/sonner', 'toast, Toaster'],
+    ['sonner-ssr', 'toast, Toaster'],
     ['sonner', 'toast, Toaster'],
     ['react-toastify', 'toast, ToastContainer'],
     ['sonner-ssr/agent/client', 'mountAgent'],
@@ -32,7 +32,7 @@ try {
     const result = await build({
       stdin: {
         contents: 'export {' + names + '} from ' + JSON.stringify(entry),
-        resolveDir: entry.startsWith('sonner-ssr/') ? process.cwd() : dir,
+        resolveDir: entry.startsWith('sonner-ssr') ? process.cwd() : dir,
       },
       format: 'esm',
       platform: 'browser',

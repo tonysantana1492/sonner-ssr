@@ -1,10 +1,9 @@
 import { copyFileSync } from 'node:fs';
-for (const file of ['presets.mjs', 'presets.css', 'quick.mjs', 'primitives.mjs'])
-  copyFileSync('studio/' + file, 'dist/' + file);
+// The website takes presets.css from here. Cards bring their own styles.
+for (const file of ['presets.css', 'quick.mjs', 'primitives.mjs']) copyFileSync('studio/' + file, 'dist/' + file);
 copyFileSync('scripts/cli.mjs', 'dist/cli.mjs');
 import { readFileSync, writeFileSync } from 'node:fs';
 import { build, transformSync } from 'esbuild';
-writeFileSync('dist/presets-css.d.ts', 'export {};\n');
 for (const [file, name] of [
   ['renderer', 'renderer'],
   ['presets', 'cards'],

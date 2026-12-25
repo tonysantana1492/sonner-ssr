@@ -1,25 +1,48 @@
 'use client';
-import { createFlash } from './core.js';
-import { parseNotification, notificationTitle, type NotificationJSON } from './json.js';
-import { createElement, useEffect } from 'react';
-import { JsonHost, showNotification } from './json-client.js';
+import { createFlash } from './create-flash.js';
+import { emit } from './emit.js';
+import { loadCards } from './card-loader.js';
+import {
+  composeNotification,
+  parseNotification,
+  notificationDescription,
+  notificationTitle,
+  type MessageInput,
+  type NotificationJSON,
+} from './json.js';
+import { toast } from './renderer.js';
 import type { payload } from './channels.js';
-export const toastChannel = ({ notification }: ReturnType<typeof payload>) => showNotification(notification);
+
+/** A channel of createNotifier that only adds the message to the history of the page. */
 export const inboxChannel = ({ notification, title, body }: ReturnType<typeof payload>) =>
-  window.dispatchEvent(
-    new CustomEvent('sonner-ssr:delivered', {
-      detail: createFlash(notification.type, title, body ? { description: body.slice(0, 480) } : {}),
-    }),
-  );
+  emit('delivered', createFlash(notification.type, title, body ? { description: body.slice(0, 480) } : {}));
 type Entry = { queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
-type Settings = {
+/** The card, or its text when the code that draws cards did not load. */
+const show = (doc: NotificationJSON) =>
+  loadCards().then(
+    () => toast.send(doc),
+    () => {
+      const { sticky, duration } = doc.behavior ?? {};
+      return toast[doc.type](notificationTitle(doc), {
+        ...(doc.id && { id: doc.id }),
+        description: notificationDescription(doc),
+        ...(sticky ? { duration: Infinity } : duration && { duration }),
+      });
+    },
+  );
+export interface QueueSettings {
+  /** Keeps apart the messages of each account. Tabs with the same scope show a message once. */
   scope: string;
+  /** Keep the messages that wait in this browser, up to a day. */
   persist?: boolean;
+  /** Wait this many ms for more messages of the same group. */
   delay?: number;
-  deliver?: (doc: NotificationJSON) => unknown;
+  /** Show the message. `toast.send` by default. */
+  deliver?: (card: NotificationJSON) => unknown;
   onError?: (error: unknown) => void;
-};
-export function createSmart({ scope, persist = false, delay = 350, deliver = showNotification, onError }: Settings) {
+}
+/** Groups messages, and waits while the reader types, is on another tab or has no connection. */
+export function createQueue({ scope, persist = false, delay = 350, deliver = show, onError }: QueueSettings) {
   if (!scope.trim() || !Number.isFinite(delay) || delay < 0) throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
   const key = 'sonner-ssr:claims:' + scope;
@@ -154,9 +177,13 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
   document.addEventListener('focusout', schedule);
   document.addEventListener('visibilitychange', schedule);
   return {
-    send(input: unknown, { group, critical = false }: { group?: string; critical?: boolean } = {}) {
+    /** Throws when the card is not valid. */
+    send(
+      card: MessageInput | NotificationJSON,
+      { group, critical = false }: { group?: string; critical?: boolean } = {},
+    ) {
       if (disposed) throw Error('Queue disposed');
-      const doc = parseNotification(input);
+      const doc = composeNotification(card);
       const id = group ?? doc.id ?? doc.type + ':' + notificationTitle(doc);
       const existing = pending.get(id);
       pending.set(id, {
@@ -191,35 +218,4 @@ export function createSmart({ scope, persist = false, delay = 350, deliver = sho
       document.removeEventListener('visibilitychange', schedule);
     },
   };
-}
-
-// Optional React entry point. Scope notifications to one authenticated session.
-type Priority = { group?: string; critical?: boolean };
-const receivers = new Map<string, (input: unknown, p: Priority) => unknown>();
-export function notify(input: unknown, { scope = 'default', ...priority }: Priority & { scope?: string } = {}) {
-  const receive = receivers.get(scope);
-  if (!receive) throw Error('Mount a smart Toaster for this scope first');
-  return receive(input, priority);
-}
-export function Toaster({
-  smart = false,
-  persist = false,
-  scope = 'default',
-  delay = 350,
-}: {
-  smart?: boolean;
-  persist?: boolean;
-  scope?: string;
-  delay?: number;
-}) {
-  useEffect(() => {
-    const queue = smart ? createSmart({ scope, persist, delay }) : undefined;
-    const receive = queue?.send ?? ((input: unknown) => showNotification(input));
-    receivers.set(scope, receive);
-    return () => {
-      if (receivers.get(scope) === receive) receivers.delete(scope);
-      queue?.dispose();
-    };
-  }, [scope, delay, smart, persist]);
-  return createElement(JsonHost, {});
 }

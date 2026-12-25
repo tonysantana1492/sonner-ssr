@@ -8,7 +8,7 @@ const { outputFiles } = await build({
     resolveDir: process.cwd(),
     contents: `
     import {createRoot} from 'react-dom/client';
-    import {Toaster,toast} from 'sonner-ssr/sonner';
+    import {Toaster,toast} from 'sonner-ssr';
     const root=createRoot(document.querySelector('main'));
     root.render(<Toaster visibleToasts={20}/>);
     window.cycle = async (auto) => {

@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  createRealtime,
-  memoryBroker,
-  redisBroker,
-  redisStreamsBroker,
-  postgresBroker,
-} from 'sonner-ssr/realtime/server';
-import { parseFrame } from 'sonner-ssr/flow';
-import { createLiveReceiver } from 'sonner-ssr/live/client';
-import { toast } from 'sonner-ssr/sonner';
+import { createRealtime, memoryBroker, redisBroker, redisStreamsBroker, postgresBroker } from 'sonner-ssr/realtime';
+import { parseFrame } from 'sonner-ssr/json';
+import { toast } from 'sonner-ssr';
+import { createLiveReceiver } from '../dist/live-receiver.js';
 
 const message = (title) => ({ type: 'success', title });
 const request = (session, signal) =>

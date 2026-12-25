@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDelivery, createNotifier, ChannelError } from 'sonner-ssr/channels';
-import { ses, sms, sns } from 'sonner-ssr/channels/aws';
-import { defineConfig, createRealtime } from 'sonner-ssr/realtime/server';
-import { template } from 'sonner-ssr/designer';
+import { ChannelError, createDelivery, createNotifier, ses, sms, sns } from 'sonner-ssr/channels';
+import { defineConfig, createRealtime } from 'sonner-ssr/realtime';
+import { flowTemplate } from 'sonner-ssr/json';
 
 const from = 'alerts@example.org',
   to = 'alice@example.org',
@@ -32,7 +31,7 @@ test('SES and SNS work with existing channel adapters, text and trusted destinat
     },
     { base: 'https://app.example.org/' },
   );
-  const results = await send(template().states.ready.notification, ['email', 'sms', 'sns', 'push', 'sms']);
+  const results = await send(flowTemplate().states.ready.notification, ['email', 'sms', 'sns', 'push', 'sms']);
   assert.deepEqual(
     results.map((x) => x.ok),
     [true, true, true, true],

@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readTheme, themeNotification, themeFlow } from 'sonner-ssr/theme';
-import { template } from 'sonner-ssr/designer';
-import { parseFlow } from 'sonner-ssr/flow';
+import { flowTemplate, parseFlow, readTheme, themeFlow, themeNotification } from 'sonner-ssr/json';
 
 test('theme extracts only supported tokens and resolves local aliases', () => {
   assert.deepEqual(
@@ -25,7 +23,7 @@ test('theme extracts only supported tokens and resolves local aliases', () => {
   assert.deepEqual(readTheme(), {});
 });
 test('theme preserves input, actions, transitions, custom fields and validated output', () => {
-  const source = template('approval'),
+  const source = flowTemplate('approval'),
     snapshot = structuredClone(source);
   const updated = themeFlow(source, { accent: '#f03', radius: 0 });
   assert.deepEqual(source, snapshot);

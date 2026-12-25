@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type Ref,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -14,7 +15,12 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import css from './renderer-css.js';
+// Do not import client.ts here. The receiver would reach the first download of every application.
+import { loadCards, setDefaults, type Appearance } from './card-loader.js';
 import { buzz, news } from './haptics.js';
+import type { MessageInput, NotificationJSON } from './json.js';
+import type { RealtimeOption } from './realtime-stream.js';
+import { useRealtime } from './use-realtime.js';
 
 type Kind = 'message' | 'success' | 'error' | 'warning' | 'info' | 'loading';
 type ID = string | number;
@@ -87,7 +93,11 @@ export interface ToastT extends ToastOptions {
   delete?: boolean;
   promise?: PromiseLike<unknown> | (() => PromiseLike<unknown>);
 }
-export type Arrangement = { position?: Position; theme?: 'light' | 'dark'; limit?: number };
+export type Arrangement = {
+  position?: Position | undefined;
+  theme?: 'light' | 'dark' | undefined;
+  limit?: number | undefined;
+};
 // What a card keeps when it mounts again, because it follows a dialog or returns from the queue.
 type Memory = {
   cue?: string;
@@ -128,6 +138,14 @@ export interface ToasterProps {
   gap?: number;
   offset?: Insets;
   mobileOffset?: Insets;
+  /** Show the realtime messages of the person who signed in. */
+  realtime?: RealtimeOption;
+  /** The default design for messages of the server and for cards that bring none. */
+  appearance?: Appearance;
+  /** What changes on a narrow screen. */
+  mobile?: Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'>;
+  /** In pixels. 600 by default. */
+  mobileBreakpoint?: number;
 }
 const empty: Item[] = [];
 let items = empty,
@@ -157,6 +175,8 @@ function observe(type: Kind | 'dismiss', id: ID) {
 // Store only bounded scalar summaries. DOM nodes, callbacks and JSX must be collectable.
 const history = new Map<ID, ToastT>();
 const scalar = (value: Content) => (typeof value === 'string' || typeof value === 'number' ? value : undefined);
+// Cards of toast.send whose code is still on its way. A later toast or dismiss with the same id takes them out.
+const pending = new Map<ID, unknown>();
 const send =
   (type: Kind) =>
   (title: Content, opts: ToastOptions = {}, jsx?: ReactNode) => {
@@ -166,6 +186,7 @@ const send =
     const old = items.find((x) => x.id === id && !x.removed);
     const kept = !opts.replace && !old?.replace && old;
     const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? {} };
+    pending.delete(id);
     history.delete(id);
     history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
     if (history.size > 100) history.delete(history.keys().next().value ?? id);
@@ -258,6 +279,20 @@ export const toast = Object.assign(send('message'), {
     const id = opts.id ?? 'auto-' + ++serial;
     return send('message')(undefined, { ...opts, id }, render(id));
   },
+  /** Show a card, or update the one with its id. Its code loads the first time. Rejects when the card is not valid. */
+  async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
+    const id: ID = card.id ?? 'auto-' + ++serial;
+    const turn = {};
+    pending.set(id, turn);
+    let failure: unknown;
+    const cards = await loadCards().catch((error) => {
+      failure = error;
+    });
+    if (pending.get(id) !== turn) return id;
+    if (cards) return cards.sendCard(card, options);
+    if (!('title' in card)) throw failure;
+    return send(card.type)(card.title, { id, description: card.description });
+  },
   getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
   getToasts: () => items.filter((x) => !x.removed),
@@ -269,6 +304,8 @@ export const toast = Object.assign(send('message'), {
   },
   dismiss(target?: ID | { id: ID }) {
     const id = typeof target === 'object' ? target.id : target;
+    if (id === undefined) pending.clear();
+    else pending.delete(id);
     for (const item of items) if (id === undefined || item.id === id) expire(item);
     return id ?? 'all';
   },
@@ -627,7 +664,31 @@ function useModalHost(scoped: boolean) {
   return { anchor, held: !scoped && host };
 }
 
-export function Toaster(props: ToasterProps) {
+/** False on the server, before the first effect and without a query. */
+function useMedia(query: string | false) {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    if (!query) return;
+    const media = matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+      setMatches(false);
+    };
+  }, [query]);
+  return matches;
+}
+export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, ...rest }: ToasterProps) {
+  const compact = useMedia(!!mobile && '(max-width: ' + mobileBreakpoint + 'px)');
+  const props = { ...rest, ...(compact && mobile) };
+  // A receiver of the same commit runs after this and finds them.
+  useLayoutEffect(() => {
+    if (appearance) loadCards().catch(() => {});
+    return setDefaults(props.id, { ...props, appearance });
+  });
+  useRealtime(realtime);
   const { anchor, held } = useModalHost(props.id !== undefined);
   const host = held === true ? false : held;
   const { toasts } = useSonner();
@@ -636,15 +697,7 @@ export function Toaster(props: ToasterProps) {
     const value = typeof offset === 'object' ? (offset[side as Side] ?? fallback) : (offset ?? fallback);
     return typeof value === 'number' ? value + 'px' : value;
   };
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    if (props.theme !== 'system') return;
-    const media = matchMedia('(prefers-color-scheme: dark)');
-    const update = () => setDark(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [props.theme]);
+  const dark = useMedia(props.theme === 'system' && '(prefers-color-scheme: dark)');
   // A dialog can transform, animate or clip what it holds. The top layer keeps the place of the viewport.
   const lifted = props.popover || held;
   const placed = useRef(host);

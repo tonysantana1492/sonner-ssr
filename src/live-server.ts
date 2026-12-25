@@ -243,7 +243,6 @@ export function live(title: string) {
       job.finish(composeNotification({ ...opts, type, title: message }));
   return { ...job, success: finish('success'), error: finish('error') };
 }
-export const toast = { live };
 
 export type LiveJob = ReturnType<typeof createJob>;
 // The application resolves ownership, not a browser-supplied account identifier.

@@ -1,7 +1,7 @@
-import { createJsonServer } from 'sonner-ssr/json/server';
+import { createServer } from 'sonner-ssr/server';
 import { templates } from './templates';
 import example from '../../../docs/notification.proposal.json';
-const { toast } = createJsonServer({ templates });
+const { toast } = createServer({ templates });
 export default function Page() {
   async function send() {
     'use server';

@@ -46,7 +46,8 @@ const button = (label: string, value: string, icon: JsonAction['icon'] = 'accept
   icon,
   variant: 'plain',
 });
-export function template(kind = 'export'): Flow {
+/** A flow to start from: 'export', 'approval' or 'rating'. */
+export function flowTemplate(kind = 'export'): Flow {
   const failed = step(
     'Export paused',
     'Check your connection and try again.',
@@ -97,9 +98,10 @@ export function template(kind = 'export'): Flow {
           };
   return parseFlow({ version: 1, initial: Object.keys(states)[0], states });
 }
-export function suggest(description: string) {
+/** Draft a flow from words, without a model. */
+export function suggestFlow(description: string) {
   const s = description.toLowerCase();
-  const flow = template(
+  const flow = flowTemplate(
     /approv|access|acept|aprob|invita/.test(s)
       ? 'approval'
       : /rating|stars|encuesta|estrellas/.test(s)
@@ -132,9 +134,10 @@ export function suggest(description: string) {
   }
   return flow;
 }
-export async function design(
+/** Ask your model for a flow, and check its answer. */
+export async function designFlow(
   request: { description: string; image?: string },
   generate: (request: { description: string; image?: string; example: Flow }) => Promise<unknown>,
 ) {
-  return parseFlow(await generate({ ...request, example: suggest(request.description) }));
+  return parseFlow(await generate({ ...request, example: suggestFlow(request.description) }));
 }

@@ -1,6 +1,6 @@
 import { cardSchema, cardPrompt, cardFlow } from '../studio/vision-card.mjs';
 import schema from '../dist/notification.schema.json' with { type: 'json' };
-import { parseFlow, walk } from 'sonner-ssr/flow';
+import { parseFlow, walk } from '../dist/flow.js';
 
 export async function vision({ description, image, example }, key, request = fetch) {
   const content = [{ type: 'input_text', text: description || 'Recreate the notification in the reference.' }];

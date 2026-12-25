@@ -10,15 +10,14 @@ const bundle = await build({
 import 'sonner-ssr/web';
 import {createRoot} from 'react-dom/client';
 import {createElement} from 'react';
-import {JsonHost,showNotification} from 'sonner-ssr/json/client';
-import {createFlash} from 'sonner-ssr';
-import {toast} from 'sonner-ssr/sonner';
-createRoot(document.querySelector('main')).render(createElement(JsonHost));
+import {createFlash,toast,Toaster} from 'sonner-ssr';
+import {showCard} from './dist/cards.js';
+createRoot(document.querySelector('main')).render(createElement(Toaster,{theme:'system',closeButton:true,appearance:{preset:'glass'}}));
 let version=0;
 window.api={
   react:{
-    show:(doc)=>{const {id,...rest}=doc;showNotification(rest,{event:createFlash(doc.type,'Title',{id}),instanceKey:id+version++})},
-    tick:(doc)=>{const {id,...rest}=doc;showNotification(rest,{event:createFlash(doc.type,'Title',{id})})},
+    show:(doc)=>{const {id,...rest}=doc;showCard(rest,{event:createFlash(doc.type,'Title',{id}),instanceKey:id+version++})},
+    tick:(doc)=>{const {id,...rest}=doc;showCard(rest,{event:createFlash(doc.type,'Title',{id})})},
     dismiss:(id)=>toast.dismiss(id)},
   web:{
     show:(doc)=>document.querySelector('sonner-notifications').show(doc),

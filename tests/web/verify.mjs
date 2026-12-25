@@ -14,7 +14,7 @@ import { compile } from 'svelte/compiler';
 import { WebSocketServer } from 'ws';
 import { createJob } from '../../dist/live-server.js';
 import { createRealtime } from '../../dist/realtime-server.js';
-import { template } from '../../dist/designer.js';
+import { flowTemplate } from '../../dist/designer.js';
 
 const root = mkdtempSync(join(tmpdir(), 'sonner-web-'));
 const run = (bin, args) => execFileSync(bin, args, { cwd: root, encoding: 'utf8' });
@@ -113,7 +113,7 @@ try {
   }
   let command,
     requests = 0;
-  const job = createJob(template('approval'), 'request');
+  const job = createJob(flowTemplate('approval'), 'request');
   const api = createRealtime();
   const routes = api.routes({ authorize: () => 'test-browser' });
   server = createServer(async (req, res) => {
@@ -169,7 +169,7 @@ try {
       done: false,
       state: 'ready',
       sentAt: Date.now(),
-      notification: template().states.ready.notification,
+      notification: flowTemplate().states.ready.notification,
     };
     socket.send(JSON.stringify(frame));
     socket.send(JSON.stringify({ ...frame, seq: 1, notification: null, done: true }));
@@ -231,7 +231,7 @@ try {
     el.dismiss();
     el.play(flow, 'local');
     el.progress('local', 60);
-  }, template());
+  }, flowTemplate());
   await host.locator('progress[value="60"]').waitFor();
   await host.evaluate((el) => el.send('local', 'fail'));
   await host.getByRole('button', { name: 'Retry' }).click();

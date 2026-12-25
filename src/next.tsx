@@ -1,78 +1,68 @@
-import { browserFlash, createServer, type Config } from './server.js';
 import { Suspense } from 'react';
-import { PageReceiver } from './next-client.js';
-import { FlashViewport, type ViewportProps } from './sonner.js';
 import type { Durations } from './core.js';
-import type { RealtimeOption } from './realtime-stream.js';
+import { decodeNotification, type NotificationJSON, type Templates } from './json.js';
+import { PageReceiver } from './next-client.js';
+import { Toaster as Viewport, type ToasterProps as BrowserToasterProps } from './renderer.js';
+import { browserFlash } from './public-flash.js';
+import { createServer } from './server.js';
 
-export interface FlashToasterProps extends Partial<Config> {
-  durations?: Durations;
+export interface ReceiveProps {
+  /** Only the messages of this scope. The server checks them, so the page is dynamic. */
+  scope?: string;
+  /** SONNER_SSR_SECRET by default. A secret of its own makes the page dynamic. */
+  secret?: string;
+  /** Set it as the server that sends. True in production by default. */
+  secure?: boolean;
+  /** The cards of `toast.template`. They stay on the server, so the page is dynamic. */
+  templates?: Templates;
+  /** Coalesce equivalent messages for this many ms. Off by default. */
   dedupeMs?: number;
 }
-/** Server component. Never spread server configuration into the client boundary. */
-export async function FlashToaster({ durations = {}, dedupeMs = 0, ...config }: FlashToasterProps = {}) {
-  const source = browserFlash(config) ?? { deliveries: await createServer(config).read() };
-  return <PageReceiver {...source} durations={durations} dedupeMs={dedupeMs} />;
+type InboxProps = ReceiveProps & { durations?: Durations };
+/** Never spread the settings of the server into the client boundary. */
+async function Inbox({ templates, durations, dedupeMs, ...config }: InboxProps) {
+  const props = { ...(durations && { durations }), ...(dedupeMs !== undefined && { dedupeMs }) };
+  const flash = browserFlash(config);
+  if (flash && !templates) return <PageReceiver {...props} {...flash} />;
+  const deliveries = await createServer(config).read();
+  if (!templates) return <PageReceiver {...props} deliveries={deliveries} />;
+  const documents: Record<string, NotificationJSON> = {};
+  for (const { event } of deliveries)
+    try {
+      const doc = decodeNotification(event, templates);
+      if (doc) documents[event.id] = doc;
+    } catch {
+      // The browser cannot read it either. It shows the title and warns.
+    }
+  return <PageReceiver {...props} deliveries={deliveries} documents={documents} />;
 }
 
-/** All-in-one layout helper. Pass only serializable viewport settings to the browser. */
-export function Notifications({
-  viewport,
-  realtime,
-  ...server
-}: FlashToasterProps & {
-  realtime?: RealtimeOption;
-  viewport?: Pick<
-    ViewportProps,
-    | 'position'
-    | 'theme'
-    | 'haptics'
-    | 'closeButton'
-    | 'closeButtonPosition'
-    | 'richColors'
-    | 'mobile'
-    | 'mobileBreakpoint'
-    | 'visibleToasts'
-    | 'duration'
-    | 'id'
-  >;
-}) {
-  return (
-    <>
-      <FlashViewport {...viewport} {...(realtime && { realtime })} />
-      <Suspense fallback={null}>
-        <FlashToaster {...server} />
-      </Suspense>
-    </>
-  );
-}
-
-export function FlashReceiver(props: FlashToasterProps) {
+/** The receiving half alone, next to a Toaster of your own. */
+export function FlashReceiver(props: InboxProps) {
   return (
     <Suspense fallback={null}>
-      <FlashToaster {...props} />
+      <Inbox {...props} />
     </Suspense>
   );
 }
-export type Defaults = Partial<Record<keyof Durations, { duration: number }>>;
+/** Shows every message: of the browser, after a redirect, cards and realtime. Mount one in the root layout. */
 export function Toaster({
-  defaults,
-  dedupeMs,
-  durations,
   scope,
-  ttl,
-  secure,
   secret,
+  secure,
+  templates,
+  dedupeMs,
   ...viewport
-}: FlashToasterProps & ViewportProps & { defaults?: Defaults }) {
-  const times = Object.fromEntries(Object.entries(defaults ?? {}).map(([kind, value]) => [kind, value.duration]));
-  const server = { dedupeMs, scope, ttl, secure, secret };
+}: BrowserToasterProps & ReceiveProps) {
   return (
     <>
-      <FlashViewport {...viewport} />
+      <Viewport {...viewport} />
       <FlashReceiver
-        {...Object.fromEntries(Object.entries(server).filter(([, value]) => value !== undefined))}
-        durations={{ ...times, ...durations }}
+        {...(scope !== undefined && { scope })}
+        {...(secret !== undefined && { secret })}
+        {...(secure !== undefined && { secure })}
+        {...(templates && { templates })}
+        {...(dedupeMs !== undefined && { dedupeMs })}
       />
     </>
   );

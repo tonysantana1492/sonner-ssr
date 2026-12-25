@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { createJob } from 'sonner-ssr/live/server';
-import { template } from 'sonner-ssr/designer';
+import { createJob } from 'sonner-ssr/realtime';
+import { flowTemplate } from 'sonner-ssr/json';
 
 const { outputFiles } = await build({
   stdin: {
@@ -14,17 +14,16 @@ const { outputFiles } = await build({
     loader: 'tsx',
     contents: `
   import {createRoot} from 'react-dom/client';
-  import {JsonHost} from 'sonner-ssr/json/client';
-  import {LiveNotifications} from 'sonner-ssr/live/client';
+  import {LiveNotifications,Toaster} from 'sonner-ssr';
   window.framesSeen=[];
-  createRoot(document.querySelector('main')).render(<><JsonHost/><LiveNotifications url="/job" onFrame={frame=>window.framesSeen.push(frame.seq)}/></>);`,
+  createRoot(document.querySelector('main')).render(<><Toaster/><LiveNotifications url="/job" onFrame={frame=>window.framesSeen.push(frame.seq)}/></>);`,
   },
   jsx: 'automatic',
   bundle: true,
   write: false,
   minify: true,
 });
-const job = createJob(template());
+const job = createJob(flowTemplate());
 const connections = [];
 const server = createServer((req, res) => {
   if (req.url !== '/job') {

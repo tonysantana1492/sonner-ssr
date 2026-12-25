@@ -5,17 +5,16 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { createRealtime, redisBroker } from 'sonner-ssr/realtime/server';
+import { createRealtime, redisBroker } from 'sonner-ssr/realtime';
 
 const { outputFiles } = await build({
   stdin: {
     resolveDir: process.cwd(),
     loader: 'tsx',
     contents: `import { createRoot } from 'react-dom/client';
-      import { RealtimeToaster } from 'sonner-ssr/realtime/client';
-      import { Toaster, toast } from 'sonner-ssr/sonner';
+      import { Toaster, toast } from 'sonner-ssr';
       window.toast = toast;
-      createRoot(document.querySelector('main')).render(location.pathname==='/themed'?<Toaster realtime icons={{success:<b>ok</b>,loading:<b>wait</b>}}/>:location.pathname==='/shared'?<Toaster realtime={{sessionKey:'login-1'}}/>:<RealtimeToaster />);`,
+      createRoot(document.querySelector('main')).render(location.pathname==='/themed'?<Toaster realtime icons={{success:<b>ok</b>,loading:<b>wait</b>}}/>:location.pathname==='/shared'?<Toaster realtime={{sessionKey:'login-1'}}/>:<Toaster realtime theme="system" closeButton appearance={{preset:'glass'}}/>);`,
   },
   jsx: 'automatic',
   bundle: true,

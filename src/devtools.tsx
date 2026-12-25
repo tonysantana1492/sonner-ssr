@@ -36,7 +36,7 @@ export function NotificationDevTools() {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             const el = document.querySelector('[data-toast-id="' + id + '"]');
-            if (!el) push('Not visible · check JsonHost, visible limit or dismissal · ' + id);
+            if (!el) push('Not visible · check Toaster, visible limit or dismissal · ' + id);
             else if (!el.textContent?.includes(notificationTitle(notification))) push('Check rendered title · ' + id);
           }),
         );

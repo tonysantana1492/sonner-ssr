@@ -15,9 +15,13 @@ export function firstLoad({ outputFiles, metafile }) {
   const first = new Set(
     Object.keys(outputs).filter((path) => outputs[path].entryPoint && !lazily.has(outputs[path].entryPoint)),
   );
-  for (const path of first)
-    for (const next of outputs[path].imports)
-      if (next.kind === 'import-statement' && outputs[next.path]) first.add(next.path);
+  const follow = (paths) => {
+    for (const path of paths)
+      for (const next of outputs[path].imports)
+        if (next.kind === 'import-statement' && outputs[next.path]) paths.add(next.path);
+    return paths;
+  };
+  follow(first);
   const measure = (files) => ({
     files: files.map(({ path }) => relative(process.cwd(), path)),
     bytes: files.reduce((sum, { contents }) => sum + contents.length, 0),
@@ -27,6 +31,11 @@ export function firstLoad({ outputFiles, metafile }) {
   return {
     initial: measure(outputFiles.filter(early)),
     lazy: measure(outputFiles.filter((file) => !early(file))),
+    /** What importing one source file on demand adds to the first download. */
+    added(source) {
+      const files = follow(new Set(Object.keys(outputs).filter((path) => outputs[path].entryPoint === source)));
+      return measure(outputFiles.filter((file) => !early(file) && files.has(relative(process.cwd(), file.path))));
+    },
     /** The source files in the first download. */
     sources: [...first].flatMap((path) => Object.keys(outputs[path].inputs)),
   };

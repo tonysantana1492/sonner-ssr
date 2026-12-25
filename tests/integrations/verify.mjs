@@ -19,7 +19,7 @@ for (const [name, hash] of Object.entries({
     : execFileSync('curl', ['-fsSL', 'https://ui.shadcn.com/r/styles/new-york-v4/' + name + '.json']);
   assert.equal(createHash('sha256').update(data).digest('hex'), hash, 'Review updated registry fixture ' + name);
   sources['fixture:' + name] = JSON.parse(data)
-    .files[0].content.replace('from "sonner"', 'from "sonner-ssr/sonner"')
+    .files[0].content.replace('from "sonner"', 'from "sonner-ssr"')
     .replace(
       'import { cn } from "cn"',
       'import { clsx } from "clsx"; import {twMerge} from "tailwind-merge"; const cn=(...args)=>twMerge(clsx(args))',
@@ -36,7 +36,7 @@ const { outputFiles } = await build({
   jsx: 'automatic',
   minify: true,
   alias: {
-    'sonner-ssr/sonner': resolve('../../dist/sonner.js'),
+    'sonner-ssr': resolve('../../dist/index.js'),
     react: resolve('node_modules/react'),
     'react-dom': resolve('node_modules/react-dom'),
   },

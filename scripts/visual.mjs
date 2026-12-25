@@ -19,7 +19,7 @@ const bundle = await build({
 import 'sonner-ssr/web';
 import {createRoot} from 'react-dom/client';
 import {createElement} from 'react';
-import {NotificationPreview} from 'sonner-ssr/json/client';
+import {NotificationPreview} from 'sonner-ssr/devtools';
 const root=createRoot(document.querySelector('main'));
 window.render=doc=>root.render(createElement(NotificationPreview,{notification:doc,key:doc.appearance.preset}));
 `,

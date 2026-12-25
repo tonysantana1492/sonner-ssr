@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentHandoff, agentTemplate, agentFlow, parseAgent, validateAnswers } from 'sonner-ssr/agent';
-import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server';
+import {
+  agentFlow,
+  agentHandoff,
+  agentRoutes,
+  agentTemplate,
+  createAgentJob,
+  parseAgent,
+  validateAnswers,
+} from 'sonner-ssr/agent';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

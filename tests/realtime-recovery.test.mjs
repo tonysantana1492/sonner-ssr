@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  createRealtime,
-  defineConfig,
-  memoryBroker,
-  redisStreamsBroker,
-  postgresBroker,
-} from 'sonner-ssr/realtime/server';
+import { createRealtime, defineConfig, memoryBroker, redisStreamsBroker, postgresBroker } from 'sonner-ssr/realtime';
 import { createDelivery, ChannelError } from 'sonner-ssr/channels';
-import { connectRealtime } from 'sonner-ssr/realtime/client';
-import { toast } from 'sonner-ssr/sonner';
+import { connectRealtime } from '../dist/realtime-connect.js';
+import { toast } from 'sonner-ssr';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const names = (events) =>

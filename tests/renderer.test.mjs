@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sonnerAdapter, toast } from 'sonner-ssr/sonner';
+import { toast } from 'sonner-ssr';
+import { deliver } from '../dist/delivery.js';
 import { refresh } from '../dist/renderer.js';
 
 test('abort, omitted results and stale promises respect newer updates', async () => {
@@ -156,10 +157,9 @@ test('a complete toast takes nothing from the one before and leaves nothing to t
 
 test('a message from the server replaces the whole card with the same id', () => {
   toast.dismiss();
-  const show = sonnerAdapter();
   const event = { id: 'order', type: 'info', issuedAt: Date.now(), expiresAt: Date.now() + 9000 };
-  show({ ...event, title: 'Packing', description: 'Two items', duration: 9000 });
-  show({ ...event, title: 'Sent' });
+  deliver({ ...event, title: 'Packing', description: 'Two items', duration: 9000 });
+  deliver({ ...event, title: 'Sent' });
   const [item] = toast.getToasts();
   assert.deepEqual([item.title, item.description, item.duration], ['Sent', undefined, undefined]);
   toast.dismiss();

@@ -3,29 +3,16 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { firstLoad } from './first-load.mjs';
-const entries = [
-  'core',
-  'transport',
-  'server',
-  'client',
-  'renderer',
-  'sonner',
-  'studio-client',
-  'web',
-  'next',
-  'realtime-server',
-  'realtime-client',
-  'channels-aws',
-].map((n) => ['dist/' + n + '.js', n]);
+const entries = ['core', 'transport', 'server', 'client', 'renderer', 'web', 'realtime-server', 'channels-aws'].map(
+  (n) => ['dist/' + n + '.js', n],
+);
 // What most applications import. The receiver of server messages must not reach their first download.
-entries.push(["export { toast, Toaster } from './dist/sonner.js'", 'toaster']);
-// The two client components of sonner-ssr/json/next.
+entries.push(["export { toast, Toaster } from 'sonner-ssr'", 'toaster']);
+// The two client components of sonner-ssr/next.
 entries.push([
-  "export { PageJsonHost } from './dist/json-next-client.js'; export { RealtimeNotifications } from './dist/realtime-notifications.js'",
-  'json-next',
+  "export { Toaster } from './dist/renderer.js'; export { PageReceiver } from './dist/next-client.js'",
+  'next',
 ]);
-// What the first JSON card adds to a page that has the renderer.
-entries.push(["export * from './dist/renderer.js'; export { loadCards } from './dist/card-loader.js'", 'cards']);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
 for (const [file, name] of entries) {
@@ -33,7 +20,7 @@ for (const [file, name] of entries) {
     splitting: true,
     ...(file.startsWith('export ')
       ? { stdin: { contents: file, resolveDir: process.cwd() } }
-      : { entryPoints: name === 'studio-client' ? [file, 'dist/presets.css'] : [file] }),
+      : { entryPoints: [file] }),
     bundle: true,
     write: false,
     format: 'esm',
@@ -42,38 +29,37 @@ for (const [file, name] of entries) {
     outdir: 'out',
     metafile: true,
   });
-  const { initial, lazy, sources } = firstLoad(result);
-  if (['toaster', 'json-next', 'next', 'cards'].includes(name))
+  const { initial, lazy, sources, added } = firstLoad(result);
+  if (['toaster', 'next'].includes(name))
     assert(!sources.includes('dist/cards.js'), name + ' has the code of the cards in its first download');
   if (lazy.gzip) console.log(name, 'on demand', lazy.gzip, 'gzip');
   // JSON cards with their styles, and the realtime connection.
-  assert(lazy.gzip <= 18200, 'code on demand exceeded budget');
+  assert(lazy.gzip <= 18300, 'code on demand exceeded budget');
   const { bytes, gzip } = initial;
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
-      renderer: 7300,
+      renderer: 8000,
       web: 16300,
-      next: 11100,
-      sonner: 9600,
-      toaster: 7700,
-      'json-next': 10200,
-      'studio-client': 20900,
-      server: 7750,
+      next: 10000,
+      client: 4300,
+      toaster: 8000,
+      server: 4890,
       'realtime-server': 7900,
-      'realtime-client': 26600,
       'channels-aws': 1250,
     }[name] ?? 4096;
-  if (name === 'cards') assert(lazy.gzip > 0 && lazy.gzip <= 17500, 'cards exceed the budget on demand');
-  else if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
+  if (name === 'toaster') {
+    const cards = added('dist/cards.js').gzip;
+    console.log('the first card adds', cards, 'gzip');
+    assert(cards > 0 && cards <= 17500, 'cards exceed the budget on demand');
+  }
+  if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
 }
 
-// The small React entry omits the JSON host, live transport and preset styles.
+// Everything a page with cards and live updates downloads in the end.
 const rich = await build({
   stdin: {
-    contents: `export { JsonHost, showNotification } from 'sonner-ssr/json/client';
-    export { LiveNotifications, connectSocket } from 'sonner-ssr/live/client';
-    import 'sonner-ssr/presets.css';`,
+    contents: `export { toast, Toaster, FlashReceiver, LiveNotifications, connectSocket } from 'sonner-ssr';`,
     resolveDir: process.cwd(),
   },
   format: 'esm',
@@ -85,7 +71,7 @@ const rich = await build({
   outdir: 'out',
 });
 console.log(
-  'React JSON + live + presets',
+  'React cards + live',
   rich.outputFiles.reduce((n, f) => n + f.contents.length, 0),
   'minified,',
   rich.outputFiles.reduce((n, f) => n + gzipSync(f.contents).length, 0),
@@ -109,7 +95,7 @@ assert(br <= 14750, 'web exceeds Brotli budget');
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {
-  for (const entry of [process.env.SONNER_REFERENCE_ENTRY, 'sonner-ssr/sonner', 'sonner-ssr/web']) {
+  for (const entry of [process.env.SONNER_REFERENCE_ENTRY, 'sonner-ssr', 'sonner-ssr/web']) {
     const statement = entry === 'sonner-ssr/web' ? 'import ' : 'export {toast, Toaster} from ';
     const result = await build({
       stdin: { contents: statement + JSON.stringify(entry), resolveDir: process.cwd() },
