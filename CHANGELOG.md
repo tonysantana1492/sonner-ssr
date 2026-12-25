@@ -1,6 +1,8 @@
-# Unreleased · 3.0
+# Unreleased · 2.6
 
-One `toast` and one `Toaster`. The import says where the code runs: `sonner-ssr` is the browser, `sonner-ssr/next` the layout and `sonner-ssr/server` your Server Actions. Twelve entries replace 29, and the names of 2.x are gone. `npx sonner-ssr doctor` lists the old entries and components that your project still imports, and the type check finds the rest.
+One `toast` and one `Toaster`. The import says where the code runs: `sonner-ssr` is the browser, `sonner-ssr/next` the layout and `sonner-ssr/server` your Server Actions. Twelve entries replace 29, and the names of 2.5.1 are gone. `npx sonner-ssr doctor` lists the old entries and components that your project still imports, and the type check finds the rest.
+
+This is a minor version that breaks the API. A range such as `^2.5.1` installs it, so stay on `2.5.1` exactly until you change the imports.
 
 ```tsx
 // Before
@@ -15,7 +17,7 @@ import { toast } from 'sonner-ssr/server';
 
 **What moved**
 
-| In 2.x | In 3.0 |
+| In 2.5.1 | In 2.6 |
 | --- | --- |
 | `sonner-ssr/sonner`, `/client`, `/core`, `/actions`, `/center`, `/smart`, `/json/client`, `/live/client`, `/inbox/react` | `sonner-ssr` |
 | `sonner-ssr/json/next`, `/studio` | `sonner-ssr/next` |
@@ -54,7 +56,7 @@ import { toast } from 'sonner-ssr/server';
 
 **Look of a card.** Each value that the `appearance` of a card leaves out comes from its `Toaster`, however the card arrives.
 
-| Missing in the card | In 2.x, with `JsonHost` | In 3.0 |
+| Missing in the card | In 2.5.1, with `JsonHost` | In 2.6 |
 | --- | --- | --- |
 | The whole `appearance` | Glass | The `appearance` of the `Toaster`, or the look of its other toasts |
 | `preset`, with other values present | Glass | Glass |
@@ -63,7 +65,7 @@ import { toast } from 'sonner-ssr/server';
 | `limit` | 3 | `visibleToasts` of the `Toaster` |
 | `behavior.closeButton` | Always shown | `closeButton` of the `Toaster` |
 
-To keep the look of 2.x:
+To keep the look of 2.5.1:
 
 ```tsx
 <Toaster theme="system" closeButton appearance={{ preset: 'glass' }} />
