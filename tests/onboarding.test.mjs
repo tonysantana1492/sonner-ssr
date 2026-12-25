@@ -290,3 +290,21 @@ test('realtime init keeps the directives of a client layout first', (t) => {
     assert.match(updated, /<Toaster realtime \/>/);
   }
 });
+
+test('realtime init follows the Toaster of shadcn/ui to its wrapper', (t) => {
+  const wrapped = (props) => ({
+    'node_modules/sonner-ssr/dist/realtime-server.js': '',
+    'components/ui/sonner.tsx': `'use client';\nimport { Toaster as Sonner } from 'sonner-ssr/sonner';\nconst Toaster = (${props ? '{ ...props }' : ''}) => <Sonner theme="dark" ${props ? '{...props} ' : ''}/>;\nexport { Toaster };`,
+  });
+  const app = project(t, page('@/components/ui/sonner'), wrapped(true));
+  const setup = app.run('init', '--realtime');
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.match(app.layout(), /<Toaster realtime \/>/);
+  assert.match(app.run('doctor', '--realtime').stdout, /Realtime receiver: detected/);
+  // Without the props the setting would be lost, so nothing changes and the file is named.
+  const closed = project(t, page('@/components/ui/sonner'), wrapped(false));
+  const refused = closed.run('init', '--realtime');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /components\/ui\/sonner\.tsx/);
+  assert.equal(closed.layout(), page('@/components/ui/sonner'));
+});

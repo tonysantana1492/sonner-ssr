@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFlash, isFlash } from 'sonner-ssr';
 import { createTransport } from 'sonner-ssr/transport';
+import { readFlashCookies } from '../dist/cookies.js';
 import { createInbox } from 'sonner-ssr/client';
 import { sonnerAdapter } from 'sonner-ssr/sonner';
 import { toast } from 'sonner-ssr/sonner';
@@ -154,4 +155,27 @@ test('coalesced events stay consumed after the grouping window closes', (t) => {
   assert.deepEqual(messages, [first.id]);
   send(createFlash('info', 'Hello'));
   assert.equal(messages.length, 2);
+});
+test('the browser reads public messages and leaves scoped ones to the server', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10000 });
+  const store = jar();
+  const text = 'Tom & José, “<hello>” 新';
+  await make('public').write(store, 'success', text, { description: '🎉' });
+  await make('tenant-a').write(store, 'info', 'Only for tenant A');
+  const [open, scoped] = store.getAll();
+  const line = () => ['theme=dark', ...store.getAll().map((c) => c.name + '=' + c.value)].join('; ');
+  // The cookie decides how long a message lives, so a fast browser clock does not lose it.
+  t.mock.timers.tick(61000);
+  const found = readFlashCookies(line(), true);
+  assert.deepEqual(
+    found.map((d) => [d.cookie, d.event.title, d.event.description]),
+    [[open.name, text, '🎉']],
+  );
+  assert.equal((await make('tenant-a').read(store)).length, 0, 'expired on the server');
+  assert.doesNotMatch(scoped.name, /ssrflash-[a-f0-9-]{36}$/);
+  // Without the prefix any subdomain could have written it.
+  assert.deepEqual(readFlashCookies(line().replaceAll('__Host-', ''), true), []);
+  assert.equal(readFlashCookies(line().replaceAll('__Host-', ''), false).length, 1);
+  for (const value of ['', 'x', 'bad!.value', btoa('{}') + '.x', 'e'.repeat(4000)])
+    assert.deepEqual(readFlashCookies(open.name + '=' + value, true), []);
 });

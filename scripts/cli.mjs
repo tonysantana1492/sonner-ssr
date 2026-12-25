@@ -286,9 +286,13 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     if (realtime) {
       if (!hasReceiver) {
         const candidates = [];
-        for (const [, names] of updated.matchAll(
-          /import\s*\{([^}]+)\}\s*from\s*['"]sonner-ssr\/(?:next|json\/next|sonner)['"]/g,
-        )) {
+        for (const [, names, from] of updated.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+          // The wrapper of shadcn/ui passes its props on, so the setting goes on the Toaster of the layout.
+          const wrapper = !/^sonner-ssr\/(next|json\/next|sonner)$/.test(from) && source(layout, from);
+          if (wrapper === undefined || (wrapper && !/from\s*['"]sonner-ssr\/sonner['"]/.test(current(wrapper))))
+            continue;
+          if (wrapper && /\bToaster\b/.test(names) && !/<\w+\b[^<]*\{\s*\.\.\.\w+\s*\}/.test(current(wrapper)))
+            stop('No files changed. Pass the props of Toaster on, or add realtime to it, in ' + wrapper);
           for (const item of names.split(',')) {
             const [name, local = name] = item.trim().split(/\s+as\s+/);
             if (['Toaster', 'Notifications'].includes(name) && /^[A-Za-z_]\w*$/.test(local))

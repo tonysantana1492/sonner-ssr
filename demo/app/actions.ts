@@ -26,3 +26,9 @@ export async function batch() {
 export async function fail() {
   await toast.error('Upload failed', { description: 'Example failure. No file was sent.' });
 }
+export async function note() {
+  await toast.success('Saved without leaving');
+}
+export async function finish() {
+  await toast.success('Finished', { redirect: '/static?done=1' });
+}

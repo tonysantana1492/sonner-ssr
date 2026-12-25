@@ -12,6 +12,8 @@ type Options = {
   onAction?: (command: Command) => unknown;
   onFrame?: (frame: Frame) => void;
   onError?: (error: unknown) => void;
+  /** Cards without `appearance` look like the other toasts of the viewport. */
+  themed?: boolean;
 };
 function diagnostic(message: string) {
   if (typeof window !== 'undefined')
@@ -38,6 +40,8 @@ function frameReceiver(options: Options) {
       showNotification(doc, {
         event,
         instanceKey: id + ':' + f.state,
+        themed: !!options.themed,
+        running: !f.done,
         onClose: () => {
           const now = seen.get(id);
           if (now) now.closed = f.state;

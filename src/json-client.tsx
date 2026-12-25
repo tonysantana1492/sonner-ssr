@@ -7,6 +7,7 @@ import type { Delivery } from './transport.js';
 import { Quick, type Buttons } from './quick.mjs';
 import { statusIcon } from './presets.mjs';
 import {
+  decodeNotification,
   parseNotification,
   notificationTitle,
   type Block,
@@ -162,6 +163,8 @@ class Carry extends Component<{ doc: NotificationJSON; render: (anchor: Ref<HTML
     return this.props.render(this.anchor);
   }
 }
+const pictured = (contents: Block[]): boolean =>
+  contents.some((b) => ['icon', 'avatar', 'image'].includes(b.kind) || ('children' in b && pictured(b.children)));
 // The id in the document names the card, so sending it again updates that card.
 const named = (doc: NotificationJSON, event: Flash) => (doc.id ? { ...event, id: doc.id } : event);
 function asFlash(doc: NotificationJSON) {
@@ -195,6 +198,10 @@ export function showNotification(
     instanceKey?: string;
     /** Every card now uses the mounted viewport. Kept so existing calls compile. */
     localViewport?: boolean;
+    /** A card without `appearance` looks like the other toasts of the viewport: its theme, colors and icons. */
+    themed?: boolean;
+    /** The work goes on. A themed card shows the loading icon. */
+    running?: boolean;
     /** Someone closed the card. Not called when its time runs out. */
     onClose?: () => void;
   } = {},
@@ -203,7 +210,8 @@ export function showNotification(
     event = options.event ?? asFlash(doc),
     instance = options.instanceKey ?? event.id + event.issuedAt;
   let expired = false;
-  return toast[doc.type](
+  const themed = options.themed && !doc.appearance;
+  return toast[themed && options.running && doc.type === 'info' ? 'loading' : doc.type](
     <Carry
       doc={doc}
       render={(anchor) => (
@@ -221,17 +229,28 @@ export function showNotification(
       )}
     />,
     {
-      ...view(doc),
+      ...(themed ? { className: 'ssr-themed' } : view(doc)),
       id: event.id,
       replace: true,
       hapticKey: notificationTitle(doc),
       ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
       onDismiss: () => expired || options.onClose?.(),
       ...(doc.behavior?.closeButton !== undefined && { closeButton: doc.behavior.closeButton }),
-      icon: null,
+      ...(!(themed && !pictured(doc.content)) && { icon: null }),
       duration: Infinity,
     },
   );
+}
+const decoded = new WeakMap<Flash, NotificationJSON | undefined>();
+function carried(event: Flash) {
+  if (!decoded.has(event))
+    try {
+      decoded.set(event, decodeNotification(event));
+    } catch {
+      decoded.set(event, undefined);
+      console.warn('Sonner SSR: invalid JSON notification or missing template. Showing the title only.');
+    }
+  return decoded.get(event);
 }
 const mediaQuery = (query: string) => {
   const subscribe = (fn: () => void) => {
@@ -251,10 +270,13 @@ const useMobile = mediaQuery('(max-width: 600px)'),
 export function JsonHost({
   deliveries = [],
   documents = {},
+  flash,
   haptics = false,
 }: {
   deliveries?: Delivery[];
   documents?: Record<string, NotificationJSON>;
+  /** Read the public messages of this browser instead. See `secure` in FlashReceiver. */
+  flash?: { secure: boolean };
   /** Vibrate the phone when a card arrives or its news changes. `behavior.vibrate` decides for one card. */
   haptics?: boolean;
 }) {
@@ -270,20 +292,21 @@ export function JsonHost({
       limit,
     };
   };
-  const groups = deliveries.filter(
-    (d) => Object.hasOwn(documents, d.event.id) && documents[d.event.id]?.behavior?.grouping,
-  );
-  const rest = deliveries.filter((d) => !groups.includes(d));
+  const find = (event: Flash) =>
+    flash ? carried(event) : Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
   const render = (event: Flash) => {
-    const doc = Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
+    const doc = find(event);
     if (doc) showNotification(doc, { event: named(doc, event) });
     else sonnerAdapter()(event);
   };
   return (
     <>
       <FlashViewport closeButton haptics={haptics} arrange={arrange} />
-      <FlashReceiver deliveries={groups} dedupeMs={800} adapter={render} />
-      <FlashReceiver deliveries={rest} adapter={render} />
+      <FlashReceiver
+        {...(flash ?? { deliveries })}
+        dedupeMs={(event) => (find(event)?.behavior?.grouping ? 800 : 0)}
+        adapter={render}
+      />
     </>
   );
 }

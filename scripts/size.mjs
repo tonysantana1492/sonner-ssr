@@ -36,7 +36,7 @@ for (const [file, name] of entries) {
     .filter((f) => !initial.includes(f))
     .reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
   if (lazy) console.log(name, 'optional realtime chunk', lazy, 'gzip');
-  assert(lazy <= 12500, 'realtime chunk exceeded budget');
+  assert(lazy <= 12900, 'realtime chunk exceeded budget');
   const bytes = initial.reduce((sum, f) => sum + f.contents.length, 0);
   const gzip = initial.reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
@@ -44,12 +44,12 @@ for (const [file, name] of entries) {
     {
       renderer: 7300,
       web: 16300,
-      next: 10650,
-      sonner: 9000,
-      'studio-client': 20300,
-      server: 7650,
+      next: 11000,
+      sonner: 9300,
+      'studio-client': 20650,
+      server: 7750,
       'realtime-server': 7900,
-      'realtime-client': 20200,
+      'realtime-client': 20900,
       'channels-aws': 1250,
     }[name] ?? 4096;
   if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);

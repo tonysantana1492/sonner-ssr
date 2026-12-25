@@ -96,6 +96,18 @@ try {
   await press('Create user');
   await page.waitForURL('**/users');
   await page.getByRole('heading', { name: 'Grace' }).waitFor();
+  // The receiver of the layout does not make a page dynamic.
+  const still = await page.goto(new URL('/static', url).href, { waitUntil: 'networkidle' });
+  // Only next dev adds this element, and it renders every page on request.
+  const dev = (await page.locator('nextjs-portal').count()) > 0;
+  if (!dev) assert.match(still.headers()['x-nextjs-prerender'] ?? '', /^1/);
+  await press('Notify here');
+  await toast('Saved without leaving');
+  await press('Finish and return');
+  await page.waitForURL('**/static?done=1');
+  await toast('Finished');
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.equal(await page.locator('[data-sonner-toast]').count(), 0);
   assert.deepEqual(errors, []);
   console.log('Browser checks passed');
 } finally {

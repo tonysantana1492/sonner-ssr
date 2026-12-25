@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
+import { readFlashCookies } from './cookies.js';
 import { isFlash, type Adapter, type Flash } from './core.js';
 import type { Delivery } from './transport.js';
 
@@ -47,22 +48,29 @@ export function useFlash(event: Flash | null | undefined, adapter: Adapter, opti
   }, [event, adapter, options]);
 }
 
-export interface ReceiverProps extends InboxOptions {
-  deliveries: readonly Delivery[];
+export interface ReceiverProps extends Omit<InboxOptions, 'dedupeMs'> {
+  /** What the server verified. Without it, the receiver reads the public messages of this browser on every render. */
+  deliveries?: readonly Delivery[] | undefined;
+  /** Set it to false if the server sends with `secure: false`, as Next.js does in development. */
+  secure?: boolean;
   adapter: Adapter;
+  /** Coalesce equivalent events for this many ms, for all of them or for each one. Off by default. */
+  dedupeMs?: number | ((event: Flash) => number);
 }
-export function FlashReceiver({ deliveries, adapter, dedupeMs = 0, onEvent }: ReceiverProps) {
+export function FlashReceiver({ deliveries, secure = true, adapter, dedupeMs = 0, onEvent }: ReceiverProps) {
   const inbox = useRef<ReturnType<typeof createInbox> | null>(null);
+  // No dependencies: a new message changes the cookies and none of these props. A consumed one is gone.
   useEffect(() => {
     inbox.current ??= createInbox();
-    for (const { cookie, event, verifiedAt } of deliveries) {
-      if (!/^(?:__Host-)?ssrflash-[a-f0-9-]{36}$/.test(cookie)) continue;
+    for (const { cookie, event, verifiedAt } of deliveries ?? readFlashCookies(document.cookie, secure)) {
+      if (!/^(?:__Host-)?ssrflash-(?:s-)?[a-f0-9-]{36}$/.test(cookie)) continue;
       if (!document.cookie.split(';').some((item) => item.trim().startsWith(cookie + '='))) continue;
-      // biome-ignore lint/suspicious/noDocumentCookie: expire only the signed delivery cookie, including on browsers without Cookie Store.
+      // biome-ignore lint/suspicious/noDocumentCookie: expire only the delivery cookie, including on browsers without Cookie Store.
       document.cookie =
         cookie + '=; Path=/; Max-Age=0; SameSite=Lax' + (cookie.startsWith('__Host-') ? '; Secure' : '');
-      inbox.current(event, adapter, { dedupeMs, ...(onEvent && { onEvent }) }, cookie, verifiedAt);
+      const ms = typeof dedupeMs === 'function' ? dedupeMs(event) : dedupeMs;
+      inbox.current(event, adapter, { dedupeMs: ms, ...(onEvent && { onEvent }) }, cookie, verifiedAt);
     }
-  }, [deliveries, adapter, dedupeMs, onEvent]);
+  });
   return null;
 }

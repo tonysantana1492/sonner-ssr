@@ -11,7 +11,7 @@ npx sonner-ssr init --realtime --dry-run
 npx sonner-ssr init --realtime
 ```
 
-The CLI adds the receiver and stylesheet, sets up the existing flash secret if missing, creates `sonner.config.ts` and adds `app/api/sonner-ssr/realtime/route.ts`. It also supports `src/app` and JavaScript layouts. It leaves existing config and route contents intact. Review custom wrappers and layouts it cannot identify.
+The CLI adds the receiver and stylesheet, sets up the existing flash secret if missing, creates `sonner.config.ts` and adds `app/api/sonner-ssr/realtime/route.ts`. It also supports `src/app` and JavaScript layouts. It leaves existing config and route contents intact. It follows the `Toaster` of shadcn/ui to its wrapper, which must pass its props on. Review other wrappers and layouts it cannot identify.
 
 **Connect your session.** The generated callback returns null until you edit it. Derive the recipient from a verified session, never query parameters. Here `getSession` is your application's server-side function.
 
@@ -61,6 +61,10 @@ The default in-process sender is also available as `notify` from `sonner-ssr/ser
 ## Optional email, SMS and mobile push
 
 [Configure SES and SNS](aws.md) on the server to enable `notify(userId).via('realtime', 'email', 'sms').success('Report ready')` or set defaults. The browser needs no AWS settings. Only terminal job messages use external channels. Handle errors from the final send separately from errors in the underlying task to avoid sending a second result after partial delivery.
+
+## Appearance
+
+Under `<Toaster realtime />` and `<Notifications realtime />`, a message without `appearance` looks like the other toasts of the page: the same theme variables, rich colors, position and icons. A running job shows the loading icon. Add `appearance` to give one message its own design. The JSON hosts, `RealtimeToaster` and the Web Component keep the design of the JSON cards.
 
 ## Tenants, groups and sessions
 

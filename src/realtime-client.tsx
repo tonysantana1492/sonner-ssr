@@ -8,10 +8,17 @@ export { defaultRealtimeUrl, type RealtimeProps };
 export function disconnectRealtime() {
   window.dispatchEvent(new Event('sonner-ssr:logout'));
 }
-export function connectRealtime(url = defaultRealtimeUrl, onError?: (error: unknown) => void, sessionKey?: string) {
+export function connectRealtime(
+  url = defaultRealtimeUrl,
+  onError?: (error: unknown) => void,
+  sessionKey?: string,
+  /** Cards without `appearance` look like the other toasts of the viewport. */
+  themed = false,
+) {
   const ids = new Set<string>();
   function receiver() {
     return createLiveReceiver({
+      themed,
       onFrame(frame) {
         if (!frame.notification) {
           ids.delete(frame.id);

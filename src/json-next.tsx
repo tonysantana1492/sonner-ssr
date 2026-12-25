@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
-import { createServer, type Config } from './server.js';
+import { browserFlash, createServer, type Config } from './server.js';
 import { decodeNotification, type NotificationJSON, type Templates } from './json.js';
-import { JsonHost } from './json-client.js';
+import { PageJsonHost } from './json-next-client.js';
 import { RealtimeNotifications } from './realtime-client.js';
 type Props = Partial<Config> & {
   templates?: Templates;
@@ -10,6 +10,9 @@ type Props = Partial<Config> & {
   haptics?: boolean;
 };
 async function Inbox({ templates, haptics = false, ...options }: Omit<Props, 'realtime'>) {
+  const flash = browserFlash(options);
+  // Templates stay on the server, so a page that uses them reads its messages there.
+  if (flash && !templates) return <PageJsonHost flash={flash} haptics={haptics} />;
   const deliveries = await createServer(options).read();
   const documents: Record<string, NotificationJSON> = {};
   for (const { event } of deliveries) {
@@ -20,7 +23,7 @@ async function Inbox({ templates, haptics = false, ...options }: Omit<Props, 're
       console.warn('Sonner SSR: invalid JSON notification or missing template. Showing the title only.');
     }
   }
-  return <JsonHost deliveries={deliveries} documents={documents} haptics={haptics} />;
+  return <PageJsonHost deliveries={deliveries} documents={documents} haptics={haptics} />;
 }
 export function Toaster({ realtime, ...props }: Props) {
   return (
