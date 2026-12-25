@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { createJob } from 'sonner-ssr/live/server';
-import { template } from 'sonner-ssr/designer';
+import { flowTemplate } from 'sonner-ssr/json';
 
 const { outputFiles } = await build({
   stdin: {
@@ -24,7 +24,7 @@ const { outputFiles } = await build({
   write: false,
   minify: true,
 });
-const job = createJob(template());
+const job = createJob(flowTemplate());
 const connections = [];
 const server = createServer((req, res) => {
   if (req.url !== '/job') {

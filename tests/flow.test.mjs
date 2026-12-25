@@ -1,34 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { parseFlow, agentPrompt, parseFrame } from 'sonner-ssr/flow';
+import { parseFlow, flowPrompt, parseFrame } from 'sonner-ssr/flow';
 import { createJob, liveRoutes, toast } from 'sonner-ssr/live/server';
-import { template, design } from 'sonner-ssr/designer';
+import { flowTemplate, designFlow } from 'sonner-ssr/json';
 import { createNotifier, email, push } from 'sonner-ssr/channels';
 import { createLiveReceiver } from 'sonner-ssr/live/client';
 import { toast as native } from 'sonner-ssr/sonner';
 test('flows round trip, including buttons, variants and nested content', async () => {
   for (const key of ['export', 'approval', 'rating']) {
-    const flow = template(key);
-    assert.deepEqual(JSON.parse(agentPrompt(flow).split('\nflow.json\n')[1]), flow);
+    const flow = flowTemplate(key);
+    assert.deepEqual(JSON.parse(flowPrompt(flow).split('\nflow.json\n')[1]), flow);
     assert.deepEqual(parseFlow(JSON.stringify(flow)), flow);
   }
-  const bad = template();
+  const bad = flowTemplate();
   bad.states.working.on.complete = 'missing';
   assert.throws(() => parseFlow(bad), /transition/);
   bad.states.working.on.complete = 'ready';
   bad.states.working.notification.content.push({ kind: 'icon', svg: '<svg onload="alert(1)"/>' });
   assert.throws(() => parseFlow(bad), /SVG/);
   assert.throws(() => parseFrame({ seq: -1 }));
-  const generated = await design(
+  const generated = await designFlow(
     { description: 'dark blue approval', image: 'data:image/png;base64,AA==' },
     async (request) => request.example,
   );
   assert.equal(generated.initial, 'request');
-  await assert.rejects(design({ description: 'test' }, async () => bad));
+  await assert.rejects(designFlow({ description: 'test' }, async () => bad));
 });
 test('stream snapshots resume on reconnect and close on termination', async () => {
-  const job = createJob(template());
+  const job = createJob(flowTemplate());
   const read = async (reader) => parseFrame(new TextDecoder().decode((await reader.read()).value).split('data: ')[1]);
   const abort = new AbortController();
   const first = job.stream(abort.signal).body.getReader();
@@ -61,13 +61,13 @@ test('live jobs preserve identity, skip stale frames and allow dismissal', () =>
   assert.equal(native.getToasts().filter((x) => x.id === first.id).length, 1);
   assert.ok(receive(job.success('Ready')));
   native.dismiss(first.id);
-  const retry = createJob(template());
+  const retry = createJob(flowTemplate());
   receive(retry.snapshot());
   receive(retry.action('cancel', 1));
   assert.ok(!native.getToasts().some((x) => x.id === retry.snapshot().id));
 });
 test('action routes enforce owner, origin, state, sequence and exclusive handler', async () => {
-  const job = createJob(template('approval'));
+  const job = createJob(flowTemplate('approval'));
   const id = job.snapshot().id;
   const origin = 'https://app.test';
   const attempts = [];
@@ -104,7 +104,7 @@ test('channels dedupe destinations and isolate failures', async () => {
       throw Error('offline');
     },
   });
-  const results = await deliver(template().states.ready.notification, ['push', 'push', 'slack', 'email', 'inbox']);
+  const results = await deliver(flowTemplate().states.ready.notification, ['push', 'push', 'slack', 'email', 'inbox']);
   assert.deepEqual(seen, ['/report.pdf', 'Your report is ready']);
   assert.deepEqual(
     results.map((x) => x.ok),
@@ -112,7 +112,7 @@ test('channels dedupe destinations and isolate failures', async () => {
   );
 });
 test('MCP lists tools, validates and exports an agent handoff over stdio', () => {
-  const flow = template();
+  const flow = flowTemplate();
   const input = [
     ['initialize', {}],
     ['tools/list', {}],
@@ -129,7 +129,7 @@ test('MCP lists tools, validates and exports an agent handoff over stdio', () =>
     .map((s) => JSON.parse(s).result);
   assert.equal(results[1].tools.length, 7);
   assert.equal(results[2].isError, true);
-  assert.equal(results[3].content[0].text, agentPrompt(flow));
+  assert.equal(results[3].content[0].text, flowPrompt(flow));
 });
 
 test('WebSocket adapter rejects malformed frames, ignores stale messages and detaches', async () => {
@@ -141,7 +141,7 @@ test('WebSocket adapter rejects malformed frames, ignores stale messages and det
     onFrame: (frame) => frames.push(frame.seq),
     onError: (err) => errors.push(err),
   });
-  const job = createJob(template());
+  const job = createJob(flowTemplate());
   const emit = (value) => source.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(value) }));
   emit(null);
   const old = job.snapshot();
@@ -157,7 +157,7 @@ test('WebSocket adapter rejects malformed frames, ignores stale messages and det
 
 test('DevTools checks nested titles and low contrast', async () => {
   const { inspectNotification } = await import('sonner-ssr/devtools');
-  const doc = template().states.ready.notification;
+  const doc = flowTemplate().states.ready.notification;
   assert.deepEqual(inspectNotification(doc), []);
   doc.appearance.foreground = '#ffffff';
   doc.appearance.background = '#eeeeee';
@@ -179,7 +179,7 @@ test('large valid flow and notification files remain importable via AI and JSON'
     initial: 'stage0',
     states: Object.fromEntries(Array.from({ length: 32 }, (_, i) => ['stage' + i, state])),
   });
-  const copy = agentPrompt(flow).split('\nflow.json\n')[1];
+  const copy = flowPrompt(flow).split('\nflow.json\n')[1];
   assert.equal(copy, formatFlow(flow));
   assert.deepEqual(parseFlow(copy), flow);
   const doc = {
@@ -213,7 +213,7 @@ test('channel webhooks deliver the expected payloads and isolate HTTP failures',
     slack: webhook('slack', base + '/slack'),
     discord: webhook('discord', base + '/discord'),
   });
-  const result = await notify(template().states.ready.notification, ['slack', 'discord']);
+  const result = await notify(flowTemplate().states.ready.notification, ['slack', 'discord']);
   assert.equal(result[0].ok, true);
   assert.equal(result[1].ok, false);
   assert.match(result[1].error.message, /503/);

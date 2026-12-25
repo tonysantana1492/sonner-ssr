@@ -5,6 +5,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "react-server": "./dist/index.server.js",
       "import": "./dist/index.js"
     },
     "./server": {
@@ -28,8 +29,8 @@
       "import": "./dist/core.js"
     },
     "./transport": {
-      "types": "./dist/transport.d.ts",
-      "import": "./dist/transport.js"
+      "types": "./dist/entry-transport.d.ts",
+      "import": "./dist/entry-transport.js"
     },
     "./studio": {
       "types": "./dist/studio.d.ts",
@@ -52,8 +53,8 @@
       "import": "./dist/web.js"
     },
     "./json": {
-      "types": "./dist/json.d.ts",
-      "import": "./dist/json.js"
+      "types": "./dist/entry-json.d.ts",
+      "import": "./dist/entry-json.js"
     },
     "./json/client": {
       "types": "./dist/json-client.d.ts",
@@ -99,12 +100,12 @@
       "import": "./dist/channels-aws.js"
     },
     "./channels": {
-      "types": "./dist/channels.d.ts",
-      "import": "./dist/channels.js"
+      "types": "./dist/entry-channels.d.ts",
+      "import": "./dist/entry-channels.js"
     },
     "./devtools": {
-      "types": "./dist/devtools.d.ts",
-      "import": "./dist/devtools.js"
+      "types": "./dist/entry-devtools.d.ts",
+      "import": "./dist/entry-devtools.js"
     },
     "./flow.schema.json": {
       "default": "./dist/flow.schema.json"
@@ -118,8 +119,8 @@
       "import": "./dist/designer.js"
     },
     "./agent": {
-      "types": "./dist/agent.d.ts",
-      "import": "./dist/agent.js"
+      "types": "./dist/entry-agent.d.ts",
+      "import": "./dist/entry-agent.js"
     },
     "./agent/server": {
       "types": "./dist/agent-server.d.ts",
@@ -136,6 +137,10 @@
     "./inbox/react": {
       "types": "./dist/inbox-react.d.ts",
       "import": "./dist/inbox-react.js"
+    },
+    "./realtime": {
+      "types": "./dist/entry-realtime.d.ts",
+      "import": "./dist/entry-realtime.js"
     }
   },
   "main": "./dist/index.js",

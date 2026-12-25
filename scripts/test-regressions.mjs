@@ -33,7 +33,7 @@ import { createServer } from 'sonner-ssr/server';
 import { createJsonServer } from 'sonner-ssr/json/server';
 import { mountInbox } from 'sonner-ssr/inbox';
 import { defaultInbox } from 'sonner-ssr/agent';
-import { template } from 'sonner-ssr/designer';
+import { flowTemplate } from 'sonner-ssr/json';
 import { createPresetAdapter } from './dist/presets.mjs';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/create-flash.js';
@@ -55,7 +55,7 @@ function Themed() {
   return h(Toaster, { theme });
 }
 Object.assign(window, { h, Form, Themed, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
-  createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createQueue, mountInbox, NotificationInbox, defaultInbox, template,
+  createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createQueue, mountInbox, NotificationInbox, defaultInbox, flowTemplate,
   createPresetAdapter, deliver, createFlash, FlashReceiver, NotificationCenter,
   // What a browser keeps after the server answers.
   arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
@@ -715,7 +715,7 @@ const tests = {
       await sleep(50);
       const el = host(),
         receive = createLiveReceiver(),
-        job = createJob(template());
+        job = createJob(flowTemplate());
       job.subscribe((f) => {
         receive(f);
         el.receive(f);
@@ -744,7 +744,7 @@ const tests = {
   async 'a tick keeps the Web Component card, its click, focus and expansion'(page) {
     await page.evaluate(async () => {
       window.el = host();
-      window.job = createJob(template());
+      window.job = createJob(flowTemplate());
       window.clicks = 0;
       el.addEventListener('sonner-action', (e) => {
         e.preventDefault();
@@ -987,7 +987,7 @@ const tests = {
       const x = document.querySelector('#x'),
         stop = mountInbox(x, defaultInbox, { scope: 'u' });
       const badge = () => x.shadowRoot.querySelector('header span').textContent;
-      const job = createJob(template());
+      const job = createJob(flowTemplate());
       job.subscribe((f) => window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail: f })));
       const out = [badge()];
       [...x.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Mark all read').click();
@@ -1424,7 +1424,7 @@ const tests = {
   async 'an erased inbox is not written back'(page) {
     const stored = await page.evaluate(() => {
       const stop = mountInbox(document.querySelector('#x'), defaultInbox, { scope: 'out' });
-      const job = createJob(template());
+      const job = createJob(flowTemplate());
       job.subscribe((f) => window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail: f })));
       job.progress(5);
       localStorage.clear();

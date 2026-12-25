@@ -8,8 +8,8 @@ const { outputFiles } = await build({
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueue, Toaster } from 'sonner-ssr';
-import {template} from 'sonner-ssr/designer';
-const doc=template().states.ready.notification;
+import {flowTemplate} from 'sonner-ssr/json';
+const doc=flowTemplate().states.ready.notification;
 window.log=[];
 const q=createQueue({scope:'test',persist:true,delay:30,deliver:doc=>window.log.push(doc.content[0])});
 window.send=(group,critical=false)=>q.send(doc,{group,critical});

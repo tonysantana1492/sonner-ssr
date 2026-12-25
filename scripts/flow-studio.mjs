@@ -3,9 +3,9 @@ import { planTask } from './local-agent.mjs';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { readFile } from 'node:fs/promises';
-import { design } from 'sonner-ssr/designer';
-import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server';
-import { createJob } from 'sonner-ssr/live/server';
+import { designFlow } from 'sonner-ssr/json';
+import { createAgentJob, agentRoutes } from 'sonner-ssr/agent';
+import { createJob } from 'sonner-ssr/realtime';
 import { vision, localVision } from './vision.mjs';
 const base = new URL('../../sonner-ssr-pages/', import.meta.url);
 const jobs = new Map();
@@ -38,7 +38,7 @@ async function generate({ description, image }) {
       (typeof image !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)))
   )
     throw Error('Check designer settings or reference image');
-  return design({ description, image }, async (request) => {
+  return designFlow({ description, image }, async (request) => {
     if (!provider && local) return localVision(request, local);
     if (!provider) return vision(request, key);
     const response = await fetch(provider, {

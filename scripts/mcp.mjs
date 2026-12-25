@@ -1,7 +1,7 @@
 import { agentTemplate, agentHandoff, parseAgent } from './agent.js';
 import { createInterface } from 'node:readline';
-import { parseFlow, agentPrompt } from './flow.js';
-import { suggest } from './designer.js';
+import { parseFlow, flowPrompt } from './flow.js';
+import { suggestFlow } from './designer.js';
 import { parseNotification } from './json.js';
 const object = (properties) => ({
   type: 'object',
@@ -46,13 +46,13 @@ const tools = [
 function call(name, args) {
   if (name === 'design_agent') return agentTemplate(args.kind);
   if (name === 'implement_agent') return agentHandoff(parseAgent(args.design));
-  if (name === 'design_flow') return suggest(args.description);
+  if (name === 'design_flow') return suggestFlow(args.description);
   if (name === 'validate_notification') return parseNotification(args.notification);
   const valid = parseFlow(args.flow);
   if (name === 'validate_flow') return valid;
   if (name === 'preview_flow')
     return 'http://127.0.0.1:3181/#playground?flow=' + encodeURIComponent(JSON.stringify(valid));
-  if (name === 'implement_flow') return agentPrompt(valid);
+  if (name === 'implement_flow') return flowPrompt(valid);
   throw Error('Unknown tool');
 }
 function response({ method, params }) {

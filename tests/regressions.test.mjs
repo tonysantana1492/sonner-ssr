@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createJob, liveRoutes, toast as liveToast } from 'sonner-ssr/live/server';
 import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server';
 import { agentTemplate, agentFlow, parseAgent, validateAnswers } from 'sonner-ssr/agent';
-import { suggest, template } from 'sonner-ssr/designer';
+import { suggestFlow, flowTemplate } from 'sonner-ssr/json';
 import { parseFlow, parseFrame } from 'sonner-ssr/flow';
 import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
 import { createFlash } from '../dist/create-flash.js';
@@ -20,7 +20,7 @@ const post = (routes, body) =>
   );
 
 test('worker updates wait while an action is handled, whether it fails or succeeds', async () => {
-  const declined = createJob(template());
+  const declined = createJob(flowTemplate());
   let settle;
   const click = declined.dispatch('cancel', 1, () => new Promise((_, reject) => (settle = reject)));
   declined.progress(40);
@@ -33,7 +33,7 @@ test('worker updates wait while an action is handled, whether it fails or succee
   // One tick and the result. The tick in between was replaced.
   assert.deepEqual([declined.snapshot().state, declined.snapshot().seq], ['ready', 3]);
 
-  const cancelled = createJob(template());
+  const cancelled = createJob(flowTemplate());
   const done = cancelled.dispatch('cancel', 1, async () => {
     cancelled.send('complete');
   });
@@ -107,13 +107,13 @@ test('content waiting for one state never replaces the buttons of the next', asy
 });
 
 test('a tick keeps the buttons on screen valid, a new state or document does not', async () => {
-  const job = createJob(template());
+  const job = createJob(flowTemplate());
   const { seq } = job.snapshot();
   job.progress(10);
   job.progress(20);
   await job.dispatch('cancel', seq, async () => {});
   assert.ok(job.snapshot().done);
-  const other = createJob(template());
+  const other = createJob(flowTemplate());
   other.update(other.snapshot().notification);
   assert.throws(() => other.action('cancel', 1), /stale/);
   assert.throws(() => other.action('cancel', 3), /stale/);
@@ -122,7 +122,7 @@ test('a tick keeps the buttons on screen valid, a new state or document does not
 });
 
 test('a burst keeps the stream open and ends with the latest frame', async () => {
-  const job = createJob(template());
+  const job = createJob(flowTemplate());
   const reader = job.stream().body.getReader();
   for (let i = 1; i <= 60; i++) job.progress(i);
   job.send('complete');
@@ -138,18 +138,18 @@ test('a burst keeps the stream open and ends with the latest frame', async () =>
 });
 
 test('progress accepts fractions and still rejects values outside the range', () => {
-  const job = createJob(template());
+  const job = createJob(flowTemplate());
   assert.equal(job.progress(100 / 3).notification.content[1].value, 33);
   for (const value of [101, -1, Number.NaN]) assert.throws(() => job.progress(value));
 });
 
 test('job ids can be UUIDs and row numbers', () => {
   for (const id of ['4f1c0a52-6f6b-4f0e-9d3c-0c5f1f7f0a11', '1042', 'job_1']) {
-    assert.equal(parseFrame(createJob(template(), id).snapshot()).id, id);
+    assert.equal(parseFrame(createJob(flowTemplate(), id).snapshot()).id, id);
     assert.equal(createAgentJob(agentTemplate(), id).snapshot().id, id);
   }
   for (const id of ['', 'a b', '../x', 'constructor', '__proto__', 'x'.repeat(65)])
-    assert.throws(() => createJob(template(), id), /job id/);
+    assert.throws(() => createJob(flowTemplate(), id), /job id/);
 });
 
 test('an agent summary completes whatever its length and spacing', async () => {
@@ -167,7 +167,7 @@ test('an agent summary completes whatever its length and spacing', async () => {
 });
 
 test('both routes reject a large body before reading all of it', async () => {
-  const live = createJob(template()),
+  const live = createJob(flowTemplate()),
     agent = createAgentJob(agentTemplate(), 'job');
   for (const routes of [
     liveRoutes({ resolve: async () => live, handle: async () => {} }),
@@ -260,7 +260,7 @@ test('spaces in an optional answer count as no answer', () => {
 });
 test('a colour is a whole word of the description', () => {
   const look = (text) => {
-    const { appearance } = Object.values(suggest(text).states)[0].notification;
+    const { appearance } = Object.values(suggestFlow(text).states)[0].notification;
     return [appearance.accent, appearance.position];
   };
   assert.deepEqual(look('Package delivered to your desktop'), look('Package on its way'));
