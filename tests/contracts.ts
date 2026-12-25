@@ -4,6 +4,8 @@ import {
   NotificationInbox,
   Toaster,
   createFlash,
+  createQueue,
+  inboxChannel,
   useFlash,
   toast as browserToast,
   type FlashKind,
@@ -12,6 +14,7 @@ import {
 import { createServer, toast, type SendOptions, type ServerOptions } from 'sonner-ssr/server';
 void ({ ttl: 60, templates: {} } satisfies ServerOptions);
 void ({ redirect: '/' } satisfies SendOptions);
+import { createNotifier } from 'sonner-ssr/channels';
 import { FlashToaster } from 'sonner-ssr/next';
 const state = createFlash('success', 'profile.saved', { metadata: { locale: 'fr', count: 3 } });
 export function useExample() {
@@ -22,6 +25,9 @@ export function useExample() {
   void FlashReceiver({ durations: { error: 8000 }, secure: false });
 }
 void NotificationCenter({ storageKey: 'reader', appearance: { preset: 'glass' }, limit: 20 });
+const queue = createQueue({ scope: 'reader', persist: true, deliver: (card) => console.log(card.content) });
+void queue.send({ type: 'info', title: 'Two orders' }, { group: 'orders', critical: true });
+void createNotifier({ inbox: inboxChannel });
 void NotificationInbox({ scope: 'reader' });
 // @ts-expect-error appearance replaces it
 void NotificationCenter({ design: {} });

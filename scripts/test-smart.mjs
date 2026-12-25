@@ -5,13 +5,20 @@ const { outputFiles } = await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `
-import {createSmart} from 'sonner-ssr/smart';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createQueue, Toaster } from 'sonner-ssr';
 import {template} from 'sonner-ssr/designer';
 const doc=template().states.ready.notification;
 window.log=[];
-const q=createSmart({scope:'test',persist:true,delay:30,deliver:doc=>window.log.push(doc.content[0])});
+const q=createQueue({scope:'test',persist:true,delay:30,deliver:doc=>window.log.push(doc.content[0])});
 window.send=(group,critical=false)=>q.send(doc,{group,critical});
-window.flush=q.flush;`,
+window.flush=q.flush;
+window.showOrders=()=>{
+  createRoot(document.querySelector('main')).render(createElement(Toaster));
+  const orders=createQueue({scope:'orders',delay:30});
+  window.sendOrder=(message)=>orders.send(message);
+};`,
   },
   bundle: true,
   write: false,
@@ -69,6 +76,19 @@ try {
   await context.setOffline(false);
   await restored.waitForFunction(() => window.log.length === 1);
   assert.ok(!(await restored.evaluate(() => JSON.stringify(localStorage))).includes('persisted'));
+  // Without a delivery of the app, the queue shows cards. The short form is enough.
+  const thrown = await restored.evaluate(async () => {
+    window.showOrders();
+    await new Promise((done) => setTimeout(done, 50));
+    window.sendOrder({ type: 'info', title: 'Two orders' });
+    try {
+      window.sendOrder({ type: 'unknown', title: 'Two orders' });
+    } catch (error) {
+      return error.message;
+    }
+  });
+  assert.match(thrown, /type/);
+  await restored.locator('[data-sonner-toast] .json-body').getByText('Two orders', { exact: true }).waitFor();
   console.log(
     'Smart queue grouping, focus pause, critical delivery, offline recovery and cross-tab deduplication passed',
   );

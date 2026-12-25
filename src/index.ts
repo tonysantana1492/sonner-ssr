@@ -16,6 +16,7 @@ export { LiveNotifications, connectLive, connectSocket, type Command, type LiveO
 export { NotificationCenter } from './center.js';
 export { NotificationInbox } from './inbox-react.js';
 export { createFlash } from './flash.js';
+export { createQueue, inboxChannel, type QueueSettings } from './queue.js';
 export { registerActions, type ActionDetail } from './actions.js';
 export { disconnectRealtime } from './disconnect.js';
 export type { Adapter as FlashAdapter, Durations, Flash, Kind as FlashKind, Options as FlashOptions } from './core.js';

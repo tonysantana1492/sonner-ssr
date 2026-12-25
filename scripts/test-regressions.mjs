@@ -31,14 +31,13 @@ import { LiveNotifications, createLiveReceiver, connectLive } from 'sonner-ssr/l
 import { createJob, live } from 'sonner-ssr/live/server';
 import { createServer } from 'sonner-ssr/server';
 import { createJsonServer } from 'sonner-ssr/json/server';
-import { createSmart } from 'sonner-ssr/smart';
 import { mountInbox } from 'sonner-ssr/inbox';
 import { defaultInbox } from 'sonner-ssr/agent';
 import { template } from 'sonner-ssr/designer';
 import { createPresetAdapter } from './dist/presets.mjs';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/create-flash.js';
-const { toast, Toaster, FlashReceiver, useFlash, NotificationCenter, NotificationInbox } = root;
+const { toast, Toaster, FlashReceiver, useFlash, NotificationCenter, NotificationInbox, createQueue } = root;
 function App() {
   const [n, setN] = useState(0);
   window.rerender = () => setN(n + 1);
@@ -56,7 +55,7 @@ function Themed() {
   return h(Toaster, { theme });
 }
 Object.assign(window, { h, Form, Themed, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
-  createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
+  createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createQueue, mountInbox, NotificationInbox, defaultInbox, template,
   createPresetAdapter, deliver, createFlash, FlashReceiver, NotificationCenter,
   // What a browser keeps after the server answers.
   arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
@@ -944,7 +943,7 @@ const tests = {
     const got = await page.evaluate(async () => {
       const got = [],
         errors = [];
-      const queue = createSmart({ scope: 'a', delay: 50, deliver: (d) => got.push(d.content[0].text) });
+      const queue = createQueue({ scope: 'a', delay: 50, deliver: (d) => got.push(d.content[0].text) });
       queue.send(card('Ana: hi'), { group: 'chat' });
       await sleep(200);
       queue.send(card('Ana: urgent'), { group: 'chat' });
@@ -959,7 +958,7 @@ const tests = {
       };
       online(false);
       const many = [];
-      const full = createSmart({
+      const full = createQueue({
         scope: 'b',
         deliver: (d) => many.push(d.content[0].text),
         onError: (e) => errors.push(e),
@@ -1672,7 +1671,7 @@ const tests = {
         await sleep(20);
         if (got.length === 1) throw Error('First delivery fails');
       };
-      const queue = createSmart({ scope: 'plain', deliver, onError: () => {} });
+      const queue = createQueue({ scope: 'plain', deliver, onError: () => {} });
       await Promise.all(['A', 'B', 'C'].map((text) => queue.send(card(text), { critical: true })));
       return got;
     });
@@ -1685,7 +1684,7 @@ const tests = {
       Object.defineProperty(document, 'hidden', { get: () => window.away, configurable: true });
       Object.assign(window, { away: hidden, got: [] });
       const deliver = (doc) => got.push(doc.content.at(-1).text);
-      window.queue = createSmart({ scope: 'tabs', persist: true, delay: 200, deliver });
+      window.queue = createQueue({ scope: 'tabs', persist: true, delay: 200, deliver });
     };
     const other = await page.context().newPage();
     await other.goto(origin);
