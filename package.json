@@ -1,6 +1,6 @@
 {
   "name": "sonner-ssr",
-  "version": "2.5.1",
+  "version": "2.6.0",
   "description": "Server-driven toast notifications for React, Next.js and Web Components. Design JSON templates, quick actions and live workflows with SSE or WebSockets.",
   "exports": {
     ".": {

@@ -1,4 +1,4 @@
-# Unreleased · 2.6
+# 2.6.0
 
 One `toast` and one `Toaster`. The import says where the code runs: `sonner-ssr` is the browser, `sonner-ssr/next` the layout and `sonner-ssr/server` your Server Actions. Twelve entries replace 29, and the names of 2.5.1 are gone. `npx sonner-ssr doctor` lists the old entries and components that your project still imports, and the type check finds the rest.
 
@@ -113,6 +113,8 @@ Moving from Sonner
 - The browser shows public messages without checking their signature. In production their `__Host-` cookies can only come from your own site. Give the message a `scope` to verify it on the server. See [Security](SECURITY.md).
 - Cookies of messages with a scope have a new name, `ssrflash-s-…`.
 - `toast.custom` no longer sets `unstyled` on the stored toast.
+
+[Website](https://tonysantana1492.github.io/sonner-ssr/) · [npm](https://www.npmjs.com/package/sonner-ssr/v/2.6.0)
 
 # 2.5.1
 

@@ -1,15 +1,15 @@
-name: Publish sonner-ssr 2.5.1
+name: Publish sonner-ssr 2.6.0
 on:
   push:
-    branches: ['release/2.5.1']
+    branches: ['release/2.6.0']
     paths: ['.github/workflows/publish.yml']
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: npm-sonner-ssr-2.5.1
+concurrency: npm-sonner-ssr-2.6.0
 jobs:
   test:
-    if: github.repository == 'tonysantana1492/sonner-ssr' && github.ref == 'refs/heads/release/2.5.1'
+    if: github.repository == 'tonysantana1492/sonner-ssr' && github.ref == 'refs/heads/release/2.6.0'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
@@ -32,10 +32,10 @@ jobs:
         run: |
           npm pack --json --ignore-scripts > pack.json
           node scripts/pack.mjs pack.json
-          test -f sonner-ssr-2.5.1.tgz
+          test -f sonner-ssr-2.6.0.tgz
           mkdir -p demo/node_modules/sonner-ssr
-          tar xzf sonner-ssr-2.5.1.tgz -C demo/node_modules/sonner-ssr --strip-components=1
-          npm publish sonner-ssr-2.5.1.tgz --dry-run --ignore-scripts --access public --tag latest
+          tar xzf sonner-ssr-2.6.0.tgz -C demo/node_modules/sonner-ssr --strip-components=1
+          npm publish sonner-ssr-2.6.0.tgz --dry-run --ignore-scripts --access public --tag latest
       - run: pnpm exec playwright install --with-deps chromium
       - name: Run production redirect tests
         run: |
@@ -48,8 +48,8 @@ jobs:
           sh scripts/test-json.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: sonner-ssr-2.5.1
-          path: sonner-ssr-2.5.1.tgz
+          name: sonner-ssr-2.6.0
+          path: sonner-ssr-2.6.0.tgz
           if-no-files-found: error
   publish:
     needs: test
@@ -65,17 +65,17 @@ jobs:
           registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@v8
         with:
-          name: sonner-ssr-2.5.1
+          name: sonner-ssr-2.6.0
       - name: Publish verified archive to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.NODE_AUTH_TOKEN }}
         run: |
           set -eu
-          tgz=sonner-ssr-2.5.1.tgz
+          tgz=sonner-ssr-2.6.0.tgz
           tar xOf "$tgz" package/package.json > package.json
-          node -e 'const p=require("./package.json");if(p.name!=="sonner-ssr"||p.version!=="2.5.1") process.exit(1)'
+          node -e 'const p=require("./package.json");if(p.name!=="sonner-ssr"||p.version!=="2.6.0") process.exit(1)'
           integrity="sha512-$(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
-          if ! npm view sonner-ssr@2.5.1 version --prefer-online 2>/dev/null | grep -qx 2.5.1; then
+          if ! npm view sonner-ssr@2.6.0 version --prefer-online 2>/dev/null | grep -qx 2.6.0; then
             if [ -z "$NODE_AUTH_TOKEN" ]; then
               echo "Using npm trusted publishing with GitHub OIDC."
               unset NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
@@ -86,7 +86,7 @@ jobs:
           fi
           # npm took nine minutes to show 2.5.0.
           for i in {1..240}; do
-            if [ "$(npm view sonner-ssr@2.5.1 dist.integrity --prefer-online 2>/dev/null)" = "$integrity" ] && [ "$(npm view sonner-ssr dist-tags.latest --prefer-online)" = 2.5.1 ]; then
+            if [ "$(npm view sonner-ssr@2.6.0 dist.integrity --prefer-online 2>/dev/null)" = "$integrity" ] && [ "$(npm view sonner-ssr dist-tags.latest --prefer-online)" = 2.6.0 ]; then
               echo "Verified npm integrity and latest."
               exit 0
             fi
