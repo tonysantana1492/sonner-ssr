@@ -1,5 +1,5 @@
 import schema from './schema.js';
-import type { Kind, Flash, Metadata } from './core.js';
+import { documentText, type Kind, type Flash, type Metadata } from './core.js';
 import type { QuickAction, Design } from './design-types.js';
 export type IconSource = { url: string } | { svg: string };
 export type JsonAction = Omit<QuickAction, 'icon'> & { url?: string; icon?: 'none' | IconSource | QuickAction['icon'] };
@@ -207,10 +207,8 @@ export function encodeNotification(input: unknown): Metadata {
   return metadata;
 }
 export function decodeNotification(event: Flash, templates: Templates = {}) {
-  const m = event.metadata;
-  if (m?.jsonFormat !== 'v1') return;
-  let data = '';
-  for (let i = 0; i < 11 && typeof m['json' + i] === 'string'; i++) data += m['json' + i];
+  const data = documentText(event);
+  if (data === undefined) return;
   const input = JSON.parse(data);
   if (!input || typeof input !== 'object') fail('notification');
   return input.template ? resolveTemplate(templates, input.template, input.variables) : parseNotification(input);

@@ -3,6 +3,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { basename } from 'node:path';
 import assert from 'node:assert/strict';
 
 const jar =
@@ -59,6 +60,48 @@ Object.assign(window, { h, App, JsonHost, showNotification, toast, Toaster, acti
   plugins: [next],
   define: { 'process.env.NODE_ENV': '"production"', 'process.env.SONNER_SSR_SECRET': '"' + 'x'.repeat(32) + '"' },
 });
+// Here the card code is a file of its own, so a test can delay or refuse it.
+const lazy = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    sourcefile: 'app.js',
+    contents: `
+import { createElement as h } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JsonHost } from './dist/json-host.js';
+import { deliver } from './dist/delivery.js';
+import { createFlash } from './dist/core.js';
+import { encodeNotification } from './dist/json.js';
+createRoot(document.querySelector('main')).render(h(JsonHost));
+window.diagnostics = [];
+window.addEventListener('sonner-ssr:diagnostic', (event) => window.diagnostics.push(event.detail));
+Object.assign(window, {
+  deliver,
+  createFlash,
+  carrying: (title, description) =>
+    createFlash('info', title, {
+      description,
+      metadata: encodeNotification({ version: 1, type: 'info', content: [{ kind: 'title', text: title }] }),
+    }),
+  texts: () => [...document.querySelectorAll('[data-sonner-toast]')].map((el) => el.textContent),
+});`,
+  },
+  bundle: true,
+  write: false,
+  splitting: true,
+  format: 'esm',
+  platform: 'browser',
+  outdir: 'lazy',
+  entryNames: 'app',
+  chunkNames: '[name]-[hash]',
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
+const files = new Map(lazy.outputFiles.map((file) => ['/lazy/' + basename(file.path), file.contents]));
+const cardFile = '**/lazy/cards-*.js';
+assert(
+  [...files.keys()].some((path) => path.startsWith('/lazy/cards-')),
+  'the card code has no file of its own',
+);
 // No stylesheet: a card brings its own styles.
 const html = '<!doctype html><main></main><div id="x"></div>';
 const requests = new Map();
@@ -67,6 +110,7 @@ const server = createServer((req, res) => {
     requests.set(req.url, (requests.get(req.url) ?? 0) + 1);
     return res.writeHead(404).end();
   }
+  if (files.has(req.url)) return res.setHeader('content-type', 'text/javascript').end(files.get(req.url));
   if (!req.url.startsWith('/job')) return res.setHeader('content-type', 'text/html').end(html);
   const n = (requests.get(req.url) ?? 0) + 1;
   requests.set(req.url, n);
@@ -181,6 +225,46 @@ const tests = {
     assert.notEqual(rects.cards[1].text, rects.cards[2].text);
     const sorted = rects.cards.toSorted((a, b) => a.top - b.top);
     for (const [i, c] of sorted.slice(1).entries()) assert.ok(c.top >= sorted[i].bottom, JSON.stringify(sorted));
+  },
+  async 'messages that arrive together keep their order'(page) {
+    await page.reload();
+    await page.route(cardFile, async (route) => {
+      await new Promise((done) => setTimeout(done, 300));
+      await route.continue();
+    });
+    await page.evaluate(() => import('/lazy/app.js'));
+    const early = await page.evaluate(async () => {
+      deliver(carrying('First'));
+      deliver(createFlash('info', 'Second'));
+      await new Promise((done) => setTimeout(done, 100));
+      return texts().length;
+    });
+    assert.equal(early, 0);
+    await page.waitForFunction(() => texts().length === 2);
+    const words = (list) => list.map((text) => text.match(/First|Second|Third|Fourth/)[0]);
+    assert.deepEqual(words(await page.evaluate(() => texts())), ['Second', 'First']);
+    const all = await page.evaluate(() => {
+      // The code is here now, so nobody waits.
+      deliver(carrying('Third'));
+      deliver(createFlash('info', 'Fourth'));
+      return new Promise((done) => setTimeout(() => done(texts()), 100));
+    });
+    // Three are visible at a time.
+    assert.deepEqual(words(all), ['Fourth', 'Third', 'Second']);
+  },
+  async 'a message survives when the card code does not load'(page) {
+    await page.reload();
+    await page.route(cardFile, (route) => route.abort());
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(() => {
+      deliver(carrying('First', 'With its description'));
+      deliver(carrying('Second'));
+    });
+    await page.waitForFunction(() => texts().length === 2);
+    const { shown, diagnostics } = await page.evaluate(() => ({ shown: texts(), diagnostics }));
+    assert.match(shown[1], /First.*With its description/);
+    assert.match(shown[0], /Second/);
+    assert.deepEqual([...new Set(diagnostics)], ['Card code did not load']);
   },
   async 'a card brings its styles once'(page) {
     const styles = await page.evaluate(async () => {

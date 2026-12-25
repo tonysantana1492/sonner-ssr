@@ -1,4 +1,4 @@
-import { createLiveReceiver } from './live-client.js';
+import { createLiveReceiver } from './live-receiver.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { toast } from './renderer.js';
 

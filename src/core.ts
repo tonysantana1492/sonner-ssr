@@ -59,6 +59,14 @@ export function isFlash(value: unknown, now = Date.now()): value is Flash {
   );
 }
 
+/** The JSON of the document that a message carries, or undefined for a plain message. */
+export function documentText({ metadata }: Flash): string | undefined {
+  if (metadata?.jsonFormat !== 'v1') return;
+  let text = '';
+  for (let i = 0; i < 11 && typeof metadata['json' + i] === 'string'; i++) text += metadata['json' + i];
+  return text;
+}
+
 /** Return this as action state for forms that stay on the current page. */
 export function createFlash(type: Kind, title: string, options: Options = {}, ttl = 30): Flash {
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > 300) throw new RangeError('TTL must be 1–300 seconds');

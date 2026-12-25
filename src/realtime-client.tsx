@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { defaultRealtimeUrl, type RealtimeProps } from './realtime-stream.js';
 import { connectRealtime } from './realtime-connect.js';
-import { JsonHost } from './json-client.js';
+import { JsonHost } from './json-host.js';
 export { connectRealtime, defaultRealtimeUrl, type RealtimeProps };
 export function disconnectRealtime() {
   window.dispatchEvent(new Event('sonner-ssr:logout'));

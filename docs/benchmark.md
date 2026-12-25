@@ -4,7 +4,7 @@ Run `npm run build && npm run bench:compare` to repeat this test. The script ins
 
 | Browser entry | Exports | Minified bytes | gzip bytes |
 | --- | --- | ---: | ---: |
-| Sonner SSR (`main`, unreleased) | toast, Toaster | 18,986 | 7,498 |
+| Sonner SSR (`main`, unreleased) | toast, Toaster | 19,008 | 7,604 |
 | Sonner SSR 2.5.1 | toast, Toaster | 16,797 | 6,842 |
 | Sonner 2.0.8 | toast, Toaster | 34,339 | 9,754 |
 | React Toastify 11.0.5 | toast, ToastContainer | 31,097 | 9,547 |

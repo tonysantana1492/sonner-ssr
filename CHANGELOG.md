@@ -11,7 +11,13 @@ Realtime and delivery
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
-- Keep the ordinary Toaster compatible through a lazy realtime import. The first download of `toast` and `Toaster` is 7.5 kB gzip, and a size check keeps the code of server messages out of it. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
+- Keep the ordinary Toaster compatible through a lazy realtime import. The first download of `toast` and `Toaster` is 7.6 kB gzip, and a size check keeps the code of server messages out of it. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
+
+JSON cards
+
+- The code of JSON cards, about 16 kB gzip with its styles, loads with the first card in `sonner-ssr/json/next` and `sonner-ssr/realtime/client`. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it cannot load, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
+- Cards and `NotificationCenter` bring their own styles. Only the presets of Studio still need `sonner-ssr/presets.css`.
+- `showNotification` also takes the short form `{ type, title, description, icon, actions }`.
 
 Moving from Sonner
 

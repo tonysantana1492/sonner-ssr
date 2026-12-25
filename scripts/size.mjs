@@ -1,9 +1,8 @@
-import { basename } from 'node:path';
 import { build } from 'esbuild';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-const lazyChunk = (f) => basename(f.path).startsWith('realtime-connect-');
+import { firstLoad } from './first-load.mjs';
 const entries = [
   'core',
   'transport',
@@ -19,14 +18,16 @@ const entries = [
   'channels-aws',
 ].map((n) => ['dist/' + n + '.js', n]);
 // What most applications import. The receiver of server messages must not reach their first download.
-entries.push(['toast, Toaster', 'toaster']);
+entries.push(["export { toast, Toaster } from './dist/sonner.js'", 'toaster']);
+// What the first JSON card adds to a page that has the renderer.
+entries.push(["export * from './dist/renderer.js'; export { loadCards } from './dist/card-loader.js'", 'cards']);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
 for (const [file, name] of entries) {
   const result = await build({
     splitting: true,
-    ...(name === 'toaster'
-      ? { stdin: { contents: `export {${file}} from './dist/sonner.js'`, resolveDir: process.cwd() } }
+    ...(file.startsWith('export ')
+      ? { stdin: { contents: file, resolveDir: process.cwd() } }
       : { entryPoints: name === 'studio-client' ? [file, 'dist/presets.css'] : [file] }),
     bundle: true,
     write: false,
@@ -34,32 +35,29 @@ for (const [file, name] of entries) {
     minify: true,
     external: ['react', 'react-dom', 'next'],
     outdir: 'out',
+    metafile: true,
   });
-  // Count every initial chunk, and bound the optional realtime import separately.
-  const initial = result.outputFiles.filter((f) => !lazyChunk(f));
-  const lazy = result.outputFiles
-    .filter((f) => !initial.includes(f))
-    .reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
-  if (lazy) console.log(name, 'optional realtime chunk', lazy, 'gzip');
-  // The cards inside it bring their styles, about 4400 bytes.
-  assert(lazy <= 17000, 'realtime chunk exceeded budget');
-  const bytes = initial.reduce((sum, f) => sum + f.contents.length, 0);
-  const gzip = initial.reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
+  const { initial, lazy } = firstLoad(result);
+  if (lazy.gzip) console.log(name, 'on demand', lazy.gzip, 'gzip');
+  // JSON cards with their styles, and the realtime connection.
+  assert(lazy.gzip <= 18200, 'code on demand exceeded budget');
+  const { bytes, gzip } = initial;
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
       renderer: 7300,
       web: 16300,
-      next: 11000,
+      next: 11100,
       sonner: 9600,
-      toaster: 7600,
-      'studio-client': 20650,
+      toaster: 7700,
+      'studio-client': 20900,
       server: 7750,
       'realtime-server': 7900,
-      'realtime-client': 25300,
+      'realtime-client': 26000,
       'channels-aws': 1250,
     }[name] ?? 4096;
-  if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
+  if (name === 'cards') assert(lazy.gzip > 0 && lazy.gzip <= 17500, 'cards exceed the budget on demand');
+  else if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
 }
 
 // The small React entry omits the JSON host, live transport and preset styles.
@@ -114,15 +112,10 @@ if (process.env.SONNER_REFERENCE_ENTRY) {
       splitting: true,
       minify: true,
       write: false,
+      metafile: true,
       outdir: 'out',
     });
-    const js = result.outputFiles.filter((f) => !lazyChunk(f));
-    console.log(
-      entry,
-      js.reduce((n, f) => n + f.contents.length, 0),
-      'minified,',
-      js.reduce((n, f) => n + gzipSync(f.contents).length, 0),
-      'gzip',
-    );
+    const { initial } = firstLoad(result);
+    console.log(entry, initial.bytes, 'minified,', initial.gzip, 'gzip');
   }
 }

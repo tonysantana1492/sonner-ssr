@@ -1,11 +1,13 @@
 'use client';
 import { Component, createRef, type ReactNode, type Ref } from 'react';
+import { hosted } from './card-loader.js';
 import { refresh, toast } from './renderer.js';
 import { createFlash, type Flash } from './core.js';
 import { Quick, statusIcon, type Buttons } from './quick.mjs';
 import css from './cards-css.js';
 import {
   composeNotification,
+  decodeNotification,
   parseNotification,
   notificationTitle,
   type Block,
@@ -204,15 +206,6 @@ export function NotificationPreview({ notification, simulate }: { notification: 
     </div>
   );
 }
-// Only JsonHost places cards one by one. In any other viewport they join the rest.
-let hosts = 0;
-export function hostCards() {
-  hosts++;
-  refresh();
-  return () => {
-    hosts--;
-  };
-}
 const narrow = '(max-width: 600px)',
   night = '(prefers-color-scheme: dark)';
 let watching = false;
@@ -222,7 +215,7 @@ function watch() {
   for (const query of [narrow, night]) matchMedia(query).addEventListener('change', refresh);
 }
 function place({ position = 'bottom-right', mobile, theme, limit = 3 }: NonNullable<NotificationJSON['appearance']>) {
-  if (!hosts) return;
+  if (!hosted()) return;
   watch();
   return {
     position: (matchMedia(narrow).matches && mobile) || position,
@@ -266,4 +259,16 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       place: () => place(doc.appearance ?? {}),
     },
   );
+}
+const decoded = new WeakMap<Flash, NotificationJSON | undefined>();
+/** The document that a message carries. Undefined, with a warning, when it cannot be read. */
+export function readCard(event: Flash) {
+  if (!decoded.has(event))
+    try {
+      decoded.set(event, decodeNotification(event));
+    } catch {
+      decoded.set(event, undefined);
+      console.warn('Sonner SSR: invalid JSON notification or missing template. Showing the title only.');
+    }
+  return decoded.get(event);
 }

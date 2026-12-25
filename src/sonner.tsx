@@ -10,10 +10,11 @@ export {
   type ToastToDismiss,
 } from './renderer.js';
 import { useEffect, useState } from 'react';
-import { toast, Toaster as Renderer, type ToasterProps as BaseProps } from './renderer.js';
+import { Toaster as Renderer, type ToasterProps as BaseProps } from './renderer.js';
 import type { RealtimeOption } from './realtime-stream.js';
 import { FlashReceiver, type ReceiverProps } from './client.js';
-import type { Adapter, Durations, Flash } from './core.js';
+import { showPlain, type ReceiveOptions } from './plain.js';
+import type { Adapter } from './core.js';
 export interface ToasterProps extends BaseProps {
   realtime?: RealtimeOption;
 }
@@ -40,22 +41,9 @@ export function Toaster({ realtime, ...props }: ToasterProps) {
   return <Renderer {...props} />;
 }
 
-export interface SonnerOptions {
-  durations?: Durations;
-  translate?: (message: string, metadata: Flash['metadata']) => string;
-}
-export function sonnerAdapter({ durations, translate }: SonnerOptions = {}): Adapter {
-  return (event) => {
-    const localize = (message: string) => translate?.(message, event.metadata) ?? message;
-    const duration = event.duration ?? durations?.[event.type];
-    toast[event.type](localize(event.title), {
-      id: event.id,
-      replace: true,
-      ...(event.toasterId && { toasterId: event.toasterId }),
-      ...(event.description && { description: localize(event.description) }),
-      ...(duration !== undefined && { duration }),
-    });
-  };
+export type SonnerOptions = ReceiveOptions;
+export function sonnerAdapter(options: SonnerOptions = {}): Adapter {
+  return (event) => showPlain(event, options);
 }
 
 export function SonnerReceiver({ durations, translate, ...props }: Omit<ReceiverProps, 'adapter'> & SonnerOptions) {
