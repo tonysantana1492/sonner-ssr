@@ -1,6 +1,6 @@
 'use client';
-import { Component, createRef, isValidElement, useSyncExternalStore, type ReactNode, type Ref } from 'react';
-import { toast, Toaster, type ToastT } from './renderer.js';
+import { Component, createRef, useLayoutEffect, type ReactNode, type Ref } from 'react';
+import { refresh, toast, Toaster } from './renderer.js';
 import { sonnerAdapter } from './sonner.js';
 import { FlashReceiver } from './client.js';
 import { createFlash, type Flash } from './core.js';
@@ -191,6 +191,25 @@ export function NotificationPreview({ notification, simulate }: { notification: 
     </div>
   );
 }
+// Only this host places cards one by one. In any other viewport they join the rest.
+let hosts = 0;
+const narrow = '(max-width: 600px)',
+  night = '(prefers-color-scheme: dark)';
+let watching = false;
+function watch() {
+  if (watching) return;
+  watching = true;
+  for (const query of [narrow, night]) matchMedia(query).addEventListener('change', refresh);
+}
+function place({ position = 'bottom-right', mobile, theme, limit = 3 }: NonNullable<NotificationJSON['appearance']>) {
+  if (!hosts) return;
+  watch();
+  return {
+    position: (matchMedia(narrow).matches && mobile) || position,
+    theme: theme && theme !== 'system' ? theme : matchMedia(night).matches ? ('dark' as const) : ('light' as const),
+    limit,
+  };
+}
 export function showNotification(
   input: unknown,
   options: {
@@ -239,6 +258,7 @@ export function showNotification(
       ...(doc.behavior?.closeButton !== undefined && { closeButton: doc.behavior.closeButton }),
       ...(!(themed && !pictured(doc.content)) && { icon: null }),
       duration: Infinity,
+      place: () => place(doc.appearance ?? {}),
     },
   );
 }
@@ -253,21 +273,6 @@ function carried(event: Flash) {
     }
   return decoded.get(event);
 }
-const mediaQuery = (query: string) => {
-  const subscribe = (fn: () => void) => {
-    const list = matchMedia(query);
-    list.addEventListener('change', fn);
-    return () => list.removeEventListener('change', fn);
-  };
-  return () =>
-    useSyncExternalStore(
-      subscribe,
-      () => matchMedia(query).matches,
-      () => false,
-    );
-};
-const useMobile = mediaQuery('(max-width: 600px)'),
-  useDark = mediaQuery('(prefers-color-scheme: dark)');
 export function JsonHost({
   deliveries = [],
   documents = {},
@@ -281,18 +286,13 @@ export function JsonHost({
   /** Vibrate the phone when a card arrives or its news changes. `behavior.vibrate` decides for one card. */
   haptics?: boolean;
 }) {
-  const mobile = useMobile(),
-    dark = useDark();
-  // Cards differ in theme and limit, yet one position is always one stack.
-  const arrange = ({ title }: ToastT) => {
-    if (!isValidElement<{ doc: NotificationJSON }>(title) || title.type !== Carry) return;
-    const { position = 'bottom-right', mobile: small, theme, limit = 3 } = title.props.doc.appearance ?? {};
-    return {
-      position: (mobile && small) || position,
-      theme: theme && theme !== 'system' ? theme : dark ? ('dark' as const) : ('light' as const),
-      limit,
+  useLayoutEffect(() => {
+    hosts++;
+    refresh();
+    return () => {
+      hosts--;
     };
-  };
+  }, []);
   const find = (event: Flash) =>
     flash ? carried(event) : Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
   const render = (event: Flash) => {
@@ -302,7 +302,7 @@ export function JsonHost({
   };
   return (
     <>
-      <Toaster closeButton haptics={haptics} arrange={arrange} />
+      <Toaster closeButton haptics={haptics} />
       <FlashReceiver
         {...(flash ?? { deliveries })}
         dedupeMs={(event) => (find(event)?.behavior?.grouping ? 800 : 0)}

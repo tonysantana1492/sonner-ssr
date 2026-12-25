@@ -182,6 +182,29 @@ const tests = {
     const sorted = rects.cards.toSorted((a, b) => a.top - b.top);
     for (const [i, c] of sorted.slice(1).entries()) assert.ok(c.top >= sorted[i].bottom, JSON.stringify(sorted));
   },
+  async 'open cards follow the width and the color scheme'(page) {
+    await page.evaluate(async () => {
+      render(h(JsonHost));
+      await sleep(50);
+      showNotification(
+        card('Placed', {
+          appearance: { position: 'top-right', mobile: 'bottom-center', theme: 'system' },
+          behavior: { sticky: true },
+        }),
+      );
+      await until(() => cards().length === 1);
+    });
+    const place = () =>
+      page.evaluate(() => {
+        const [notice] = cards();
+        return [notice.closest('[data-place]').dataset.place, notice.dataset.sonnerTheme];
+      });
+    assert.deepEqual(await place(), ['top-right', 'light']);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForTimeout(100);
+    assert.deepEqual(await place(), ['bottom-center', 'dark']);
+  },
   async 'a phone uses the mobile position'(page) {
     await page.setViewportSize({ width: 380, height: 700 });
     const top = await page.evaluate(async () => {
