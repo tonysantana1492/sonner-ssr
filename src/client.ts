@@ -3,9 +3,8 @@ import { useEffect, useRef } from 'react';
 import { readFlashCookies } from './cookies.js';
 import { isFlash, type Adapter, type Flash } from './core.js';
 import { loadCards } from './card-loader.js';
-import { deliver, wantsGrouping } from './delivery.js';
+import { deliver, wantsGrouping, type ReceiveOptions } from './delivery.js';
 import type { NotificationJSON } from './json.js';
-import type { ReceiveOptions } from './plain.js';
 import type { Delivery } from './transport.js';
 
 export interface InboxOptions {
@@ -17,27 +16,32 @@ export interface InboxOptions {
 /** Use one inbox per mounted receiver. No shared server or process state. */
 export function createInbox() {
   const seen = new Map<string, number>();
-  return (event: Flash, adapter: Adapter, options: InboxOptions = {}, token = event.id, verifiedAt?: number) => {
+  return (
+    event: Flash,
+    adapter: Adapter,
+    { dedupeMs = 0, onEvent }: InboxOptions = {},
+    token = event.id,
+    verifiedAt = Date.now(),
+  ) => {
     const now = Date.now();
-    const reference = verifiedAt ?? now;
-    if (!isFlash(event, reference)) return;
-    const expiry = now + Math.min(event.expiresAt - reference, 300000);
+    if (!isFlash(event, verifiedAt)) return;
+    const expiry = now + Math.min(event.expiresAt - verifiedAt, 300000);
     for (const [key, expiry] of seen) if (expiry <= now) seen.delete(key);
-    const ms = options.dedupeMs ?? 0;
-    if (!Number.isFinite(ms) || ms < 0 || ms > 60000) throw new RangeError('Invalid dedupe window');
+    // NaN fails too.
+    if (!(dedupeMs >= 0 && dedupeMs <= 60000)) throw new RangeError('Invalid dedupe window');
     if (seen.has(token)) {
-      options.onEvent?.(event, 'duplicate');
+      onEvent?.(event, 'duplicate');
       return;
     }
     const fingerprint =
-      ms && JSON.stringify([event.toasterId, event.type, event.title, event.description, event.metadata]);
+      dedupeMs && JSON.stringify([event.toasterId, event.type, event.title, event.description, event.metadata]);
     const duplicate = !!fingerprint && seen.has(fingerprint);
     if (!duplicate) adapter(event);
     // A coalesced event still needs an identity so re-renders cannot resurrect it.
     seen.set(token, expiry);
-    if (fingerprint && !duplicate) seen.set(fingerprint, now + ms);
+    if (fingerprint && !duplicate) seen.set(fingerprint, now + dedupeMs);
     while (seen.size > 128) seen.delete(seen.keys().next().value as string);
-    options.onEvent?.(event, duplicate ? 'duplicate' : 'delivered');
+    onEvent?.(event, duplicate ? 'duplicate' : 'delivered');
   };
 }
 
@@ -92,22 +96,24 @@ export interface ReceiverProps extends FlashSettings {
   /** Coalesce equivalent events for this many ms, for all of them or for each one. Cards decide it by default. */
   dedupeMs?: number | ((event: Flash) => number) | undefined;
 }
-export function FlashReceiver({ deliveries, documents, secure = true, dedupeMs, ...settings }: ReceiverProps) {
+/** @internal */
+export function useReceiver({ deliveries, documents, secure = true, dedupeMs, ...settings }: ReceiverProps) {
   const receive = useInbox();
-  const early = !!documents;
-  useEffect(() => {
-    if (early) loadCards().catch(() => {});
-  }, [early]);
   // No dependencies: a new message changes the cookies and none of these props. A consumed one is gone.
   useEffect(() => {
+    // The page uses templates, so a card may come at any moment. Its code is ready before.
+    if (documents) loadCards().catch(() => {});
     for (const { cookie, event, verifiedAt } of deliveries ?? readFlashCookies(document.cookie, secure)) {
-      if (!/^(?:__Host-)?ssrflash-(?:s-)?[a-f0-9-]{36}$/.test(cookie)) continue;
-      if (!document.cookie.split(';').some((item) => item.trim().startsWith(cookie + '='))) continue;
+      // Only a message that this browser still has. Another render or another tab may have consumed it.
+      if (!/^(__Host-)?ssrflash-/.test(cookie) || !('; ' + document.cookie).includes('; ' + cookie + '=')) continue;
       // biome-ignore lint/suspicious/noDocumentCookie: expire only the delivery cookie, including on browsers without Cookie Store.
       document.cookie =
         cookie + '=; Path=/; Max-Age=0; SameSite=Lax' + (cookie.startsWith('__Host-') ? '; Secure' : '');
       receive(event, settings, dedupeMs, documents, cookie, verifiedAt);
     }
   });
+}
+export function FlashReceiver(props: ReceiverProps) {
+  useReceiver(props);
   return null;
 }

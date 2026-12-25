@@ -1,6 +1,6 @@
 'use client';
 import type { Flash, Kind } from './core.js';
-import { createFlash } from './core.js';
+import { createFlash } from './create-flash.js';
 import { uid } from './uid.js';
 import { toast as sonner } from './renderer.js';
 import { createPresetAdapter } from './presets.mjs';

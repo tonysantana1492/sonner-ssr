@@ -1,5 +1,5 @@
 'use client';
-import { createFlash } from './core.js';
+import { createFlash } from './create-flash.js';
 import { parseNotification, notificationTitle, type NotificationJSON } from './json.js';
 import { createElement, useEffect } from 'react';
 import { JsonHost, showNotification } from './json-client.js';

@@ -38,7 +38,7 @@ import { defaultInbox } from 'sonner-ssr/agent';
 import { template } from 'sonner-ssr/designer';
 import { createPresetAdapter } from './dist/presets.mjs';
 import { deliver } from './dist/delivery.js';
-import { createFlash } from './dist/core.js';
+import { createFlash } from './dist/create-flash.js';
 const { toast, Toaster, FlashReceiver, useFlash } = root;
 function App() {
   const [n, setN] = useState(0);
@@ -94,7 +94,7 @@ import { createRoot } from 'react-dom/client';
 import { JsonHost } from './dist/json-host.js';
 import { FlashReceiver, toast, Toaster } from './dist/index.js';
 import { deliver } from './dist/delivery.js';
-import { createFlash } from './dist/core.js';
+import { createFlash } from './dist/create-flash.js';
 import { composeNotification, encodeNotification, notificationTitle } from './dist/json.js';
 const root = createRoot(document.querySelector('main'));
 root.render(h(JsonHost));

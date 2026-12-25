@@ -12,12 +12,11 @@ export const parse = (payload: string): unknown => JSON.parse(new TextDecoder().
  * nobody but the site writes them. Messages with a scope have another name, and only the server can check them.
  */
 export function readFlashCookies(line: string, secure: boolean) {
-  const prefix = flashPrefix(secure);
+  const name = new RegExp('^' + flashPrefix(secure) + '[a-f0-9-]{36}$');
   const result: Delivery[] = [];
   for (const item of line.split(';')) {
     const [cookie, value] = item.trim().split('=', 2) as [string, string?];
-    if (!value || value.length > maxBytes || !cookie.startsWith(prefix)) continue;
-    if (!/^[a-f0-9-]{36}$/.test(cookie.slice(prefix.length))) continue;
+    if (!value || value.length > maxBytes || !name.test(cookie)) continue;
     try {
       const event = parse(value.split('.')[0] as string) as Delivery['event'];
       // The browser drops the cookie when its time is up, whatever its clock says.

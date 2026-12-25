@@ -6,7 +6,7 @@ import { agentTemplate, agentFlow, parseAgent, validateAnswers } from 'sonner-ss
 import { suggest, template } from 'sonner-ssr/designer';
 import { parseFlow, parseFrame } from 'sonner-ssr/flow';
 import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
-import { createFlash } from 'sonner-ssr/core';
+import { createFlash } from '../dist/create-flash.js';
 
 const origin = 'https://app.test';
 const post = (routes, body) =>

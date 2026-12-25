@@ -63,7 +63,7 @@ const broker: RealtimeBroker = {
 void createRealtime(broker).routes({ authorize: () => null });
 // @ts-expect-error invalid notification type
 void notifications.send('tenant:user', { type: 'unknown', title: 'Ready' });
-import { Toaster as NextToaster } from 'sonner-ssr/next';
+import { FlashReceiver as NextReceiver, Toaster as NextToaster } from 'sonner-ssr/next';
 import { Toaster as ReactToaster } from 'sonner-ssr/sonner';
 import { defineConfig } from 'sonner-ssr/realtime/server';
 const system = defineConfig({
@@ -76,6 +76,20 @@ void notify('1')
   .loading('Preparing')
   .then((job) => job.progress(35));
 void NextToaster({ realtime: true, richColors: true });
+void NextToaster({
+  appearance: { preset: 'glass' },
+  templates: {},
+  durations: { error: 8000 },
+  realtime: true,
+  mobile: { position: 'top-center' },
+  mobileBreakpoint: 740,
+  scope: 'tenant',
+});
+void NextReceiver({ templates: {}, durations: { error: 8000 }, dedupeMs: 800 });
+// @ts-expect-error durations={{ error: 8000 }} replaces it
+void NextToaster({ defaults: { error: { duration: 8000 } } });
+// @ts-expect-error its props belong to the Toaster
+void NextToaster({ viewport: { position: 'top-center' } });
 void ReactToaster({ realtime: { sessionKey: 'public-version' } });
 // @ts-expect-error tenants must be paired with a user
 void notify({ tenantId: 't' });

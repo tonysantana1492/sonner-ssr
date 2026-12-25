@@ -2,7 +2,8 @@
 import { Component, createRef, type ReactNode, type Ref } from 'react';
 import { defaultsFor, type Appearance } from './card-loader.js';
 import { refresh, toast } from './renderer.js';
-import { createFlash, type Durations, type Flash } from './core.js';
+import { type Durations, type Flash } from './core.js';
+import { createFlash } from './create-flash.js';
 import { Quick, statusIcon, type Buttons } from './quick.mjs';
 import css from './cards-css.js';
 import {

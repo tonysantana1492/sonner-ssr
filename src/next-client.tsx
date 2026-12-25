@@ -1,10 +1,10 @@
 'use client';
 import { usePathname } from 'next/navigation.js';
-import type { ComponentProps } from 'react';
-import { SonnerReceiver } from './sonner.js';
+import { useReceiver, type ReceiverProps } from './client.js';
 
 // A layout stays mounted between pages. Following the address renders the receiver again, and it looks for messages.
-export function PageReceiver(props: ComponentProps<typeof SonnerReceiver>) {
+export function PageReceiver(props: ReceiverProps) {
   usePathname();
-  return <SonnerReceiver {...props} />;
+  useReceiver(props);
+  return null;
 }

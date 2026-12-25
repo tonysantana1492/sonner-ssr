@@ -12,7 +12,6 @@ const entries = [
   'sonner',
   'studio-client',
   'web',
-  'next',
   'realtime-server',
   'realtime-client',
   'channels-aws',
@@ -23,6 +22,11 @@ entries.push(["export { toast, Toaster } from 'sonner-ssr'", 'toaster']);
 entries.push([
   "export { PageJsonHost } from './dist/json-next-client.js'; export { RealtimeNotifications } from './dist/realtime-notifications.js'",
   'json-next',
+]);
+// The two client components of sonner-ssr/next.
+entries.push([
+  "export { Toaster } from './dist/renderer.js'; export { PageReceiver } from './dist/next-client.js'",
+  'next',
 ]);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
@@ -52,7 +56,7 @@ for (const [file, name] of entries) {
     {
       renderer: 8000,
       web: 16300,
-      next: 14900,
+      next: 10000,
       sonner: 10500,
       client: 4650,
       toaster: 8000,

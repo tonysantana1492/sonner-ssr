@@ -1,4 +1,4 @@
-import { createFlash } from './core.js';
+import { createFlash } from './create-flash.js';
 import { diagnostic } from './diagnostic.js';
 import { notificationTitle } from './json.js';
 import { showCard } from './cards.js';

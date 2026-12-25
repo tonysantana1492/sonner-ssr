@@ -24,6 +24,19 @@ try {
     assert.equal(await item.count(), 0);
     console.log(template ? 'Template redirect passed' : 'Direct JSON redirect passed');
   }
+  // One Toaster shows every kind of message, together and once.
+  const texts = { Direct: 'Direct card', Template: 'Hello Ada', Plain: 'Saved', Notify: 'From realtime' };
+  await p.goto(new URL('/all', p.url()).href, { waitUntil: 'load' });
+  const page = await (await p.request.get(p.url())).text();
+  for (const secret of [process.env.SONNER_SSR_SECRET, '{{name}}']) if (secret) assert(!page.includes(secret));
+  for (const [name, text] of Object.entries(texts)) {
+    await p.getByRole('button', { name, exact: true }).click();
+    await p.locator('[data-sonner-toast]').getByText(text, { exact: true }).waitFor();
+  }
+  await p.waitForTimeout(300);
+  for (const text of Object.values(texts))
+    assert.equal(await p.locator('[data-sonner-toast]').getByText(text, { exact: true }).count(), 1, text);
+  console.log('Plain message, card, template and realtime message together passed');
   await p.goto(new URL('/live', process.env.JSON_URL || 'http://127.0.0.1:3244').href);
   await p.waitForLoadState('networkidle');
   await p.getByText('Start job').click();

@@ -1,5 +1,6 @@
 import { decode, flashPrefix, maxBytes, parse } from './cookies.js';
-import { createFlash, isFlash, type Flash, type Kind, type Options } from './core.js';
+import { isFlash, type Flash, type Kind, type Options } from './core.js';
+import { createFlash } from './create-flash.js';
 
 export interface Config {
   secret: string;
