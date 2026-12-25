@@ -11,6 +11,8 @@ export {
   type ToastToDismiss,
 } from './renderer.js';
 export type { Appearance } from './card-loader.js';
+export { FlashReceiver, useFlash, type FlashSettings, type ReceiverProps } from './client.js';
+export { LiveNotifications, connectLive, connectSocket, type Command, type LiveOptions } from './live-client.js';
 export { createFlash } from './flash.js';
 export { registerActions, type ActionDetail } from './actions.js';
 export { disconnectRealtime } from './disconnect.js';

@@ -52,14 +52,15 @@ for (const [file, name] of entries) {
     {
       renderer: 8000,
       web: 16300,
-      next: 11500,
-      sonner: 10050,
+      next: 12000,
+      sonner: 10500,
+      client: 4650,
       toaster: 8000,
-      'json-next': 10500,
-      'studio-client': 21400,
+      'json-next': 10700,
+      'studio-client': 21800,
       server: 7750,
       'realtime-server': 7900,
-      'realtime-client': 27200,
+      'realtime-client': 27600,
       'channels-aws': 1250,
     }[name] ?? 4096;
   if (name === 'toaster') {

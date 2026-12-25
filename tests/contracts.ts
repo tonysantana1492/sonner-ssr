@@ -1,11 +1,21 @@
-import { Toaster, createFlash, toast as browserToast, type FlashKind, type ToasterProps } from 'sonner-ssr';
+import {
+  FlashReceiver,
+  Toaster,
+  createFlash,
+  useFlash,
+  toast as browserToast,
+  type FlashKind,
+  type ToasterProps,
+} from 'sonner-ssr';
 import { toast } from 'sonner-ssr/server';
-import { sonnerAdapter } from 'sonner-ssr/sonner';
 import { FlashToaster } from 'sonner-ssr/next';
-import { useFlash } from 'sonner-ssr/client';
 const state = createFlash('success', 'profile.saved', { metadata: { locale: 'fr', count: 3 } });
 export function useExample() {
-  useFlash(state, sonnerAdapter({ translate: (key) => key }));
+  useFlash(state, { translate: (message) => message });
+  useFlash(createFlash('info', 'Sent'));
+  useFlash(null, { dedupeMs: 800, adapter: (event) => console.log(event.title) });
+  void FlashReceiver({});
+  void FlashReceiver({ durations: { error: 8000 }, secure: false });
 }
 void FlashToaster({ durations: { warning: 5000 } });
 void toast.success('Saved', { toasterId: 'editor' });

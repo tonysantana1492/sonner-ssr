@@ -2,6 +2,10 @@
 import { useEffect, useRef } from 'react';
 import { readFlashCookies } from './cookies.js';
 import { isFlash, type Adapter, type Flash } from './core.js';
+import { loadCards } from './card-loader.js';
+import { deliver, wantsGrouping } from './delivery.js';
+import type { NotificationJSON } from './json.js';
+import type { ReceiveOptions } from './plain.js';
 import type { Delivery } from './transport.js';
 
 export interface InboxOptions {
@@ -37,39 +41,72 @@ export function createInbox() {
   };
 }
 
-export function useFlash(event: Flash | null | undefined, adapter: Adapter, options?: InboxOptions) {
+export interface FlashSettings extends ReceiveOptions {
+  /** Your own UI. Without it, messages show as toasts. */
+  adapter?: Adapter | undefined;
+  onEvent?: (event: Flash, status: 'delivered' | 'duplicate') => void;
+}
+type Cards = Record<string, NotificationJSON>;
+/** The inbox of a mounted receiver, with what it does by default. */
+function useInbox() {
   const inbox = useRef<ReturnType<typeof createInbox> | null>(null);
+  return (
+    event: Flash,
+    { adapter, onEvent, durations, translate }: FlashSettings,
+    dedupeMs: ReceiverProps['dedupeMs'],
+    documents: Cards = {},
+    ...identity: [token: string, verifiedAt: number]
+  ) => {
+    inbox.current ??= createInbox();
+    const card = Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
+    const show = (event: Flash) => {
+      deliver(event, { durations, translate }, card);
+      // The history of the page listens to it.
+      window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail: event }));
+    };
+    const ms = typeof dedupeMs === 'function' ? dedupeMs(event) : (dedupeMs ?? (wantsGrouping(event, card) ? 800 : 0));
+    inbox.current(event, adapter ?? show, { dedupeMs: ms, ...(onEvent && { onEvent }) }, ...identity);
+  };
+}
+/** Show the message that a form action returned. */
+export function useFlash(
+  flash: Flash | null | undefined,
+  { dedupeMs, ...settings }: FlashSettings & { dedupeMs?: number } = {},
+) {
+  const receive = useInbox();
   const last = useRef<Flash | null>(null);
   useEffect(() => {
-    if (!event || event === last.current) return;
-    inbox.current ??= createInbox();
-    inbox.current(event, adapter, options, event.id, event.issuedAt);
-    last.current = event;
-  }, [event, adapter, options]);
+    if (!flash || flash === last.current) return;
+    receive(flash, settings, dedupeMs, undefined, flash.id, flash.issuedAt);
+    last.current = flash;
+  });
 }
 
-export interface ReceiverProps extends Omit<InboxOptions, 'dedupeMs'> {
+export interface ReceiverProps extends FlashSettings {
   /** What the server verified. Without it, the receiver reads the public messages of this browser on every render. */
   deliveries?: readonly Delivery[] | undefined;
+  /** Cards that the server already resolved, by message id. */
+  documents?: Cards | undefined;
   /** Set it to false if the server sends with `secure: false`, as Next.js does in development. */
   secure?: boolean;
-  adapter: Adapter;
-  /** Coalesce equivalent events for this many ms, for all of them or for each one. Off by default. */
-  dedupeMs?: number | ((event: Flash) => number);
+  /** Coalesce equivalent events for this many ms, for all of them or for each one. Cards decide it by default. */
+  dedupeMs?: number | ((event: Flash) => number) | undefined;
 }
-export function FlashReceiver({ deliveries, secure = true, adapter, dedupeMs = 0, onEvent }: ReceiverProps) {
-  const inbox = useRef<ReturnType<typeof createInbox> | null>(null);
+export function FlashReceiver({ deliveries, documents, secure = true, dedupeMs, ...settings }: ReceiverProps) {
+  const receive = useInbox();
+  const early = !!documents;
+  useEffect(() => {
+    if (early) loadCards().catch(() => {});
+  }, [early]);
   // No dependencies: a new message changes the cookies and none of these props. A consumed one is gone.
   useEffect(() => {
-    inbox.current ??= createInbox();
     for (const { cookie, event, verifiedAt } of deliveries ?? readFlashCookies(document.cookie, secure)) {
       if (!/^(?:__Host-)?ssrflash-(?:s-)?[a-f0-9-]{36}$/.test(cookie)) continue;
       if (!document.cookie.split(';').some((item) => item.trim().startsWith(cookie + '='))) continue;
       // biome-ignore lint/suspicious/noDocumentCookie: expire only the delivery cookie, including on browsers without Cookie Store.
       document.cookie =
         cookie + '=; Path=/; Max-Age=0; SameSite=Lax' + (cookie.startsWith('__Host-') ? '; Secure' : '');
-      const ms = typeof dedupeMs === 'function' ? dedupeMs(event) : dedupeMs;
-      inbox.current(event, adapter, { dedupeMs: ms, ...(onEvent && { onEvent }) }, cookie, verifiedAt);
+      receive(event, settings, dedupeMs, documents, cookie, verifiedAt);
     }
   });
   return null;

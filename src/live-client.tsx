@@ -5,7 +5,7 @@ import { toast } from './renderer.js';
 import { parseFrame } from './flow.js';
 import { openStream } from './stream.js';
 import { createLiveReceiver, frameReceiver, type Command, type LiveOptions } from './live-receiver.js';
-export { createLiveReceiver, type Command };
+export { createLiveReceiver, type Command, type LiveOptions };
 export function connectLive(url: string, options: LiveOptions = {}) {
   const receive = frameReceiver({ onAction: (cmd) => postAction(url, cmd), ...options });
   let current: string | undefined;

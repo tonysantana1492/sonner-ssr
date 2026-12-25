@@ -25,7 +25,7 @@ import 'sonner-ssr/web';
 import { createElement as h, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JsonHost, showNotification } from 'sonner-ssr/json/client';
-import { toast, Toaster } from 'sonner-ssr/sonner';
+import * as root from 'sonner-ssr';
 import { toast as actions, registerActions } from 'sonner-ssr/actions';
 import { LiveNotifications, createLiveReceiver, connectLive } from 'sonner-ssr/live/client';
 import { createJob, live } from 'sonner-ssr/live/server';
@@ -39,14 +39,28 @@ import { template } from 'sonner-ssr/designer';
 import { createPresetAdapter } from './dist/presets.mjs';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/core.js';
+const { toast, Toaster, FlashReceiver, useFlash } = root;
 function App() {
   const [n, setN] = useState(0);
   window.rerender = () => setN(n + 1);
   return h(NotificationInbox, { scope: 'v', settings: { ...defaultInbox }, onOpen: (item) => window.opened.push(item.id + n) });
 }
-Object.assign(window, { h, useState, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
+function Form() {
+  const [flash, setFlash] = useState(null);
+  window.change = setFlash;
+  useFlash(flash, { durations: { success: 60000 } });
+  return h(Toaster);
+}
+function Themed() {
+  const [theme, setTheme] = useState('light');
+  window.change = setTheme;
+  return h(Toaster, { theme });
+}
+Object.assign(window, { h, Form, Themed, App, JsonHost, showNotification, toast, Toaster, actions, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createJsonServer, createSmart, mountInbox, NotificationInbox, defaultInbox, template,
-  createPresetAdapter, deliver, createFlash,
+  createPresetAdapter, deliver, createFlash, FlashReceiver,
+  // What a browser keeps after the server answers.
+  arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
   look: (el) => ({
     classes: el.className,
     place: el.closest('ol').dataset.place,
@@ -78,16 +92,18 @@ const lazy = await build({
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JsonHost } from './dist/json-host.js';
-import { toast } from './dist/index.js';
+import { FlashReceiver, toast, Toaster } from './dist/index.js';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/core.js';
 import { composeNotification, encodeNotification, notificationTitle } from './dist/json.js';
-createRoot(document.querySelector('main')).render(h(JsonHost));
+const root = createRoot(document.querySelector('main'));
+root.render(h(JsonHost));
 window.diagnostics = [];
 window.addEventListener('sonner-ssr:diagnostic', (event) => window.diagnostics.push(event.detail));
 Object.assign(window, {
   deliver,
   lazyToast: toast,
+  lazyRender: (receives) => root.render([h(Toaster, { key: 1 }), receives && h(FlashReceiver, { key: 2, secure: false })]),
   createFlash,
   // The same event that toast.send writes on the server: only the document has the description.
   carrying(title, more) {
@@ -189,9 +205,8 @@ const tests = {
       const { toast: send } = createJsonServer({ secure: false });
       const grouped = card('Grouped', { behavior: { sticky: true, grouping: true } }, [{ kind: 'badge', text: 'New' }]);
       for (const doc of [card('Alone', { behavior: { sticky: true } }), grouped, grouped]) await send.send(doc);
-      // biome-ignore lint/suspicious/noDocumentCookie: the server would set it with a header.
-      for (const { name, value } of jar) document.cookie = name + '=' + value + '; Path=/; Max-Age=30';
-      render(h(JsonHost, { flash: { secure: false } }));
+      arrive();
+      render([h(Toaster, { key: 1 }), h(FlashReceiver, { key: 2, secure: false })]);
       await until(() => cards().length > 1);
       await sleep(200);
       return {
@@ -203,6 +218,70 @@ const tests = {
     assert.equal(left, '');
     assert.equal(count, 2);
     assert.deepEqual(titles.toSorted(), ['Alone', 'Grouped']);
+  },
+  async 'FlashReceiver shows plain messages and cards'(page) {
+    const result = await page.evaluate(async () => {
+      const heard = [];
+      window.addEventListener('sonner-ssr:delivered', (event) => heard.push(event.detail.title));
+      await createServer({ secure: false }).toast.success('Plain');
+      await createJsonServer({ secure: false }).toast.send(card('Card'));
+      arrive();
+      render([h(Toaster, { key: 1 }), h(FlashReceiver, { key: 2, secure: false })]);
+      await until(() => cards().length === 2);
+      return { heard, drawn: cards().map((el) => !!el.querySelector('.json-body')) };
+    });
+    assert.deepEqual(result, { heard: ['Plain', 'Card'], drawn: [true, false] });
+  },
+  async 'an adapter of the app shows the messages alone'(page) {
+    const result = await page.evaluate(async () => {
+      const heard = [];
+      const own = [];
+      window.addEventListener('sonner-ssr:delivered', (event) => heard.push(event.detail.title));
+      await createServer({ secure: false }).toast.success('Plain');
+      arrive();
+      const adapter = (event) => own.push(event.title);
+      render([h(Toaster, { key: 1 }), h(FlashReceiver, { key: 2, secure: false, adapter })]);
+      await until(() => own.length);
+      await sleep(100);
+      return { heard, own, shown: cards().length };
+    });
+    assert.deepEqual(result, { heard: [], own: ['Plain'], shown: 0 });
+  },
+  async 'a message survives the page that received it'(page) {
+    await page.reload();
+    await page.evaluate(outputFiles[0].text);
+    await page.route(cardFile, async (route) => {
+      await new Promise((done) => setTimeout(done, 400));
+      await route.continue();
+    });
+    await page.evaluate(async () => {
+      await createJsonServer({ secure: false }).toast.send(card('Order shipped'));
+      arrive();
+    });
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(async () => {
+      lazyRender(true);
+      await until(() => !document.cookie);
+      lazyRender(false);
+    });
+    await page.waitForFunction(() => texts().length > 0);
+    assert.match((await page.evaluate(() => texts()))[0], /Order shipped/);
+    assert.equal(await page.locator('.json-body').count(), 1);
+  },
+  async 'useFlash shows a new flash once'(page) {
+    const shown = await page.evaluate(async () => {
+      render(h(Form));
+      await sleep(50);
+      const first = createFlash('success', 'Saved');
+      const counts = [];
+      for (const flash of [first, null, first, createFlash('success', 'Saved')]) {
+        change(flash);
+        await sleep(60);
+        counts.push(cards().length);
+      }
+      return counts;
+    });
+    assert.deepEqual(shown, [1, 1, 1, 2]);
   },
   async 'one stack per position, whatever the theme and limit'(page) {
     const rects = await page.evaluate(async () => {
@@ -430,13 +509,7 @@ const tests = {
   },
   async 'an open card follows a new theme of the Toaster'(page) {
     const result = await page.evaluate(async () => {
-      let change;
-      function Page() {
-        const [theme, setTheme] = useState('light');
-        change = setTheme;
-        return h(Toaster, { theme });
-      }
-      render(h(Page));
+      render(h(Themed));
       await sleep(50);
       await toast.send({ type: 'info', title: 'Note', behavior: { sticky: true } });
       await until(() => cards().length === 1);

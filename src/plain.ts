@@ -1,8 +1,10 @@
 import type { Durations, Flash } from './core.js';
 import { toast } from './renderer.js';
 export interface ReceiveOptions {
-  durations?: Durations;
-  translate?: (message: string, metadata: Flash['metadata']) => string;
+  /** How long each kind of message stays, in ms. */
+  durations?: Durations | undefined;
+  /** Change the title and the description of a plain message, for example into the language of the page. */
+  translate?: ((message: string, metadata: Flash['metadata']) => string) | undefined;
 }
 /** Show a message of the server as an ordinary toast. */
 export function showPlain(event: Flash, { durations, translate }: ReceiveOptions = {}) {

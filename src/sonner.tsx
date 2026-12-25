@@ -11,7 +11,7 @@ export {
 } from './renderer.js';
 export { Toaster, type ToasterProps } from './renderer.js';
 import { Toaster, type ToasterProps } from './renderer.js';
-import { FlashReceiver, type ReceiverProps } from './client.js';
+import { FlashReceiver } from './client.js';
 import { showPlain, type ReceiveOptions } from './plain.js';
 import type { Adapter } from './core.js';
 
@@ -20,14 +20,7 @@ export function sonnerAdapter(options: SonnerOptions = {}): Adapter {
   return (event) => showPlain(event, options);
 }
 
-export function SonnerReceiver({ durations, translate, ...props }: Omit<ReceiverProps, 'adapter'> & SonnerOptions) {
-  return (
-    <FlashReceiver
-      {...props}
-      adapter={sonnerAdapter({ ...(durations && { durations }), ...(translate && { translate }) })}
-    />
-  );
-}
+export const SonnerReceiver = FlashReceiver;
 
 export type ViewportProps = ToasterProps;
 /** Optional convenience wrapper. The built-in renderer handles display and accessibility. */
