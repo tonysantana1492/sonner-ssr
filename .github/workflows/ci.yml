@@ -60,6 +60,7 @@ jobs:
           BROWSER=webkit node scripts/test-regressions.mjs
           (cd tests/integrations && npm ci --ignore-scripts && npm test && WEBKIT=1 npm test)
           pnpm exec next build demo --webpack
+          npm run test:bundle
       - name: Test installed tarball
         run: |
           if [ "${{ matrix.mode }}" = production ]; then

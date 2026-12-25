@@ -25,7 +25,7 @@ for (const existing of [true, false])
       });
     mkdirSync(join(cwd, 'app'));
     mkdirSync(join(cwd, 'node_modules/sonner-ssr/dist'), { recursive: true });
-    write('node_modules/sonner-ssr/dist/renderer.js', '');
+    write('node_modules/sonner-ssr/dist/index.server.js', '');
     write('node_modules/sonner-ssr/package.json', '{"version":"2.2.0"}');
     write(
       'package.json',
@@ -46,8 +46,10 @@ for (const existing of [true, false])
     assert.equal(run('migrate').status, 0);
     const updated = read(layout),
       env = read('.env.local');
-    assert.match(updated, existing ? /<FlashReceiver / : /<Notifications /);
-    if (existing) assert.match(updated, /sonner-ssr\/sonner/);
+    assert.match(
+      updated,
+      existing ? /<FlashReceiver / : /import \{ Toaster \} from 'sonner-ssr\/next';[\s\S]*<Toaster /,
+    );
     assert.match(env, /SONNER_SSR_SECRET=[a-f0-9]{64}/);
     assert.equal(run('init').status, 0);
     assert.equal(read(layout), updated);
@@ -55,12 +57,12 @@ for (const existing of [true, false])
     assert.equal(run('doctor').status, 0);
     write(
       'app/receiver.tsx',
-      "import {FlashReceiver} from 'sonner-ssr/client';export function Receiver(){return <FlashReceiver deliveries={[]} adapter={()=>{}}/>}",
+      "import {FlashReceiver} from 'sonner-ssr';export function Receiver(){return <FlashReceiver deliveries={[]} adapter={()=>{}}/>}",
     );
     assert.equal(run('doctor').status, 0);
     assert.equal(run('init').status, 0);
     assert.equal(read(layout), updated);
-    write('app/duplicate.tsx', 'export const Duplicate=()=> <Notifications />');
+    write('app/duplicate.tsx', "import { Toaster } from 'sonner-ssr/next';export const Duplicate=()=> <Toaster />");
     assert.equal(run('doctor').status, 1);
   });
 test('a standalone Sonner import switches both the viewport and the publisher', (t) => {
@@ -69,7 +71,7 @@ test('a standalone Sonner import switches both the viewport and the publisher', 
   mkdirSync(join(cwd, 'app'));
   mkdirSync(join(cwd, 'node_modules/sonner-ssr/dist'), { recursive: true });
   const write = (p, s) => writeFileSync(join(cwd, p), s);
-  write('node_modules/sonner-ssr/dist/renderer.js', '');
+  write('node_modules/sonner-ssr/dist/index.server.js', '');
   write('node_modules/sonner-ssr/package.json', '{"version":"2.2.0"}');
   write(
     'package.json',
@@ -83,26 +85,26 @@ test('a standalone Sonner import switches both the viewport and the publisher', 
   const result = spawnSync(process.execPath, [resolve('dist/cli.mjs'), 'migrate'], { cwd, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   for (const file of ['layout', 'form'])
-    assert.match(readFileSync(join(cwd, 'app', file + '.tsx'), 'utf8'), /from 'sonner-ssr\/sonner'/);
+    assert.match(readFileSync(join(cwd, 'app', file + '.tsx'), 'utf8'), /from 'sonner-ssr'/);
 });
 
-test('JSON layout and renamed Toaster stay single after doctor, init and migrate', (t) => {
+test('the Toaster of Next.js, also renamed, stays the only one after doctor, init and migrate', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'ssr-json-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, 'app'));
   mkdirSync(join(cwd, 'node_modules/sonner-ssr/dist'), { recursive: true });
   const write = (name, data) => writeFileSync(join(cwd, name), data);
-  write('node_modules/sonner-ssr/dist/renderer.js', '');
+  write('node_modules/sonner-ssr/dist/index.server.js', '');
   write('node_modules/sonner-ssr/package.json', '{"version":"2.2.0"}');
   write(
     'package.json',
     JSON.stringify({ dependencies: { next: '16.5.3', react: '19.3.1', 'react-dom': '19.3.1', 'sonner-ssr': '2.2.0' } }),
   );
-  for (const name of ['Toaster', 'JsonToaster']) {
+  for (const name of ['Toaster', 'MessageToaster']) {
     const source =
       'import { Toaster' +
       (name === 'Toaster' ? '' : ' as ' + name) +
-      " } from 'sonner-ssr/json/next';\nexport default function Layout(){return <html><body><" +
+      " } from 'sonner-ssr/next';\nexport default function Layout(){return <html><body><" +
       name +
       ' /></body></html>}';
     write('app/layout.tsx', source);
@@ -126,7 +128,7 @@ function project(t, layout, files = {}, root = '') {
     mkdirSync(join(path, '..'), { recursive: true });
     writeFileSync(path, text);
   };
-  write(join(top, 'node_modules/sonner-ssr/dist/renderer.js'), '');
+  write(join(top, 'node_modules/sonner-ssr/dist/index.server.js'), '');
   write(join(top, 'node_modules/sonner-ssr/package.json'), '{"version":"2.4.0"}');
   const dependencies = {
     next: '16.5.3',
@@ -154,7 +156,9 @@ const page = (from) =>
 test('init gives messages a viewport next to the Toaster of another library', (t) => {
   const app = project(t, page('react-hot-toast'));
   assert.equal(app.run('init').status, 0);
-  assert.match(app.layout(), /<Notifications \/>/);
+  // Both are called Toaster, so ours gets a name of its own.
+  assert.match(app.layout(), /import \{ Toaster as SonnerToaster \} from 'sonner-ssr\/next';/);
+  assert.match(app.layout(), /<SonnerToaster \/>/);
   assert.equal(app.run('doctor').status, 0);
 });
 test('init follows the Toaster of the project to the library behind it', (t) => {
@@ -166,7 +170,7 @@ test('init follows the Toaster of the project to the library behind it', (t) => 
   assert.equal(status, 1);
   assert.match(stderr, /components\/ui\/sonner\.tsx/);
   assert.equal(old.layout(), page('@/components/ui/sonner'));
-  const ours = project(t, page('../components/ui/sonner'), wrapper('sonner-ssr/sonner'));
+  const ours = project(t, page('../components/ui/sonner'), wrapper('sonner-ssr'));
   assert.equal(ours.run('init').status, 0);
   assert.match(ours.layout(), /<FlashReceiver \/>/);
 });
@@ -222,12 +226,12 @@ for (const root of ['', 'src/'])
     assert.equal(read(root + 'components/ui/sonner.tsx'), wrapper);
     const { status, stdout, stderr } = app.run('migrate');
     assert.equal(status, 0, stderr);
-    assert.equal(read(root + 'components/ui/sonner.tsx'), wrapper.replace('"sonner"', '"sonner-ssr/sonner"'));
+    assert.equal(read(root + 'components/ui/sonner.tsx'), wrapper.replace('"sonner"', '"sonner-ssr"'));
     for (const file of ['components/save.tsx', 'lib/notify.ts', 'lib/lazy.ts']
       .map((f) => root + f)
       .concat('tests/save.test.tsx')) {
       assert.doesNotMatch(read(file), /['"]sonner['"]/, file);
-      assert.match(read(file), /'sonner-ssr\/sonner'/, file);
+      assert.match(read(file), /'sonner-ssr'/, file);
     }
     for (const file of ['node_modules/other/index.js', 'packages/other/index.ts']) assert.match(read(file), /'sonner'/);
     assert.match(read(root + 'app/layout.tsx'), /<Toaster \/><FlashReceiver \/>/);
@@ -246,7 +250,7 @@ test('migrate names what it cannot move and changes nothing', (t) => {
 
 test('realtime init configures one host, refuses conflicting routes and preserves user auth', (t) => {
   for (const layout of [page('sonner-ssr/next'), 'export default function L(){return <html><body></body></html>}']) {
-    const app = project(t, layout, { 'node_modules/sonner-ssr/dist/realtime-server.js': '' });
+    const app = project(t, layout);
     const dry = app.run('init', '--realtime', '--dry-run');
     assert.equal(dry.status, 0, dry.stderr);
     assert.equal(app.layout(), layout);
@@ -254,12 +258,13 @@ test('realtime init configures one host, refuses conflicting routes and preserve
     assert.equal(setup.status, 0, setup.stderr);
     const updated = app.layout();
     assert.equal(updated.match(/ realtime/g).length, 1);
-    assert.match(updated, /presets.css/);
+    assert.doesNotMatch(updated, /presets.css/);
     const unfinished = app.run('doctor', '--realtime');
     assert.equal(unfinished.status, 1);
     assert.match(unfinished.stdout, /HTTP\/2/);
     const config = join(app.cwd, 'sonner.config.ts');
     const route = join(app.cwd, 'app/api/sonner-ssr/realtime/route.ts');
+    assert.match(readFileSync(config, 'utf8'), /from 'sonner-ssr\/realtime';/);
     assert.match(readFileSync(route, 'utf8'), /\.\.\/\.\.\/\.\.\/\.\.\/sonner.config/);
     const edited = readFileSync(config, 'utf8')
       .replace(/ *\/\/ TODO:.*\n/, '')
@@ -280,21 +285,18 @@ test('realtime init keeps the directives of a client layout first', (t) => {
   for (const head of ["'use client';\n", '// Shared layout\n"use client"\n', "/* Shared */ 'use client';"]) {
     const layout =
       head +
-      "import { Toaster, SonnerReceiver } from 'sonner-ssr/sonner';\nexport default function L(){return <html><body><SonnerReceiver /><Toaster /></body></html>}";
-    const app = project(t, layout, { 'node_modules/sonner-ssr/dist/realtime-server.js': '' });
+      "import { FlashReceiver, Toaster } from 'sonner-ssr';\nexport default function L(){return <html><body><FlashReceiver /><Toaster /></body></html>}";
+    const app = project(t, layout);
     const setup = app.run('init', '--realtime');
     assert.equal(setup.status, 0, setup.stderr);
     const updated = app.layout();
-    assert.ok(updated.startsWith(head.trimEnd()), updated);
-    assert.match(updated, /\nimport 'sonner-ssr\/presets\.css';\n/);
-    assert.match(updated, /<Toaster realtime \/>/);
+    assert.equal(updated, layout.replace('<Toaster />', '<Toaster realtime />'));
   }
 });
 
 test('realtime init follows the Toaster of shadcn/ui to its wrapper', (t) => {
   const wrapped = (props) => ({
-    'node_modules/sonner-ssr/dist/realtime-server.js': '',
-    'components/ui/sonner.tsx': `'use client';\nimport { Toaster as Sonner } from 'sonner-ssr/sonner';\nconst Toaster = (${props ? '{ ...props }' : ''}) => <Sonner theme="dark" ${props ? '{...props} ' : ''}/>;\nexport { Toaster };`,
+    'components/ui/sonner.tsx': `'use client';\nimport { Toaster as Sonner } from 'sonner-ssr';\nconst Toaster = (${props ? '{ ...props }' : ''}) => <Sonner theme="dark" ${props ? '{...props} ' : ''}/>;\nexport { Toaster };`,
   });
   const app = project(t, page('@/components/ui/sonner'), wrapped(true));
   const setup = app.run('init', '--realtime');
@@ -307,4 +309,49 @@ test('realtime init follows the Toaster of shadcn/ui to its wrapper', (t) => {
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /components\/ui\/sonner\.tsx/);
   assert.equal(closed.layout(), page('@/components/ui/sonner'));
+});
+
+test('doctor names the new entry of an old import', (t) => {
+  const layout = page('sonner-ssr/json/next');
+  const files = {
+    'components/save.tsx': `'use client';\nimport 'sonner-ssr/presets.css';\nimport { toast } from "sonner-ssr/sonner";`,
+    'components/panel.tsx': `import { Notifications } from 'sonner-ssr/next';\nimport { defineConfig } from 'sonner-ssr/realtime';`,
+  };
+  const app = project(t, layout, files);
+  const { status, stdout } = app.run('doctor');
+  assert.equal(status, 1);
+  assert.match(stdout, /app\/layout\.tsx: sonner-ssr\/json\/next is now sonner-ssr\/next\n/);
+  assert.match(stdout, /components\/save\.tsx: sonner-ssr\/presets\.css is no longer needed\n/);
+  assert.match(stdout, /components\/save\.tsx: sonner-ssr\/sonner is now sonner-ssr\n/);
+  assert.match(stdout, /components\/panel\.tsx: Notifications is now Toaster\n/);
+  assert.doesNotMatch(stdout, /sonner-ssr\/realtime is/);
+  // A second Toaster next to the old one would not help.
+  for (const command of ['init', 'migrate']) assert.equal(app.run(command).status, 1);
+  assert.equal(app.layout(), layout);
+});
+test('migrate changes only the name of the package', (t) => {
+  const code = `'use client';\nimport { toast as notify } from 'sonner';\n\n// sonner shows it\nexport const save = () => notify('Saved',{id:'sonner'});\n`;
+  const app = project(t, page('sonner'), { 'components/save.tsx': code });
+  const { status, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  assert.equal(
+    readFileSync(join(app.cwd, 'components/save.tsx'), 'utf8'),
+    code.replace("from 'sonner'", "from 'sonner-ssr'"),
+  );
+});
+test('init leaves a project alone when its own Toaster already receives the messages', (t) => {
+  const layout = page('../components/toaster');
+  const app = project(t, layout, {
+    'components/toaster.tsx': `import { Toaster as Base } from 'sonner-ssr/next';\nexport const Toaster = () => <Base richColors />;`,
+  });
+  const { status, stderr } = app.run('init');
+  assert.equal(status, 0, stderr);
+  assert.equal(app.layout(), layout);
+  assert.equal(app.run('doctor').status, 0);
+});
+test('init installs again a package without the entries of this version', (t) => {
+  const app = project(t, page('sonner-ssr/next'));
+  rmSync(join(app.cwd, 'node_modules/sonner-ssr/dist/index.server.js'));
+  const { stdout } = app.run('init', '--dry-run');
+  assert.match(stdout, /npm install sonner-ssr@/);
 });

@@ -81,6 +81,7 @@
     "pack:demo": "npm run build && sh scripts/pack.sh",
     "start:demo": "next start demo",
     "test:json": "npm run pack:demo && sh scripts/test-json.sh",
+    "test:bundle": "node scripts/test-bundle.mjs",
     "example:backend": "node scripts/backends.mjs",
     "example:zip": "python3 scripts/backend-zip.py",
     "test:visual": "node scripts/visual.mjs",
