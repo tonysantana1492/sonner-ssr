@@ -243,3 +243,50 @@ test('migrate names what it cannot move and changes nothing', (t) => {
   assert.match(stderr, /sonner-ssr\/server/);
   assert.equal(app.layout(), page('sonner'));
 });
+
+test('realtime init configures one host, refuses conflicting routes and preserves user auth', (t) => {
+  for (const layout of [page('sonner-ssr/next'), 'export default function L(){return <html><body></body></html>}']) {
+    const app = project(t, layout, { 'node_modules/sonner-ssr/dist/realtime-server.js': '' });
+    const dry = app.run('init', '--realtime', '--dry-run');
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.equal(app.layout(), layout);
+    const setup = app.run('init', '--realtime');
+    assert.equal(setup.status, 0, setup.stderr);
+    const updated = app.layout();
+    assert.equal(updated.match(/ realtime/g).length, 1);
+    assert.match(updated, /presets.css/);
+    const unfinished = app.run('doctor', '--realtime');
+    assert.equal(unfinished.status, 1);
+    assert.match(unfinished.stdout, /HTTP\/2/);
+    const config = join(app.cwd, 'sonner.config.ts');
+    const route = join(app.cwd, 'app/api/sonner-ssr/realtime/route.ts');
+    assert.match(readFileSync(route, 'utf8'), /\.\.\/\.\.\/\.\.\/\.\.\/sonner.config/);
+    const edited = readFileSync(config, 'utf8')
+      .replace(/ *\/\/ TODO:.*\n/, '')
+      .replace('return null;', "return 'test';");
+    writeFileSync(config, edited);
+    const rerun = app.run('init', '--realtime');
+    assert.equal(rerun.status, 0, rerun.stderr);
+    assert.equal(readFileSync(config, 'utf8'), edited);
+    assert.equal(app.layout(), updated);
+    assert.equal(app.run('doctor').status, 0);
+    writeFileSync(route, 'export function GET(){}');
+    assert.equal(app.run('init', '--realtime').status, 1);
+    assert.equal(readFileSync(route, 'utf8'), 'export function GET(){}');
+  }
+});
+
+test('realtime init keeps the directives of a client layout first', (t) => {
+  for (const head of ["'use client';\n", '// Shared layout\n"use client"\n', "/* Shared */ 'use client';"]) {
+    const layout =
+      head +
+      "import { Toaster, SonnerReceiver } from 'sonner-ssr/sonner';\nexport default function L(){return <html><body><SonnerReceiver /><Toaster /></body></html>}";
+    const app = project(t, layout, { 'node_modules/sonner-ssr/dist/realtime-server.js': '' });
+    const setup = app.run('init', '--realtime');
+    assert.equal(setup.status, 0, setup.stderr);
+    const updated = app.layout();
+    assert.ok(updated.startsWith(head.trimEnd()), updated);
+    assert.match(updated, /\nimport 'sonner-ssr\/presets\.css';\n/);
+    assert.match(updated, /<Toaster realtime \/>/);
+  }
+});

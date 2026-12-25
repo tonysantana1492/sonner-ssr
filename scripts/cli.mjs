@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync, lstatSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync, lstatSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve, relative } from 'node:path';
@@ -26,13 +26,20 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   process.exitCode = 0;
 } else {
   const dry = args.includes('--dry-run');
+  const realtime = args.includes('--realtime');
   const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
   function stop(message) {
     console.error(message);
     process.exit(1);
   }
-  if (!['init', 'doctor', 'migrate'].includes(command) || args.some((v) => v !== '--dry-run')) {
-    console.log('Usage: npx sonner-ssr init | migrate | mcp | doctor [--dry-run] | web <new-directory>');
+  if (
+    !['init', 'doctor', 'migrate'].includes(command) ||
+    args.some((v) => v !== '--dry-run' && v !== '--realtime') ||
+    (realtime && command === 'migrate')
+  ) {
+    console.log(
+      'Usage: npx sonner-ssr init [--realtime] | migrate | mcp | doctor [--realtime] [--dry-run] | web <new-directory>',
+    );
     process.exit(command === '--help' ? 0 : 1);
   }
   const pkg = JSON.parse(read('package.json') || '{}');
@@ -195,7 +202,10 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .find((value) => value !== undefined);
   const valid = key !== undefined && Buffer.byteLength(key.trim().replace(/^['"]|['"]$/g, '')) >= 32;
   const version = installed('sonner-ssr');
-  const needsInstall = !deps['sonner-ssr'] || !/^2\.(?:[2-9]|[1-9]\d+)\./.test(version ?? '') || !bundled();
+  const capable = () => existsSync(find('node_modules/sonner-ssr/dist/realtime-server.js'));
+  const target = 'sonner-ssr@' + JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  const needsInstall =
+    (realtime && !capable()) || !deps['sonner-ssr'] || !/^2\.(?:[2-9]|[1-9]\d+)\./.test(version ?? '') || !bundled();
   console.log('Next.js App Router ·', manager, '·', layout);
   console.log(
     'sonner-ssr',
@@ -211,8 +221,39 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   if (receivers.length > 1) console.warn('Possible duplicate receivers:', ...receivers);
   if (external.length)
     stop('Run npx sonner-ssr migrate to move this project from Sonner. It is still used in ' + external.join(', '));
+  const extension = /\.tsx?$/.test(layout) ? 'ts' : 'js';
+  const routeBase = join(app, 'api', 'sonner-ssr', 'realtime', 'route');
+  const selectFile = (base) =>
+    ['ts', 'js', 'mjs', 'tsx', 'jsx'].map((ext) => base + '.' + ext).find(existsSync) ?? base + '.' + extension;
+  const route = selectFile(routeBase);
+  const config = selectFile('sonner.config');
+  const stub = 'TODO: return a trusted user from your session';
+  const configured =
+    read(config).includes('defineConfig') &&
+    !/auth\s*\([^)]*\)\s*\{\s*(?:\/\/[^\n]*\n\s*)?return null;?\s*\}/.test(read(config));
+  const hasRoute = read(route).includes('GET');
+  const hasReceiver =
+    /<[\w$]+\b[^>]*\srealtime(?=[\s=/>])/.test(page) || /<Realtime(?:Notifications|Toaster)\b/.test(page);
+  const checkRealtime = realtime || hasReceiver || existsSync(route);
+  if (command === 'doctor' && checkRealtime) {
+    console.log('Realtime package:', capable() ? 'available' : 'missing');
+    console.log('Realtime receiver:', hasReceiver ? 'detected' : 'missing', layout);
+    console.log('Realtime endpoint:', hasRoute ? 'detected' : 'missing', route);
+    console.log('Realtime session:', configured ? 'check your auth callback' : 'connect your session in ' + config);
+    if (!read(config).includes('broker'))
+      console.warn('Memory delivery works in one runtime. Use a shared broker for multiple workers or replicas.');
+    console.log(
+      'Realtime hosting: serve the site over HTTP/2 or newer. With HTTP/1.1 a browser opens six connections per site across all tabs.',
+    );
+  }
   if (command === 'doctor') {
-    process.exitCode = Number(needsInstall || !valid || receivers.length !== 1 || legacy.length > 0);
+    process.exitCode = Number(
+      needsInstall ||
+        !valid ||
+        receivers.length !== 1 ||
+        legacy.length > 0 ||
+        (checkRealtime && (!capable() || !hasRoute || !configured || !hasReceiver)),
+    );
   } else {
     if (
       legacy.length ||
@@ -241,7 +282,74 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         " } from 'sonner-ssr/next';\n" +
         page.replace('</body>', '<' + component + ' />\n</body>');
     }
-    if (needsInstall) console.log(manager, manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.5.1');
+    const additions = new Map();
+    if (realtime) {
+      if (!hasReceiver) {
+        const candidates = [];
+        for (const [, names] of updated.matchAll(
+          /import\s*\{([^}]+)\}\s*from\s*['"]sonner-ssr\/(?:next|json\/next|sonner)['"]/g,
+        )) {
+          for (const item of names.split(',')) {
+            const [name, local = name] = item.trim().split(/\s+as\s+/);
+            if (['Toaster', 'Notifications'].includes(name) && /^[A-Za-z_]\w*$/.test(local))
+              for (const match of updated.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g')))
+                candidates.push(match);
+          }
+        }
+        if (candidates.length !== 1)
+          stop('Enable realtime on one supported Toaster or Notifications in the shared layout. No files changed.');
+        const hit = candidates[0],
+          at = hit.index + hit[0].length;
+        updated = updated.slice(0, at) + ' realtime' + updated.slice(at);
+        console.log('Enable realtime in', layout);
+      }
+      if (!updated.includes('sonner-ssr/presets.css')) {
+        // Directives such as 'use client' only count before the first import.
+        const [head] = updated.match(/^(?:(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:'use [^'\n]+'|"use [^"\n]+");?)*/);
+        updated =
+          head + (head && '\n') + "import 'sonner-ssr/presets.css';\n" + updated.slice(head.length).replace(/^\n/, '');
+      }
+      for (const part of [
+        app.split('/')[0],
+        app,
+        join(app, 'api'),
+        join(app, 'api', 'sonner-ssr'),
+        dirname(route),
+        config,
+        route,
+      ])
+        if (existsSync(part) && lstatSync(part).isSymbolicLink()) stop('Review symlink ' + part);
+      if (existsSync(config) && !read(config).includes('defineConfig'))
+        stop('Existing ' + config + ' was not changed. Connect defineConfig manually.');
+      if (existsSync(route) && (!hasRoute || !read(route).includes('sonner.config')))
+        stop('Existing ' + route + ' was not changed. Review your endpoint manually.');
+      if (!existsSync(config))
+        additions.set(
+          config,
+          `import { defineConfig } from 'sonner-ssr/realtime/server';
+
+export const notifications = defineConfig({
+  async auth(_request${extension === 'ts' ? ': Request' : ''}) {
+    // ${stub}. Leave unauthorized requests as null.
+    return null;
+  },
+});
+export const notify = notifications.notify;
+`,
+        );
+      const from = relative(dirname(route), config.replace(/\.[^.]+$/, '')).replaceAll('\\', '/');
+      if (!existsSync(route))
+        additions.set(
+          route,
+          `import { notifications } from '${from}';
+
+export const GET = notifications.GET;
+`,
+        );
+      for (const path of additions.keys()) console.log('Create', path);
+      if (!configured) console.log('Required: connect auth in', config, '(denies access until configured).');
+    }
+    if (needsInstall) console.log(manager, manager === 'npm' ? 'install' : 'add', target);
     if (command === 'migrate' && deps.sonner)
       console.log(
         'Afterwards, if nothing else needs it:',
@@ -256,12 +364,17 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       if (key === undefined && spawnSync('git', ['ls-files', '--error-unmatch', '.env.local']).status === 0)
         stop('Untrack .env.local before generating a secret.');
       if (needsInstall) {
-        const result = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', 'sonner-ssr@2.5.1'], {
+        const result = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', target], {
           stdio: 'inherit',
           shell: process.platform === 'win32',
         });
         if (result.status !== 0 || !bundled())
           stop('The installed package does not include Studio. Check the registry version.');
+      }
+      if (realtime && !capable()) stop('Install a build containing sonner-ssr/realtime/server before setup.');
+      for (const [path, content] of additions) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content, { flag: 'wx' });
       }
       if (key === undefined) {
         if (!read('.gitignore').split('\n').includes('.env.local')) appendFileSync('.gitignore', '\n.env.local\n');

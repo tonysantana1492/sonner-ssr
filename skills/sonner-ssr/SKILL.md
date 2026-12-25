@@ -37,7 +37,9 @@ import { Toaster } from 'sonner-ssr/json/next';
 3. Set `SONNER_SSR_SECRET` on the server: `openssl rand -hex 32`, the same value on every replica, never in Git and never `NEXT_PUBLIC_`. Without it, sending and the receiver both throw.
 4. For live jobs, set `APP_ORIGIN` to the exact address people type, without a final slash: `http://localhost:3000` in development too. Behind `next start` or a proxy the request carries another address, and buttons would answer 403.
 
-`npx sonner-ssr init` also installs and creates the secret, but it mounts `Notifications` from `sonner-ssr/next`, which cannot show JSON or live messages. Replace it with the receiver above if you need those. `npx sonner-ssr doctor` checks the setup.
+`npx sonner-ssr init` also installs and creates the secret, but it mounts `Notifications` from `sonner-ssr/next`, which supports global realtime via the realtime prop. Use the JSON receiver above for signed JSON designs. `npx sonner-ssr doctor` checks the setup.
+
+For user-wide live notifications on a build with `sonner-ssr/realtime/server`, run `npx sonner-ssr init --realtime --dry-run` before installation. Connect auth in sonner.config.ts and run `npx sonner-ssr doctor --realtime`. Import notify from the configured server module, use the same tenant and user IDs for auth and delivery, and clear the receiver on logout. Never pass credentials as sessionKey. Multiple workers need a shared broker. Keep business commands on authorized job routes.
 
 Coming from `sonner`: show the owner `npx sonner-ssr migrate --dry-run` first. It suggests `FlashReceiver`: mount the receiver above instead. Browser-only toasts keep their code and import `toast` from `sonner-ssr/sonner`. Move the ones that follow a save or a redirect to the server.
 

@@ -131,3 +131,39 @@ test('screenshot styling survives agent handoff and rejects invalid visual overr
   button.icon = 'unknown';
   assert.throws(() => parseFlow(flow));
 });
+
+test('web push can also be shown by the browser without a service worker', async () => {
+  const sent = [];
+  const client = { sendNotification: async (_, data) => sent.push(JSON.parse(data)) };
+  const deliver = (options, actions = []) =>
+    createNotifier({ push: webPush(client, 'phone', options) })(
+      {
+        version: 1,
+        type: 'success',
+        content: [
+          { kind: 'title', text: 'Report ready' },
+          { kind: 'text', text: 'Three pages' },
+        ],
+        ...(actions.length && { expanded: [{ kind: 'actions', items: actions }] }),
+      },
+      ['push'],
+    );
+  const link = { type: 'link', label: 'Open', url: '/reports/7' };
+  await deliver(undefined, [link]);
+  // What a service worker reads today stays the same.
+  const old = { title: 'Report ready', body: 'Three pages', url: '/reports/7' };
+  assert.deepEqual(sent.pop(), old);
+  await deliver('https://app.example.org/home', [link]);
+  const { web_push, notification, ...rest } = sent.pop();
+  assert.deepEqual(rest, old);
+  assert.equal(web_push, 8030);
+  assert.deepEqual(notification, {
+    title: 'Report ready',
+    body: 'Three pages',
+    navigate: 'https://app.example.org/reports/7',
+  });
+  await deliver('https://app.example.org/home');
+  assert.equal(sent.pop().notification.navigate, 'https://app.example.org/home');
+  assert.throws(() => webPush(client, 'phone', '/home'));
+  assert.throws(() => webPush(client, 'phone', 'javascript:alert(1)'), TypeError);
+});

@@ -15,3 +15,57 @@ createFlash('info', 'oops', { metadata: { run: () => null } });
 void toast.info({ title: 'bad' });
 // @ts-expect-error invalid kind
 createFlash('pending', 'Loading');
+
+import { notifications, createRealtime, type RealtimeBroker } from 'sonner-ssr/realtime/server';
+import { RealtimeToaster } from 'sonner-ssr/realtime/client';
+import { Toaster as JsonToaster } from 'sonner-ssr/json/next';
+void notifications.send('tenant:user', { type: 'success', title: 'Ready' });
+void JsonToaster({ realtime: { sessionKey: 'opaque-session-version' } });
+void RealtimeToaster({ url: '/api/notifications' });
+const broker: RealtimeBroker = {
+  publish() {},
+  subscribe() {
+    return () => {};
+  },
+};
+void createRealtime(broker).routes({ authorize: () => null });
+// @ts-expect-error invalid notification type
+void notifications.send('tenant:user', { type: 'unknown', title: 'Ready' });
+import { Toaster as NextToaster } from 'sonner-ssr/next';
+import { Toaster as ReactToaster } from 'sonner-ssr/sonner';
+import { defineConfig } from 'sonner-ssr/realtime/server';
+import { notify } from 'sonner-ssr/server';
+const system = defineConfig({
+  auth: () => ({ userId: '1', tenantId: 't', sessionKey: 'non-secret' }),
+  organization: async () => [{ userId: '1', tenantId: 't' }],
+});
+void system.notify.organization('t').warning('Maintenance');
+void notify('1')
+  .loading('Preparing')
+  .then((job) => job.progress(35));
+void NextToaster({ realtime: true, richColors: true });
+void ReactToaster({ realtime: { sessionKey: 'public-version' } });
+// @ts-expect-error tenants must be paired with a user
+void notify({ tenantId: 't' });
+
+import { createDelivery } from 'sonner-ssr/channels';
+import { ses, sns } from 'sonner-ssr/channels/aws';
+const clients = { async sendEmail() {}, async publish() {} };
+const configured = defineConfig({
+  auth: () => '1',
+  delivery: createDelivery({
+    defaults: ['realtime', 'email'],
+    resolve: (user) => ({
+      email: ses(clients, 'from@example.org', 'to@example.org'),
+      sms: user === '1' ? sns(clients, { phoneNumber: '+12025550123' }) : null,
+    }),
+  }),
+});
+void configured.notify('1').via('realtime', 'email', 'sms').success('Sent');
+void configured.notify.group('team').via('sns').loading('Working');
+// @ts-expect-error an explicit channel selection must not be empty
+void configured.notify('1').via();
+// @ts-expect-error unsupported channel name
+void configured.notify('1').via('typo');
+// @ts-expect-error a publish request must have exactly one destination
+void sns(clients, { phoneNumber: '+12025550123', topicArn: 'topic' });

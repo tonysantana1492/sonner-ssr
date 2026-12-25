@@ -8,6 +8,7 @@ import {
 } from './json.js';
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
 import { openStream } from './stream.js';
+import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, view } from './json-view.js';
 import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
@@ -24,6 +25,7 @@ export interface WebAction {
 export interface SonnerNotifications extends HTMLElement {
   notification: NotificationJSON | string | null;
   src: string;
+  realtime: boolean;
   show(input: unknown): string;
   dismiss(id?: string): void;
   receive(input: unknown): boolean;
@@ -347,7 +349,7 @@ function makeCard(
 function register() {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return;
   class Host extends HTMLElement implements SonnerNotifications {
-    static observedAttributes = ['src', 'notification'] as const;
+    static observedAttributes = ['src', 'notification', 'realtime', 'session-key'] as const;
     #root = this.attachShadow({ mode: 'open' });
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
@@ -366,7 +368,7 @@ function register() {
     }
     connectedCallback() {
       // Recover properties assigned by a framework before the element was upgraded.
-      for (const key of Host.observedAttributes)
+      for (const key of ['src', 'notification', 'realtime'] as const)
         if (Object.hasOwn(this, key)) {
           const value = this[key];
           Reflect.deleteProperty(this, key);
@@ -413,6 +415,12 @@ function register() {
     set src(value: string) {
       if (value) this.setAttribute('src', value);
       else this.removeAttribute('src');
+    }
+    get realtime() {
+      return this.hasAttribute('realtime');
+    }
+    set realtime(value: boolean) {
+      this.toggleAttribute('realtime', value);
     }
     #emit(type: string, detail: unknown, cancelable = false) {
       return this.dispatchEvent(
@@ -645,7 +653,7 @@ function register() {
       if (notification && !frame.done && last?.closed === state) entry.closed = state;
       else if (notification) this.#put(id, notification, undefined, { seq, url, state });
       else this.dismiss(id);
-      if (url && frame.done) this.#stream?.();
+      if (url && frame.done && !this.realtime) this.#stream?.();
       this.#seen.set(id, entry);
       if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
       return true;
@@ -657,13 +665,18 @@ function register() {
     }
     #connect() {
       this.#disconnect();
-      for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
-      if (!this.src) return;
-      const url = new URL(this.src, location.href);
+      const reset = () => {
+        this.#seen.clear();
+        for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
+      };
+      reset();
+      if (!this.src && !this.realtime) return;
+      const url = new URL(this.src || defaultRealtimeUrl, location.href);
       if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
         throw Error('Expected same-origin live URL');
-      this.#stream = openStream(url, {
-        message: (data) => {
+      const handlers = {
+        reset,
+        message: (data: string) => {
           try {
             this.#receive(data, url.href);
           } catch (error) {
@@ -671,7 +684,10 @@ function register() {
           }
         },
         error: () => this.#emit('error', Error('Live stream disconnected')),
-      });
+      };
+      this.#stream = this.realtime
+        ? openRealtime(url.href, handlers, this.getAttribute('session-key') || undefined)
+        : openStream(url, handlers);
     }
   }
   customElements.define(tag, Host);

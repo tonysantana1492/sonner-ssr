@@ -236,6 +236,29 @@ await toast.promise(saveProfile(), {
 
 Use local paths starting with a single slash. The promise helper returns the operation result when no redirect is requested. It queues a failure message and rethrows ordinary errors. Handle expected failures in your action so a response reaches the browser. Next.js control-flow errors propagate. Use `sonner-ssr/actions` for live loading indicators.
 
+## Global realtime notifications (unreleased)
+
+In a Next.js App Router project using this branch, run `npx sonner-ssr init --realtime`, connect your session in `sonner.config.ts`, then run `npx sonner-ssr doctor --realtime`. The generated route denies requests until you implement authentication. The CLI keeps one host and enables realtime on supported layouts.
+
+```ts
+import { notify } from './sonner.config';
+
+await notify(userId).success('Report ready');
+const job = await notify(userId).loading('Exporting');
+await job.progress(60);
+await job.success('Export complete');
+```
+
+For [optional Amazon SES email and SNS delivery](docs/aws.md), configure destinations and preferences once on the server. Then use the defaults or choose channels per call.
+
+```ts
+await notify(userId).via('realtime', 'email', 'sms').success('Report ready');
+```
+
+React and Next.js can use `<Toaster realtime />`. Vue, Svelte, Angular and HTML can use `<sonner-notifications realtime></sonner-notifications>`. All need an authenticated streaming endpoint. Use a verified public session version to share a connection across tabs.
+
+[Setup, tenant isolation, groups, reconnection and brokers](docs/realtime.md). Memory replay is bounded and local to one runtime. For distributed deployments, use Redis Streams, PostgreSQL, your own broker or live-only Redis Pub/Sub.
+
 ## Live notifications and flows
 
 Use React 19 with or without Next.js. Any backend can send the JSON documents and SSE frames over HTTP. See [other backends](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md#other-backends) for the wire format. The Next.js cookie and Server Action helpers are optional.

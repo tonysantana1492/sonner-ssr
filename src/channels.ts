@@ -1,10 +1,14 @@
-import { parseNotification, notificationTitle } from './json.js';
+import type { Recipient } from './realtime-server.js';
+import { ChannelError, pool, publishAll } from './fanout.js';
+import { parseNotification, notificationTitle, type NotificationJSON } from './json.js';
 import { actions, walk } from './flow.js';
-export type Channel = 'toast' | 'inbox' | 'push' | 'email' | 'slack' | 'discord';
+export type Channel = 'toast' | 'inbox' | 'push' | 'sms' | 'sns' | 'email' | 'slack' | 'discord';
 /** Relative links only work on your site. Pass its address as base to resolve them for other channels. */
 export function payload(input: unknown, base?: string) {
-  const notification = parseNotification(input),
-    lines: string[] = [];
+  return describe(parseNotification(input), base);
+}
+function describe(notification: NotificationJSON, base?: string) {
+  const lines: string[] = [];
   walk(notification, (b) => {
     if ('text' in b && b.kind !== 'title') lines.push(b.text);
   });
@@ -17,7 +21,7 @@ export function payload(input: unknown, base?: string) {
       .map(({ label, url }) => ({ label, url: base ? new URL(url as string, base).href : url })),
   };
 }
-type Adapter = (message: ReturnType<typeof payload>) => unknown;
+export type Adapter = (message: ReturnType<typeof payload>) => unknown;
 export function createNotifier(adapters: Partial<Record<Channel, Adapter>>, { base }: { base?: string } = {}) {
   if (base) new URL(base);
   return async function notify(input: unknown, channels: Channel[]) {
@@ -77,9 +81,121 @@ export function resend(
     if (result.error) throw Error('Email delivery failed');
   });
 }
+/**
+ * Pass the address to open as page and browsers with declarative push show the notification themselves,
+ * even without a service worker. Other browsers read title, body and url in the worker as before.
+ */
 export function webPush<T>(
   client: { sendNotification: (subscription: T, data: string) => Promise<unknown> },
   subscription: T,
+  page?: string,
 ): Adapter {
-  return push((data) => client.sendNotification(subscription, JSON.stringify(data)));
+  if (page !== undefined && !['http:', 'https:'].includes(new URL(page).protocol))
+    throw TypeError('Expected an HTTP(S) page');
+  return push(({ title, body, url }) =>
+    client.sendNotification(
+      subscription,
+      JSON.stringify({
+        ...(page && {
+          web_push: 8030,
+          notification: { title, body, navigate: new URL(url ?? page, page).href },
+        }),
+        title,
+        body,
+        url,
+      }),
+    ),
+  );
 }
+
+type External = Exclude<Channel, 'toast' | 'inbox'>;
+export type DeliveryChannel = 'realtime' | External;
+type Destinations = Partial<Record<External, Adapter | null>>;
+type DeliveryOptions = {
+  defaults?: readonly DeliveryChannel[];
+  base?: string;
+  /** Longest wait for each lookup and each provider call. */
+  timeoutMs?: number;
+  resolve(recipient: Recipient, requested: readonly External[]): Destinations | Promise<Destinations>;
+};
+export { ChannelError };
+
+/** Bind destinations at send time. An explicit null respects opt-outs, an absent adapter is a configuration error. */
+export function createDelivery({ defaults = ['realtime'], base, timeoutMs = 30_000, resolve }: DeliveryOptions) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600_000)
+    throw RangeError('Expected a timeout of 1–600000 ms');
+  if (base && !['http:', 'https:'].includes(new URL(base).protocol)) throw TypeError('Expected an HTTP(S) base URL');
+  const allowed = new Set(['realtime', 'email', 'sms', 'push', 'sns', 'slack', 'discord']);
+  function select(channels: readonly DeliveryChannel[]) {
+    if (!channels.length || channels.some((channel) => !allowed.has(channel)))
+      throw TypeError('Invalid delivery channel');
+    return Object.freeze([...new Set(channels)]);
+  }
+  const fallback = select(defaults);
+  // The provider may still accept a message after this. Its result is unknown, not negative.
+  async function limited<T>(run: () => T | Promise<T>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(Error('Delivery timed out')), timeoutMs);
+    });
+    try {
+      return await Promise.race([(async () => run())(), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return (
+    recipients: readonly Recipient[],
+    address: (user: Recipient) => string,
+    channels: readonly DeliveryChannel[] = fallback,
+  ) => {
+    const chosen = channels === fallback ? fallback : select(channels);
+    const realtime = chosen.includes('realtime');
+    const external = Object.freeze(chosen.filter((channel) => channel !== 'realtime'));
+    const users = new Map<string, Recipient>();
+    for (const recipient of recipients) {
+      const user =
+        typeof recipient === 'string'
+          ? recipient
+          : Object.freeze({ tenantId: recipient.tenantId, userId: recipient.userId });
+      users.set(address(user), user);
+    }
+    if (!external.length) return { users };
+    async function deliver(doc: NotificationJSON, publish: (key: string) => unknown, concurrency?: number) {
+      const message = describe(doc, base);
+      const errors: ChannelError[] = [];
+      async function one(recipient: Recipient) {
+        const fail = (channel: External, cause: unknown) => errors.push(new ChannelError(recipient, channel, cause));
+        let adapters: Destinations;
+        try {
+          adapters = await limited(() => resolve(recipient, external));
+        } catch (cause) {
+          for (const channel of external) fail(channel, cause);
+          return;
+        }
+        await Promise.all(
+          external.map(async (channel) => {
+            try {
+              if (!Object.hasOwn(adapters, channel)) throw Error('Channel not configured');
+              const adapter = adapters[channel];
+              if (adapter === null) return;
+              if (typeof adapter !== 'function') throw Error('Channel not configured');
+              await limited(() => adapter(structuredClone(message)));
+            } catch (cause) {
+              fail(channel, cause);
+            }
+          }),
+        );
+      }
+      // The browser never waits for a provider, nor a provider for the broker.
+      const [live] = await Promise.all([
+        realtime ? publishAll(users, publish, concurrency) : [],
+        pool(users.values(), 16, one),
+      ]);
+      errors.unshift(...live);
+      if (errors.length) throw new AggregateError(errors, 'One or more notification deliveries failed');
+    }
+    return { users: realtime ? users : new Map<string, Recipient>(), deliver };
+  };
+}
+export type Delivery = ReturnType<typeof createDelivery>;
