@@ -50,6 +50,8 @@ export interface ToastOptions {
   /** Text that stands for a card drawn with JSX. The phone vibrates again when it changes. */
   hapticKey?: string;
   toasterId?: string;
+  /** Start clean: take nothing from the toast that had this id, and leave nothing to its next update. */
+  replace?: boolean;
   duration?: number;
   action?: Action | ReactNode;
   cancel?: Action | ReactNode;
@@ -69,6 +71,7 @@ export interface ToastOptions {
   dismissible?: boolean;
   testId?: string;
   position?: Position;
+  /** The toast was closed or dismissed. Its action and cancel buttons only run their own onClick. */
   onDismiss?: (toast: ToastT) => void;
   onAutoClose?: (toast: ToastT) => void;
 }
@@ -155,16 +158,18 @@ const send =
   (title: Content, opts: ToastOptions = {}, jsx?: ReactNode) => {
     const version = ++serial,
       id = opts.id ?? 'auto-' + version;
-    const felt = items.find((x) => x.id === id && !x.removed)?.felt ?? {};
-    const next = { ...opts, id, title, type, version, jsx, felt };
+    // An update keeps its place and whatever it does not mention.
+    const old = items.find((x) => x.id === id && !x.removed);
+    const kept = !opts.replace && !old?.replace && old;
+    const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? {} };
     history.delete(id);
-    history.set(id, { id, type, title: scalar(title), description: scalar(opts.description) });
+    history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
     if (history.size > 100) history.delete(history.keys().next().value ?? id);
-    publish([next, ...items.filter((x) => x.id !== id)].slice(0, 64));
+    publish(old ? items.map((x) => (x === old ? next : x)) : [next, ...items.filter((x) => x.id !== id)].slice(0, 64));
     observe(type, id);
     return id;
   };
-function expire(item: Item, auto = false) {
+function expire(item: Item, by?: 'time' | 'button') {
   if (item.removed || !items.includes(item)) return;
   const leaving = { ...item, removed: true };
   publish(items.map((x) => (x === item ? leaving : x)));
@@ -174,7 +179,7 @@ function expire(item: Item, auto = false) {
   if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) remove();
   else setTimeout(remove, 410);
   observe('dismiss', item.id);
-  (auto ? item.onAutoClose : item.onDismiss)?.(item);
+  if (by !== 'button') (by ? item.onAutoClose : item.onDismiss)?.(item);
 }
 type Result = ReactNode | ({ message: ReactNode } & ToastOptions);
 type Message<T> = Result | ((value: T) => Result | Promise<Result>);
@@ -247,7 +252,7 @@ export const toast = Object.assign(send('message'), {
   message: send('message'),
   custom(render: (id: ID) => React.ReactElement, opts: ToastOptions = {}) {
     const id = opts.id ?? 'auto-' + ++serial;
-    return send('message')(undefined, { ...opts, id, unstyled: true }, render(id));
+    return send('message')(undefined, { ...opts, id }, render(id));
   },
   getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
@@ -322,13 +327,14 @@ function Notice({
     return (
       <button
         type="button"
+        data-button=""
         data-action={cancel ? undefined : ''}
         data-cancel={cancel ? '' : undefined}
         className={cancel ? names.cancelButton : names.actionButton}
         style={value.actionButtonStyle ?? (cancel ? data.cancelButtonStyle : data.actionButtonStyle)}
         onClick={(e) => {
           value.onClick(e);
-          if (!e.defaultPrevented) expire(item);
+          if (!e.defaultPrevented) expire(item, 'button');
         }}
       >
         {value.label}
@@ -378,7 +384,7 @@ function Notice({
         return;
       start = performance.now();
       // A longer wait overflows the timer of the browser, which would then fire at once.
-      timer = window.setTimeout(() => expire(item, true), Math.min(time.left, 2 ** 31 - 1));
+      timer = window.setTimeout(() => expire(item, 'time'), Math.min(time.left, 2 ** 31 - 1));
     }
     sync();
     resume.current = sync;
@@ -431,7 +437,7 @@ function Notice({
     <li
       ref={ref}
       data-sonner-toast=""
-      data-styled={!data.unstyled}
+      data-styled={!(item.jsx || data.unstyled)}
       data-sonner-theme={theme}
       data-testid={item.testId}
       data-invert={data.invert ?? options.invert}
@@ -477,7 +483,7 @@ function Notice({
       onLostPointerCapture={(e) => drag.current && reset(e.currentTarget)}
       data-toast-id={item.id}
       data-type={item.type}
-      data-rich={item.richColors ?? options.richColors}
+      data-rich-colors={item.richColors ?? options.richColors}
       className={classes(
         defaults?.className,
         item.className,

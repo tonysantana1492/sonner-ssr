@@ -46,7 +46,7 @@ export function createPresetAdapter(variant = "glass", {onAction, design = {}, s
       variant === "progress" ? h(Fragment,null,event.title,h("span",{className:"toast-fill","aria-hidden":true})) : event.title;
     toast[event.type](
       design.glow && !design.still ? h(Fragment,null,content,h(Light,{type:event.type,accent:design.accent})) : content,
-      {id:event.id, ...(event.toasterId && {toasterId:event.toasterId}),
+      {id:event.id, replace:true, ...(event.toasterId && {toasterId:event.toasterId}),
         description:actions ? undefined : event.description,
         duration:actions ? Infinity : event.duration,
         className:"demo-toast demo-toast--"+variant+(design.noIcon?" studio-no-icon":"")+(design.still?" studio-still":design.glow?" studio-glow":""),

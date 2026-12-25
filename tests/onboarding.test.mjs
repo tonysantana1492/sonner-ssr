@@ -128,7 +128,13 @@ function project(t, layout, files = {}, root = '') {
   };
   write(join(top, 'node_modules/sonner-ssr/dist/renderer.js'), '');
   write(join(top, 'node_modules/sonner-ssr/package.json'), '{"version":"2.4.0"}');
-  const dependencies = { next: '16.5.3', react: '19.3.1', 'react-dom': '19.3.1', 'sonner-ssr': '2.4.0' };
+  const dependencies = {
+    next: '16.5.3',
+    react: '19.3.1',
+    'react-dom': '19.3.1',
+    'sonner-ssr': '2.4.0',
+    sonner: '2.0.8',
+  };
   write(join(cwd, 'package.json'), JSON.stringify({ dependencies }));
   write(join(cwd, 'app/layout.tsx'), layout);
   for (const [path, text] of Object.entries(files)) write(join(top, path), text);
@@ -177,6 +183,65 @@ test('init leaves a cached layout to its author', (t) => {
   const app = project(t, cached);
   assert.equal(app.run('init').status, 1);
   assert.equal(app.layout(), cached);
+});
+
+const wrapper = `"use client"
+
+import { useTheme } from "next-themes"
+import { Toaster as Sonner, type ToasterProps } from "sonner"
+
+const Toaster = ({ ...props }: ToasterProps) => {
+  const { theme = "system" } = useTheme()
+  return <Sonner theme={theme as ToasterProps["theme"]} {...props} />
+}
+
+export { Toaster }
+`;
+for (const root of ['', 'src/'])
+  test('migrate moves a whole shadcn/ui project in ' + (root || 'its root'), (t) => {
+    const app = project(t, page('@/components/ui/sonner'), {
+      [root + 'components/ui/sonner.tsx']: wrapper,
+      [root + 'components/save.tsx']:
+        `'use client';\nimport { toast } from 'sonner';\nexport const Save = () => <button onClick={() => toast('Saved')} />;`,
+      [root + 'lib/notify.ts']: `import type { ExternalToast } from 'sonner';\nexport { toast } from 'sonner';`,
+      [root + 'lib/lazy.ts']: `export const load = () => import('sonner');`,
+      'tests/save.test.tsx': `vi.mock('sonner', () => ({}));\nimport * as Sonner from 'sonner';`,
+      'node_modules/other/index.js': `import { toast } from 'sonner';`,
+      'packages/other/package.json': '{}',
+      'packages/other/index.ts': `import { toast } from 'sonner';`,
+    });
+    if (root) {
+      mkdirSync(join(app.cwd, 'src/app'), { recursive: true });
+      writeFileSync(join(app.cwd, 'src/app/layout.tsx'), app.layout());
+      rmSync(join(app.cwd, 'app'), { recursive: true });
+    }
+    const read = (path) => readFileSync(join(app.cwd, path), 'utf8');
+    const dry = app.run('migrate', '--dry-run');
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /components\/ui\/sonner\.tsx/);
+    assert.equal(read(root + 'components/ui/sonner.tsx'), wrapper);
+    const { status, stdout, stderr } = app.run('migrate');
+    assert.equal(status, 0, stderr);
+    assert.equal(read(root + 'components/ui/sonner.tsx'), wrapper.replace('"sonner"', '"sonner-ssr/sonner"'));
+    for (const file of ['components/save.tsx', 'lib/notify.ts', 'lib/lazy.ts']
+      .map((f) => root + f)
+      .concat('tests/save.test.tsx')) {
+      assert.doesNotMatch(read(file), /['"]sonner['"]/, file);
+      assert.match(read(file), /'sonner-ssr\/sonner'/, file);
+    }
+    for (const file of ['node_modules/other/index.js', 'packages/other/index.ts']) assert.match(read(file), /'sonner'/);
+    assert.match(read(root + 'app/layout.tsx'), /<Toaster \/><FlashReceiver \/>/);
+    assert.match(stdout, /uninstall sonner|remove sonner/);
+    assert.equal(app.run('doctor').status, 0);
+  });
+test('migrate names what it cannot move and changes nothing', (t) => {
+  const action = `'use server';\nimport { toast } from 'sonner';\nexport async function save() { toast('Saved'); }`;
+  const app = project(t, page('sonner'), { 'app/actions.ts': action });
+  const { status, stderr } = app.run('migrate');
+  assert.equal(status, 1);
+  assert.match(stderr, /app\/actions\.ts/);
+  assert.match(stderr, /sonner-ssr\/server/);
+  assert.equal(app.layout(), page('sonner'));
 });
 
 test('realtime init configures one host, refuses conflicting routes and preserves user auth', (t) => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toast } from 'sonner-ssr/sonner';
+import { sonnerAdapter, toast } from 'sonner-ssr/sonner';
 
 test('abort, omitted results and stale promises respect newer updates', async () => {
   toast.dismiss();
@@ -113,5 +113,53 @@ test('an async formatter cannot overwrite a new notification', async () => {
   release();
   await job;
   assert.equal(toast.getToasts()[0].title, 'Replacement');
+  toast.dismiss();
+});
+
+test('an update keeps what it does not mention, and its place', () => {
+  toast.dismiss();
+  const action = { label: 'Undo', onClick() {} };
+  toast.loading('Uploading', { id: 'file', description: 'file.png', duration: 9000, action });
+  toast('Other', { id: 'other' });
+  toast.success('Uploaded', { id: 'file' });
+  const [other, file] = toast.getToasts();
+  assert.equal(other.id, 'other');
+  assert.deepEqual(
+    [file.title, file.type, file.description, file.duration, file.action],
+    ['Uploaded', 'success', 'file.png', 9000, action],
+  );
+  assert.equal(toast.getHistory().at(-1).description, 'file.png');
+  toast.success('Done', { id: 'file', description: undefined });
+  assert.equal(toast.getToasts()[1].description, undefined);
+  toast.dismiss('file');
+  toast('Again', { id: 'file' });
+  assert.equal(toast.getToasts()[0].title, 'Again');
+  assert.equal(toast.getToasts()[0].action, undefined);
+  toast.dismiss();
+});
+
+test('a complete toast takes nothing from the one before and leaves nothing to the next', () => {
+  toast.dismiss();
+  toast('Draft', { id: 'a', description: 'Old', duration: 9000 });
+  toast.success('Order', { id: 'a', className: 'card', duration: Infinity, replace: true });
+  assert.equal(toast.getToasts()[0].description, undefined);
+  toast.success('Paid', { id: 'a' });
+  assert.equal(toast.getToasts()[0].duration, undefined);
+  assert.equal(toast.getToasts()[0].className, undefined);
+  toast.custom(() => 'Own', { id: 'a' });
+  toast.success('Plain', { id: 'a' });
+  assert.equal(toast.getToasts()[0].jsx, undefined);
+  assert.notEqual(toast.getToasts()[0].unstyled, true);
+  toast.dismiss();
+});
+
+test('a message from the server replaces the whole card with the same id', () => {
+  toast.dismiss();
+  const show = sonnerAdapter();
+  const event = { id: 'order', type: 'info', issuedAt: Date.now(), expiresAt: Date.now() + 9000 };
+  show({ ...event, title: 'Packing', description: 'Two items', duration: 9000 });
+  show({ ...event, title: 'Sent' });
+  const [item] = toast.getToasts();
+  assert.deepEqual([item.title, item.description, item.duration], ['Sent', undefined, undefined]);
   toast.dismiss();
 });

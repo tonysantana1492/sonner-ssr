@@ -258,6 +258,7 @@ try {
       description: () => 'Details',
       action: { label: 'Keep', onClick: (e) => e.preventDefault() },
       cancel: { label: 'Cancel', onClick: () => {} },
+      onDismiss: () => document.body.toggleAttribute('data-dismissed', true),
     });
     window.native.info('Pinned', { id: 'pinned', position: 'top-left', dismissible: false, invert: true });
   });
@@ -273,6 +274,14 @@ try {
   assert.equal(await notice.getAttribute('data-removed'), 'false');
   await notice.getByText('Cancel').click();
   await notice.waitFor({ state: 'detached' });
+  // An Undo button would otherwise also run the final step that waits in onDismiss.
+  assert.equal(await page.locator('body[data-dismissed]').count(), 0);
+  await page.evaluate(() =>
+    window.native('Closed', { id: 'closed', onDismiss: () => document.body.toggleAttribute('data-dismissed', true) }),
+  );
+  await page.locator('[data-toast-id=closed]').hover();
+  await page.locator('[data-toast-id=closed] [data-close-button]').click();
+  await page.locator('body[data-dismissed]').waitFor({ state: 'attached' });
   await page.evaluate(() => window.custom());
   await page.getByRole('button', { name: 'Custom content' }).click();
   await page.locator('[data-toast-id=content]').waitFor({ state: 'detached' });

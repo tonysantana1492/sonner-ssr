@@ -54,10 +54,19 @@ function Invitation() {
     </>
   );
 }
+// The plain wrapper of shadcn/ui, as a project that moved from Sonner has it.
+function Themed() {
+  const [props, set] = useState({ position: 'bottom-right' });
+  window.themed = { toast, set };
+  // The original package adds its stylesheet to the page when something imports it.
+  window.original = () => import('sonner');
+  return <Toaster {...props} />;
+}
 function App() {
   const mode = location.hash.slice(1);
   const [position, set] = useState('top-center');
   if (mode === 'invitation') return <Invitation />;
+  if (mode === 'themed') return <Themed />;
   const panel = (
     <>
       <button

@@ -153,7 +153,7 @@ npx sonner-ssr init
 
 This installs the library, configures a shared server layout and generates a local signing secret if missing. Restart Next.js. Set a private secret separately in production and share it across replicas.
 
-Already have a project? Preview with `npx sonner-ssr migrate --dry-run`, then run `npx sonner-ssr migrate`. It updates supported named imports inside the app directory. Check custom components outside that directory separately. Review reported redirects, custom wrappers and 1.x bootstrap code manually. Run `npx sonner-ssr doctor` to check package versions, the secret and possible duplicate receivers. These checks inspect conventional layouts and named JSX tags under app or src/app.
+Coming from Sonner? Preview with `npx sonner-ssr migrate --dry-run`, then run `npx sonner-ssr migrate`. It moves every import of `sonner` in the project, with the `Toaster` of shadcn/ui, and your theme stays. Review reported redirects, custom wrappers and 1.x bootstrap code manually. Run `npx sonner-ssr doctor` to check package versions, the secret and possible duplicate receivers. These checks inspect conventional layouts and named JSX tags under app or src/app.
 
 ### Manual setup
 
@@ -582,11 +582,13 @@ The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router an
 <details>
 <summary>Moving from the external Sonner package</summary>
 
-The `sonner-ssr/sonner` path now exposes our own client renderer. It does not share a store with the external Sonner package. Update both the viewport and publishers, including any shadcn/ui wrapper. Remove the old dependency once no imports remain. Review custom Sonner APIs before migrating. For example, the client promise helper returns the operation result and rethrows failures.
+The `sonner-ssr/sonner` path now exposes our own client renderer. It does not share a store with the external Sonner package. `npx sonner-ssr migrate` updates the viewport, the publishers and the shadcn/ui wrapper. Remove the old dependency once no imports remain. Review custom Sonner APIs before migrating. For example, the client promise helper returns the operation result and rethrows failures.
 
 [Renderer options and regression report](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/renderer-2.2.md)
 
 The React client entry supports Sonner 2.0.8 method names, custom JSX, action and cancel buttons, per-toast positions, class slots, swipe directions and keyboard shortcuts. The global viewport follows an open modal so its polite live region stays accessible. Use `hotkey={[]}` to disable Alt+T.
+
+The theme variables of Sonner work here, such as `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius` and `--success-bg`. An update by id keeps what it does not mention. Pass `replace: true` to start clean. `onDismiss` runs when the toast is closed or dismissed, not when its action or cancel button is pressed.
 
 `toast.promise` returns an awaitable handle with `.id` and `.unwrap()`. Dismissal callbacks receive the toast object. `toast.getHistory()` keeps the last 100 ID, type and text summaries and excludes JSX and callbacks. Use `toast.getToasts()` for full active entries. Stacks start collapsed. Hover or tap to open them. Set `expand={true}` to keep the visible stack open. Mouse drags select text.
 

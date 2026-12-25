@@ -42,14 +42,14 @@ for (const [file, name] of entries) {
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
-      renderer: 6850,
+      renderer: 7300,
       web: 16300,
-      next: 10300,
-      sonner: 8600,
-      'studio-client': 20100,
+      next: 10650,
+      sonner: 9000,
+      'studio-client': 20300,
       server: 7650,
       'realtime-server': 7900,
-      'realtime-client': 20100,
+      'realtime-client': 20200,
       'channels-aws': 1250,
     }[name] ?? 4096;
   if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);

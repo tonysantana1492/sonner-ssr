@@ -1,5 +1,7 @@
 # Unreleased
 
+Realtime and delivery
+
 - Add optional [SES and SNS adapters](docs/aws.md), per-recipient preferences, delivery defaults and `notify(userId).via(...)`. AWS clients stay in the server application.
 - Add `init --realtime`, `doctor --realtime` and `notify(recipient)` for authenticated SSE notifications, progress, groups and tenant-aware delivery. The app supplies authentication and audience permissions.
 - Recover recent updates after reconnect, invalidate sessions, and share a connection across compatible tabs with an explicit public session version. Add optional Redis Streams and PostgreSQL adapters alongside memory and Redis Pub/Sub.
@@ -8,6 +10,20 @@
 - The PostgreSQL adapter groups recipients in one transaction, because `NOTIFY` commits them one at a time.
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Keep the ordinary Toaster compatible through a lazy realtime import. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
+
+Moving from Sonner
+
+- `npx sonner-ssr migrate` moves the whole project: the `Toaster` of shadcn/ui, components, hooks, dynamic imports and test mocks, inside or outside `src`. Before, it stopped at `components/ui/sonner.tsx`. It changes nothing when a Server Action imports `toast` from `sonner`, and names the file.
+- Cards follow the theme variables of Sonner: `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius`, `--width`, and `--success-bg`, `--success-text`, `--success-border` and the same for the other types. A shadcn/ui theme works without changes.
+- Action and cancel buttons have a style. They carry `data-button`.
+- When another package brings the original Sonner, its stylesheet no longer hides or moves our cards.
+
+**Breaking**
+
+- An update with the id of a visible toast keeps what it does not mention, such as the description, the action and the duration, and keeps its place in the stack. Pass `replace: true` to start clean. Messages from the server and JSON cards always do.
+- `onDismiss` no longer runs when someone presses the action or cancel button. An Undo button does not trigger the final step anymore.
+- `richColors` leaves plain and loading toasts neutral. The attribute is now `data-rich-colors`.
+- `toast.custom` no longer sets `unstyled` on the stored toast.
 
 # 2.5.1
 
