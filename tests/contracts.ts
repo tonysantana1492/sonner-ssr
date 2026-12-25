@@ -7,7 +7,9 @@ import {
   type FlashKind,
   type ToasterProps,
 } from 'sonner-ssr';
-import { toast } from 'sonner-ssr/server';
+import { createServer, toast, type SendOptions, type ServerOptions } from 'sonner-ssr/server';
+void ({ ttl: 60, templates: {} } satisfies ServerOptions);
+void ({ redirect: '/' } satisfies SendOptions);
 import { FlashToaster } from 'sonner-ssr/next';
 const state = createFlash('success', 'profile.saved', { metadata: { locale: 'fr', count: 3 } });
 export function useExample() {
@@ -18,7 +20,12 @@ export function useExample() {
   void FlashReceiver({ durations: { error: 8000 }, secure: false });
 }
 void FlashToaster({ durations: { warning: 5000 } });
-void toast.success('Saved', { toasterId: 'editor' });
+void toast.success('Saved', { toasterId: 'editor', redirect: '/profile' });
+void toast.send({ type: 'success', title: 'Sent' }, { redirect: '/orders' });
+void toast.template('release', { name: 'Ada' }, { redirect: '/' });
+void createServer({ templates: {}, scope: 'tenant' }).toast.send({ type: 'info', title: 'Sent' });
+// @ts-expect-error toast.success(title, { redirect }) does it
+void toast.redirect;
 // @ts-expect-error functions cannot be transported
 createFlash('info', 'oops', { metadata: { run: () => null } });
 // @ts-expect-error HTML and arbitrary JSX are unsupported
@@ -59,11 +66,11 @@ void notifications.send('tenant:user', { type: 'unknown', title: 'Ready' });
 import { Toaster as NextToaster } from 'sonner-ssr/next';
 import { Toaster as ReactToaster } from 'sonner-ssr/sonner';
 import { defineConfig } from 'sonner-ssr/realtime/server';
-import { notify } from 'sonner-ssr/server';
 const system = defineConfig({
   auth: () => ({ userId: '1', tenantId: 't', sessionKey: 'non-secret' }),
   organization: async () => [{ userId: '1', tenantId: 't' }],
 });
+const { notify } = system;
 void system.notify.organization('t').warning('Maintenance');
 void notify('1')
   .loading('Preparing')

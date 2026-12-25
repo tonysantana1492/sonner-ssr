@@ -8,7 +8,7 @@ import { toast } from 'sonner-ssr/server';
 
 test('rejects unsafe redirect destinations before accessing cookies', async () => {
   for (const path of ['//host', 'https://host', '/\\host', '/\n/host']) {
-    await assert.rejects(toast.redirect(path, { success: 'Saved' }), /local redirect/);
+    await assert.rejects(toast.success('Saved', { redirect: path }), /local redirect/);
   }
 });
 for (const existing of [true, false])

@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { decodeNotification } from 'sonner-ssr/json';
+
+// Outside a request Next.js has no cookies. Only the copy of the server that this file loads gets these.
+const jar = [];
+globalThis.testJar = jar;
+const stub =
+  'export const cookies = async () => ({ getAll: () => testJar, set: (name, value) => testJar.push({ name, value }) });';
+const hooks = registerHooks({
+  resolve: (specifier, context, next) =>
+    specifier === 'next/headers.js' && context.parentURL?.endsWith('?test')
+      ? { url: 'data:text/javascript,' + encodeURIComponent(stub), shortCircuit: true }
+      : next(specifier, context),
+});
+process.env.SONNER_SSR_SECRET ??= 'x'.repeat(32);
+const { createServer, toast, readFlashes } = await import('../dist/server.js?test');
+hooks.deregister();
+const received = async () => {
+  const [{ event }] = await readFlashes();
+  return event;
+};
+
+test('one server toast sends plain messages, cards and templates', async (t) => {
+  t.beforeEach(() => jar.splice(0));
+  await t.test('plain', async () => {
+    await toast.success('Saved', { description: 'Your profile' });
+    const event = await received();
+    assert.deepEqual([event.type, event.title, event.description], ['success', 'Saved', 'Your profile']);
+    assert.equal(decodeNotification(event), undefined);
+  });
+  await t.test('card', async () => {
+    await toast.send({ type: 'success', title: 'Order shipped', behavior: { duration: 6000 } });
+    const event = await received();
+    assert.deepEqual([event.type, event.title, event.duration], ['success', 'Order shipped', 6000]);
+    assert.deepEqual(decodeNotification(event).content, [{ kind: 'title', text: 'Order shipped' }]);
+  });
+  await t.test('invalid card', async () => {
+    await assert.rejects(toast.send({ type: 'unknown', title: 'Order' }), /type/);
+    assert.equal(jar.length, 0);
+  });
+  await t.test('template', async () => {
+    const templates = { release: { version: 1, type: 'info', content: [{ kind: 'title', text: 'Hello {{name}}' }] } };
+    const server = createServer({ templates });
+    await server.toast.template('release', { name: 'Ada' });
+    const event = await received();
+    assert.equal(event.title, 'Hello Ada');
+    assert.equal(decodeNotification(event, templates).content[0].text, 'Hello Ada');
+    await assert.rejects(server.toast.template('missing'), /unknown name/);
+  });
+  await t.test('unsafe redirect', async () => {
+    for (const send of [
+      () => toast.success('Saved', { redirect: '//outside.example' }),
+      () => toast.send({ type: 'success', title: 'Saved' }, { redirect: '//outside.example' }),
+    ])
+      await assert.rejects(send(), /Expected a local redirect path/);
+    assert.equal(jar.length, 0);
+  });
+});
