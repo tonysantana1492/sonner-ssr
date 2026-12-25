@@ -2,6 +2,7 @@ import { createServer, type Config } from './server.js';
 import { Suspense } from 'react';
 import { SonnerReceiver, FlashViewport, type ViewportProps } from './sonner.js';
 import type { Durations } from './core.js';
+import type { RealtimeOption } from './realtime-stream.js';
 
 export interface FlashToasterProps extends Partial<Config> {
   durations?: Durations;
@@ -16,8 +17,10 @@ export async function FlashToaster({ durations = {}, dedupeMs = 0, ...config }: 
 /** All-in-one layout helper. Pass only serializable viewport settings to the browser. */
 export function Notifications({
   viewport,
+  realtime,
   ...server
 }: FlashToasterProps & {
+  realtime?: RealtimeOption;
   viewport?: Pick<
     ViewportProps,
     | 'position'
@@ -35,7 +38,7 @@ export function Notifications({
 }) {
   return (
     <>
-      <FlashViewport {...viewport} />
+      <FlashViewport {...viewport} {...(realtime && { realtime })} />
       <Suspense fallback={null}>
         <FlashToaster {...server} />
       </Suspense>

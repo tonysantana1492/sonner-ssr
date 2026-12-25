@@ -74,6 +74,14 @@
       "types": "./dist/flow.d.ts",
       "import": "./dist/flow.js"
     },
+    "./realtime/server": {
+      "types": "./dist/realtime-server.d.ts",
+      "import": "./dist/realtime-server.js"
+    },
+    "./realtime/client": {
+      "types": "./dist/realtime-client.d.ts",
+      "import": "./dist/realtime-client.js"
+    },
     "./live/server": {
       "types": "./dist/live-server.d.ts",
       "import": "./dist/live-server.js"
@@ -85,6 +93,10 @@
     "./smart": {
       "types": "./dist/smart.d.ts",
       "import": "./dist/smart.js"
+    },
+    "./channels/aws": {
+      "types": "./dist/channels-aws.d.ts",
+      "import": "./dist/channels-aws.js"
     },
     "./channels": {
       "types": "./dist/channels.d.ts",
@@ -144,7 +156,7 @@
     "prepare": "npm run build",
     "demo": "npm run pack:demo && next dev demo --webpack",
     "build:demo": "npm run pack:demo && next build demo --webpack",
-    "test:e2e": "node scripts/e2e.mjs",
+    "test:e2e": "node scripts/e2e.mjs && node scripts/test-realtime.mjs",
     "pack:demo": "npm run build && sh scripts/pack.sh",
     "start:demo": "next start demo",
     "test:json": "npm run pack:demo && sh scripts/test-json.sh",

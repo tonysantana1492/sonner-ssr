@@ -1,0 +1,325 @@
+import type { Delivery, DeliveryChannel } from './channels.js';
+import { type ChannelError, publishAll } from './fanout.js';
+import { actions, parseFrame, progress } from './flow.js';
+import { composeNotification, type NotificationJSON, type MessageInput } from './json.js';
+import { memoryBroker, recipientKey, type RealtimeBroker } from './realtime-brokers.js';
+export {
+  memoryBroker,
+  redisBroker,
+  redisStreamsBroker,
+  postgresBroker,
+  postgresSchema,
+  type RealtimeBroker,
+} from './realtime-brokers.js';
+
+export type Recipient = string | { tenantId: string; userId: string };
+type Identity = Recipient | { userId: string; tenantId?: string; sessionKey: string };
+type DocumentInput = MessageInput | NotificationJSON;
+type Targets = Recipient | readonly Recipient[];
+type MaybePromise<T> = T | Promise<T>;
+type Audience = (id: string) => MaybePromise<readonly Recipient[]>;
+type Directory = { organization?: Audience; group?: Audience; delivery?: Delivery };
+export type RealtimeOptions = {
+  authorize: (request: Request) => MaybePromise<Identity | null | undefined>;
+  maxConnectionMs?: number;
+  revalidateMs?: number;
+  onError?: (error: unknown) => void;
+};
+function address(value: Identity) {
+  if (typeof value === 'string') return 'u:' + recipientKey(value);
+  const user = recipientKey(value.userId);
+  return value.tenantId === undefined ? 'u:' + user : 't:' + JSON.stringify([recipientKey(value.tenantId), user]);
+}
+function session(value: Identity) {
+  return typeof value === 'object' && 'sessionKey' in value ? recipientKey(value.sessionKey) : '';
+}
+function check(doc: NotificationJSON | null) {
+  if (doc && actions(doc).some((a) => a.type === 'custom'))
+    throw TypeError('Custom actions require an authorized live job route');
+  return doc;
+}
+const cursorPattern = /^[a-zA-Z0-9_-]{1,100}$/;
+type Stop = () => void | Promise<void>;
+export function createRealtime(broker: RealtimeBroker = memoryBroker(), directory: Directory = {}) {
+  async function publish(recipient: Recipient, input: unknown) {
+    const frame = parseFrame(input);
+    check(frame.notification);
+    await broker.publish(address(recipient), frame);
+  }
+  const invalidate = (recipient: Recipient) =>
+    publish(recipient, {
+      id: 'revoked_' + crypto.randomUUID(),
+      seq: 1,
+      state: 'revoked',
+      sentAt: Date.now(),
+      done: true,
+      notification: null,
+    });
+  // Low-level send/start use null to bypass configured defaults and remain realtime-only.
+  function targets(input: Targets, selected?: readonly DeliveryChannel[] | null) {
+    const users: readonly Recipient[] = Array.isArray(input) ? input : [input as Recipient];
+    if (selected !== null && directory.delivery) return directory.delivery(users, address, selected);
+    if (selected && (!selected.length || selected.some((channel) => channel !== 'realtime')))
+      throw Error('Configure delivery for external channels');
+    return { users: new Map(users.map((user) => [address(user), user])) };
+  }
+  async function write(
+    { users, deliver }: ReturnType<typeof targets>,
+    id: string,
+    seq: number,
+    doc: NotificationJSON | null,
+    done: boolean,
+  ) {
+    const frame = { id, seq, notification: check(doc), state: 'message', sentAt: Date.now(), done };
+    const publish = (key: string) => broker.publish(key, frame);
+    if (done && doc && deliver) return deliver(doc, publish, broker.concurrency);
+    const errors = await publishAll(users, publish, broker.concurrency);
+    if (errors.length && users.size === 1) throw errors[0]?.cause;
+    if (errors.length) throw new AggregateError(errors, 'One or more notification deliveries failed');
+  }
+  async function send(recipient: Targets, input: DocumentInput) {
+    return sendTo(targets(recipient, null), input);
+  }
+  async function sendTo(to: ReturnType<typeof targets>, input: DocumentInput) {
+    const id = 'rt_' + crypto.randomUUID();
+    await write(to, id, 1, composeNotification(input), true);
+    return id;
+  }
+  async function start(recipient: Targets, input: DocumentInput) {
+    return startFor(targets(recipient, null), input);
+  }
+  async function startFor(to: ReturnType<typeof targets>, input: DocumentInput) {
+    const id = 'rt_' + crypto.randomUUID();
+    let last = composeNotification(input),
+      seq = 1,
+      finished = false,
+      tail = Promise.resolve();
+    // Emails and texts cannot be taken back, so only the first result sends them.
+    let sent = false;
+    try {
+      await write(to, id, seq, last, false);
+    } catch (e) {
+      // Nobody gets a handle to close the cards that did arrive.
+      await write(to, id, ++seq, null, true).catch(() => {});
+      throw e;
+    }
+    function change(value: NotificationJSON | number | null, done: boolean) {
+      const task = tail.then(async () => {
+        if (finished || (sent && !done)) throw Error('Notification closed');
+        const doc = typeof value === 'number' ? progress(last, value) : value;
+        check(doc);
+        const { users, deliver } = to;
+        const external = done && doc && deliver && !sent;
+        if (external) sent = true;
+        try {
+          await write(external ? to : { users }, id, ++seq, doc, done);
+        } catch (e) {
+          // The browser part can be repeated. A job with only external failures is over.
+          finished =
+            !!external &&
+            !(e instanceof AggregateError && e.errors.some((x: ChannelError) => x.channel === 'realtime'));
+          throw e;
+        }
+        if (doc) last = doc;
+        finished = done;
+      });
+      tail = task.catch(() => {});
+      return task;
+    }
+    const finish = async (input: DocumentInput) => change(composeNotification(input), true);
+    return {
+      id,
+      update: async (input: DocumentInput) => change(composeNotification(input), false),
+      progress: (percent: number) => change(percent, false),
+      finish,
+      dismiss: () => change(null, true),
+      success: (title: string) => finish({ type: 'success', title }),
+      error: (title: string) => finish({ type: 'error', title }),
+    };
+  }
+  function select(resolve: () => MaybePromise<Targets>) {
+    function methods(selected?: readonly DeliveryChannel[]) {
+      const audience = async () => targets(await resolve(), selected);
+      const message = async (input: DocumentInput) => sendTo(await audience(), input);
+      return {
+        send: message,
+        success: (title: string) => message({ type: 'success', title }),
+        info: (title: string) => message({ type: 'info', title }),
+        error: (title: string) => message({ type: 'error', title }),
+        warning: (title: string) => message({ type: 'warning', title }),
+        loading: async (title: string) =>
+          startFor(await audience(), { type: 'info', title, behavior: { sticky: true } }),
+      };
+    }
+    return { ...methods(), via: (...channels: [DeliveryChannel, ...DeliveryChannel[]]) => methods(channels) };
+  }
+  function audience(kind: 'organization' | 'group', id: string) {
+    return select(() => {
+      const lookup = directory[kind];
+      if (!lookup) throw Error('Configure an authorized ' + kind + ' resolver');
+      return lookup(recipientKey(id));
+    });
+  }
+  const notify = Object.assign((recipient: Targets) => select(() => recipient), {
+    organization: (id: string) => audience('organization', id),
+    group: (id: string) => audience('group', id),
+  });
+
+  function routes({
+    authorize,
+    maxConnectionMs = 60000,
+    revalidateMs = 15000,
+    onError = console.error,
+  }: RealtimeOptions) {
+    for (const n of [maxConnectionMs, revalidateMs])
+      if (!Number.isSafeInteger(n) || n < 1000 || n > 300000) throw RangeError('Expected a duration of 1–300 seconds');
+    return {
+      async GET(request: Request) {
+        const owner = await authorize(request);
+        const params = new URL(request.url).searchParams;
+        const headers = {
+          'Cache-Control': 'private, no-store, no-transform',
+          'X-Accel-Buffering': 'no',
+          Vary: 'Cookie, Authorization',
+          'Content-Type': 'text/event-stream; charset=utf-8',
+        };
+        const expected = params.get('session');
+        if (!owner || (expected !== null && expected !== session(owner))) {
+          if (expected !== null || request.headers.has('last-event-id') || params.has('after'))
+            return new Response('event: revoked\ndata: 1\n\n', { headers });
+          return new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } });
+        }
+        const key = address(owner),
+          version = session(owner);
+        if (params.has('check') && expected)
+          return new Response(null, {
+            status: 204,
+            headers: { 'Cache-Control': 'private, no-store', 'X-Sonner-Session': 'ok' },
+          });
+        const after = request.headers.get('last-event-id') || params.get('after');
+        if (after && !cursorPattern.test(after)) return new Response(null, { status: 400 });
+        let closed = false,
+          cleanup: Stop | undefined,
+          checking = false;
+        let expiry: ReturnType<typeof setTimeout> | undefined, timer: ReturnType<typeof setInterval> | undefined;
+        let controller: ReadableStreamDefaultController<Uint8Array>;
+        const encoder = new TextEncoder();
+        function release(fn: Stop) {
+          void Promise.resolve().then(fn).catch(onError);
+        }
+        function stop(close = true) {
+          if (closed) return;
+          closed = true;
+          clearTimeout(expiry);
+          clearInterval(timer);
+          request.signal.removeEventListener('abort', abort);
+          if (cleanup) release(cleanup);
+          if (close) controller.close();
+        }
+        function abort() {
+          stop();
+        }
+        // The page opens its next stream while this one still delivers. A client that does not know the
+        // event comes back when this one ends, without the seconds a browser waits after a failure.
+        const overlap = Math.min(5000, maxConnectionMs / 4);
+        function rotate() {
+          emit('event: rotate\ndata: 1');
+          expiry = setTimeout(() => {
+            emit('retry: ' + Math.round(100 + Math.random() * 200));
+            stop();
+          }, overlap);
+        }
+        function error(e: unknown) {
+          stop();
+          onError(e);
+        }
+        function emit(text: string) {
+          if (!closed) controller.enqueue(encoder.encode(text + '\n\n'));
+        }
+        function revoke() {
+          emit('event: revoked\ndata: 1');
+          stop();
+        }
+        async function verify() {
+          if (checking || closed) return;
+          checking = true;
+          try {
+            const current = await authorize(request);
+            if (!current || address(current) !== key || session(current) !== version) return revoke();
+            if ((controller.desiredSize ?? 0) > 0) emit(': keepalive');
+          } catch (e) {
+            error(e);
+          } finally {
+            checking = false;
+          }
+        }
+        const body = new ReadableStream<Uint8Array>({
+          async start(value) {
+            controller = value;
+            if (request.signal.aborted) return stop();
+            request.signal.addEventListener('abort', abort, { once: true });
+            expiry = setTimeout(rotate, maxConnectionMs - overlap);
+            try {
+              let ready = false;
+              const unsubscribe = await broker.subscribe(
+                key,
+                (input, cursor) => {
+                  if (closed) return;
+                  try {
+                    if ((controller.desiredSize ?? 0) < -128) return stop();
+                    const frame = parseFrame(input);
+                    check(frame.notification);
+                    if (frame.state === 'revoked' && frame.notification === null) return revoke();
+                    if (cursor && !cursorPattern.test(cursor)) throw Error('Invalid cursor');
+                    emit((cursor ? 'id: ' + cursor + '\n' : '') + 'data: ' + JSON.stringify(frame));
+                  } catch (e) {
+                    error(e);
+                  }
+                },
+                {
+                  ...(after && { after }),
+                  error,
+                  ready(cursor, reset) {
+                    if (!cursorPattern.test(cursor)) throw Error('Invalid cursor');
+                    ready = true;
+                    emit('retry: 3000\nid: ' + cursor + '\nevent: ' + (reset ? 'reset' : 'ready') + '\ndata: 1');
+                  },
+                },
+              );
+              if (closed) return release(unsubscribe);
+              cleanup = unsubscribe;
+              if (!ready) emit('retry: 3000\nevent: ready\ndata: 1');
+              timer = setInterval(verify, revalidateMs);
+            } catch (e) {
+              error(e);
+            }
+          },
+          cancel() {
+            stop(false);
+          },
+        });
+        return new Response(body, { headers });
+      },
+    };
+  }
+  return { send, start, publish, notify, routes, invalidate };
+}
+const key = Symbol.for('sonner-ssr.realtime.v1');
+const registry = globalThis as typeof globalThis & { [key]?: RealtimeBroker };
+const defaultBroker = registry[key] ?? memoryBroker();
+registry[key] = defaultBroker;
+export const notifications = createRealtime(defaultBroker);
+export const notify = notifications.notify;
+export function defineConfig({
+  auth,
+  broker,
+  organization,
+  group,
+  delivery,
+  ...options
+}: Omit<RealtimeOptions, 'authorize'> & Directory & { auth: RealtimeOptions['authorize']; broker?: RealtimeBroker }) {
+  const directory = { ...(organization && { organization }), ...(group && { group }), ...(delivery && { delivery }) };
+  const api =
+    broker || group || organization || delivery ? createRealtime(broker ?? defaultBroker, directory) : notifications;
+  return { ...api, ...api.routes({ ...options, authorize: auth }) };
+}

@@ -13,6 +13,7 @@ import { chromium } from 'playwright';
 import { compile } from 'svelte/compiler';
 import { WebSocketServer } from 'ws';
 import { createJob } from '../../dist/live-server.js';
+import { createRealtime } from '../../dist/realtime-server.js';
 import { template } from '../../dist/designer.js';
 
 const root = mkdtempSync(join(tmpdir(), 'sonner-web-'));
@@ -113,11 +114,21 @@ try {
   let command,
     requests = 0;
   const job = createJob(template('approval'), 'request');
+  const api = createRealtime();
+  const routes = api.routes({ authorize: () => 'test-browser' });
   server = createServer(async (req, res) => {
     const path = req.url;
     if (path === '/notification') {
       res.setHeader('Content-Type', 'application/json');
       return res.end(JSON.stringify(design));
+    }
+    if (path === '/api/sonner-ssr/realtime') {
+      const controller = new AbortController();
+      res.on('close', () => controller.abort());
+      const stream = await routes.GET(new Request('http://localhost' + path, { signal: controller.signal }));
+      res.writeHead(200, Object.fromEntries(stream.headers));
+      Readable.fromWeb(stream.body).pipe(res);
+      return;
     }
     if (path === '/events') {
       if (req.method === 'POST') {
@@ -194,7 +205,21 @@ try {
     await action.waitFor({ state: 'hidden' });
     await host.getByRole('button', { name: 'Expand notification' }).click();
     await action.waitFor();
-    console.log(name, 'HTTP JSON, expansion, action and dismissal passed');
+    const connected = page.waitForResponse((r) => r.url() === base + '/api/sonner-ssr/realtime');
+    await host.evaluate((el) => {
+      el.dismiss();
+      el.realtime = true;
+    });
+    await connected;
+    await api.notify('test-browser').success('First realtime result');
+    await host.getByText('First realtime result').waitFor();
+    await api.notify('test-browser').info('Second realtime result');
+    await host.getByText('Second realtime result').waitFor();
+    await host.evaluate((el) => {
+      el.realtime = false;
+    });
+    await host.getByText('Second realtime result').waitFor({ state: 'detached' });
+    console.log(name, 'HTTP JSON, expansion, action, dismissal and global realtime passed');
     await page.close();
   }
   const p = await browser.newPage();

@@ -1,14 +1,27 @@
+import { basename } from 'node:path';
 import { build } from 'esbuild';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-const entries = ['core', 'transport', 'server', 'client', 'renderer', 'sonner', 'studio-client', 'web', 'next'].map(
-  (n) => ['dist/' + n + '.js', n],
-);
+const entries = [
+  'core',
+  'transport',
+  'server',
+  'client',
+  'renderer',
+  'sonner',
+  'studio-client',
+  'web',
+  'next',
+  'realtime-server',
+  'realtime-client',
+  'channels-aws',
+].map((n) => ['dist/' + n + '.js', n]);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
 for (const [file, name] of entries) {
   const result = await build({
+    splitting: true,
     entryPoints: name === 'studio-client' ? [file, 'dist/presets.css'] : [file],
     bundle: true,
     write: false,
@@ -17,10 +30,28 @@ for (const [file, name] of entries) {
     external: ['react', 'react-dom', 'next'],
     outdir: 'out',
   });
-  const bytes = result.outputFiles.reduce((sum, f) => sum + f.contents.length, 0);
-  const gzip = result.outputFiles.reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
+  // Count every initial chunk, and bound the optional realtime import separately.
+  const initial = result.outputFiles.filter((f) => !basename(f.path).startsWith('realtime-client-'));
+  const lazy = result.outputFiles
+    .filter((f) => !initial.includes(f))
+    .reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
+  if (lazy) console.log(name, 'optional realtime chunk', lazy, 'gzip');
+  assert(lazy <= 12500, 'realtime chunk exceeded budget');
+  const bytes = initial.reduce((sum, f) => sum + f.contents.length, 0);
+  const gzip = initial.reduce((sum, f) => sum + gzipSync(f.contents).length, 0);
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
-  const budget = { renderer: 6850, web: 15250, next: 9650, sonner: 8100, 'studio-client': 18350 }[name] ?? 4096;
+  const budget =
+    {
+      renderer: 6850,
+      web: 16300,
+      next: 10300,
+      sonner: 8600,
+      'studio-client': 20100,
+      server: 7650,
+      'realtime-server': 7900,
+      'realtime-client': 20100,
+      'channels-aws': 1250,
+    }[name] ?? 4096;
   if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
 }
 
@@ -60,7 +91,8 @@ console.log(
   br,
   'Brotli',
 );
-assert(br <= 13750, 'web exceeds Brotli budget');
+// Standalone web.js includes replay, revocation and cross-tab sharing.
+assert(br <= 14750, 'web exceeds Brotli budget');
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {

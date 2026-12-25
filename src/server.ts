@@ -61,3 +61,5 @@ export function createServer(options: Partial<Config> = {}) {
   return { toast, read: async () => transport().read(await cookies()) };
 }
 export const { toast, read: readFlashes } = createServer();
+
+export { notify } from './realtime-server.js';
