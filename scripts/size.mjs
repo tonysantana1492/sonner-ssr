@@ -19,6 +19,11 @@ const entries = [
 ].map((n) => ['dist/' + n + '.js', n]);
 // What most applications import. The receiver of server messages must not reach their first download.
 entries.push(["export { toast, Toaster } from './dist/sonner.js'", 'toaster']);
+// The two client components of sonner-ssr/json/next.
+entries.push([
+  "export { PageJsonHost } from './dist/json-next-client.js'; export { RealtimeNotifications } from './dist/realtime-notifications.js'",
+  'json-next',
+]);
 // What the first JSON card adds to a page that has the renderer.
 entries.push(["export * from './dist/renderer.js'; export { loadCards } from './dist/card-loader.js'", 'cards']);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
@@ -37,7 +42,9 @@ for (const [file, name] of entries) {
     outdir: 'out',
     metafile: true,
   });
-  const { initial, lazy } = firstLoad(result);
+  const { initial, lazy, sources } = firstLoad(result);
+  if (['toaster', 'json-next', 'next', 'cards'].includes(name))
+    assert(!sources.includes('dist/cards.js'), name + ' has the code of the cards in its first download');
   if (lazy.gzip) console.log(name, 'on demand', lazy.gzip, 'gzip');
   // JSON cards with their styles, and the realtime connection.
   assert(lazy.gzip <= 18200, 'code on demand exceeded budget');
@@ -50,10 +57,11 @@ for (const [file, name] of entries) {
       next: 11100,
       sonner: 9600,
       toaster: 7700,
+      'json-next': 10200,
       'studio-client': 20900,
       server: 7750,
       'realtime-server': 7900,
-      'realtime-client': 26000,
+      'realtime-client': 26600,
       'channels-aws': 1250,
     }[name] ?? 4096;
   if (name === 'cards') assert(lazy.gzip > 0 && lazy.gzip <= 17500, 'cards exceed the budget on demand');

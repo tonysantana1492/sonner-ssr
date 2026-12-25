@@ -15,8 +15,9 @@ Realtime and delivery
 
 JSON cards
 
-- The code of JSON cards, about 16 kB gzip with its styles, loads with the first card in `sonner-ssr/json/next` and `sonner-ssr/realtime/client`. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it cannot load, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
+- The code of JSON cards, about 16 kB gzip with its styles, loads after the page in `sonner-ssr/json/next`. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
 - Cards and `NotificationCenter` bring their own styles. Only the presets of Studio still need `sonner-ssr/presets.css`.
+- The renderer no longer has the `arrange` prop, and `showNotification` no longer has the option `localViewport`, which did nothing.
 - `showNotification` also takes the short form `{ type, title, description, icon, actions }`.
 
 Moving from Sonner

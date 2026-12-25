@@ -71,18 +71,18 @@ import { createRoot } from 'react-dom/client';
 import { JsonHost } from './dist/json-host.js';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/core.js';
-import { encodeNotification } from './dist/json.js';
+import { composeNotification, encodeNotification, notificationTitle } from './dist/json.js';
 createRoot(document.querySelector('main')).render(h(JsonHost));
 window.diagnostics = [];
 window.addEventListener('sonner-ssr:diagnostic', (event) => window.diagnostics.push(event.detail));
 Object.assign(window, {
   deliver,
   createFlash,
-  carrying: (title, description) =>
-    createFlash('info', title, {
-      description,
-      metadata: encodeNotification({ version: 1, type: 'info', content: [{ kind: 'title', text: title }] }),
-    }),
+  // The same event that toast.send writes on the server: only the document has the description.
+  carrying(title, more) {
+    const doc = composeNotification({ type: 'info', title, ...more });
+    return createFlash(doc.type, notificationTitle(doc), { metadata: encodeNotification(doc) });
+  },
   texts: () => [...document.querySelectorAll('[data-sonner-toast]')].map((el) => el.textContent),
 });`,
   },
@@ -257,14 +257,35 @@ const tests = {
     await page.route(cardFile, (route) => route.abort());
     await page.evaluate(() => import('/lazy/app.js'));
     await page.evaluate(() => {
-      deliver(carrying('First', 'With its description'));
-      deliver(carrying('Second'));
+      deliver(carrying('First', { description: 'With its description' }));
+      deliver(carrying('Saving', { id: 'order' }));
+      deliver(carrying('Second', { id: 'order' }));
     });
-    await page.waitForFunction(() => texts().length === 2);
+    await page.waitForFunction(() => texts().length === 2 && texts()[0].includes('Second'));
     const { shown, diagnostics } = await page.evaluate(() => ({ shown: texts(), diagnostics }));
     assert.match(shown[1], /First.*With its description/);
     assert.match(shown[0], /Second/);
     assert.deepEqual([...new Set(diagnostics)], ['Card code did not load']);
+  },
+  async 'a card code that never answers holds nobody for long'(page) {
+    await page.reload();
+    const held = [];
+    await page.route(cardFile, (route) => held.push(route));
+    await page.evaluate(() => import('/lazy/app.js'));
+    await page.evaluate(() => {
+      deliver(carrying('First', { description: 'With its description' }));
+      deliver(createFlash('error', 'Payment declined'));
+    });
+    await page.waitForFunction(() => texts().length === 2, undefined, { timeout: 7000 });
+    const shown = await page.evaluate(() => texts());
+    assert.match(shown[0], /Payment declined/);
+    assert.match(shown[1], /First.*With its description/);
+    for (const route of held) await route.continue();
+    // The answer came late. Cards use it from now on.
+    await page.waitForFunction(() => {
+      deliver(carrying('Third', { id: 'late' }));
+      return document.querySelector('[data-toast-id=late] .json-body');
+    });
   },
   async 'a card brings its styles once'(page) {
     const styles = await page.evaluate(async () => {

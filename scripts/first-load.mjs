@@ -24,5 +24,10 @@ export function firstLoad({ outputFiles, metafile }) {
     gzip: files.reduce((sum, { contents }) => sum + gzipSync(contents).length, 0),
   });
   const early = ({ path }) => first.has(relative(process.cwd(), path));
-  return { initial: measure(outputFiles.filter(early)), lazy: measure(outputFiles.filter((file) => !early(file))) };
+  return {
+    initial: measure(outputFiles.filter(early)),
+    lazy: measure(outputFiles.filter((file) => !early(file))),
+    /** The source files in the first download. */
+    sources: [...first].flatMap((path) => Object.keys(outputs[path].inputs)),
+  };
 }

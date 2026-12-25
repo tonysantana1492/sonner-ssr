@@ -12,6 +12,7 @@ export {
 import { useEffect, useState } from 'react';
 import { Toaster as Renderer, type ToasterProps as BaseProps } from './renderer.js';
 import type { RealtimeOption } from './realtime-stream.js';
+import { useRealtime } from './use-realtime.js';
 import { FlashReceiver, type ReceiverProps } from './client.js';
 import { showPlain, type ReceiveOptions } from './plain.js';
 import type { Adapter } from './core.js';
@@ -19,25 +20,7 @@ export interface ToasterProps extends BaseProps {
   realtime?: RealtimeOption;
 }
 export function Toaster({ realtime, ...props }: ToasterProps) {
-  const url = typeof realtime === 'object' ? realtime.url : undefined;
-  const sessionKey = typeof realtime === 'object' ? realtime.sessionKey : undefined;
-  const enabled = !!realtime;
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true,
-      dispose: (() => void) | undefined;
-    const report = (error: unknown) =>
-      window.dispatchEvent(new CustomEvent('sonner-ssr:realtime-error', { detail: error }));
-    void import('./realtime-connect.js')
-      .then(({ connectRealtime }) => {
-        if (active) dispose = connectRealtime(url, report, sessionKey, true);
-      })
-      .catch(report);
-    return () => {
-      active = false;
-      dispose?.();
-    };
-  }, [enabled, url, sessionKey]);
+  useRealtime(realtime, true);
   return <Renderer {...props} />;
 }
 
