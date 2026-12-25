@@ -1,4 +1,80 @@
-# Unreleased
+# Unreleased · 3.0
+
+One `toast` and one `Toaster`. The import says where the code runs: `sonner-ssr` is the browser, `sonner-ssr/next` the layout and `sonner-ssr/server` your Server Actions. Twelve entries replace 29, and the names of 2.x are gone. `npx sonner-ssr doctor` lists the old entries and components that your project still imports, and the type check finds the rest.
+
+```tsx
+// Before
+import 'sonner-ssr/presets.css';
+import { Toaster } from 'sonner-ssr/json/next';
+import { toast } from 'sonner-ssr/json/server';
+
+// Now
+import { Toaster } from 'sonner-ssr/next';
+import { toast } from 'sonner-ssr/server';
+```
+
+**What moved**
+
+| In 2.x | In 3.0 |
+| --- | --- |
+| `sonner-ssr/sonner`, `/client`, `/core`, `/actions`, `/center`, `/smart`, `/json/client`, `/live/client`, `/inbox/react` | `sonner-ssr` |
+| `sonner-ssr/json/next`, `/studio` | `sonner-ssr/next` |
+| `sonner-ssr/json/server` | `sonner-ssr/server` |
+| `sonner-ssr/live/server` | `sonner-ssr/realtime` |
+| `sonner-ssr/flow`, `/theme`, `/designer` | `sonner-ssr/json` |
+| `sonner-ssr/agent/server` | `sonner-ssr/agent` |
+| `NotificationPreview` from `sonner-ssr/json/client` | `sonner-ssr/devtools` |
+| `createTransport`, `Delivery`, `Reader` and `Writer` from `sonner-ssr/server` | `sonner-ssr/transport` |
+| The types `Options`, `Kind` and `Adapter` from `sonner-ssr` | `FlashOptions`, `FlashKind` and `FlashAdapter` |
+
+**What goes away**
+
+| Removed | Use instead |
+| --- | --- |
+| `Notifications`, `FlashToaster` | `Toaster`, `FlashReceiver` from `sonner-ssr/next` |
+| `FlashViewport` | `Toaster` with `mobile` and `mobileBreakpoint` |
+| `SonnerReceiver`, `sonnerAdapter` | `FlashReceiver` and `useFlash(flash)`, which show toasts by default. The adapter is now an option |
+| `JsonHost` | `Toaster` |
+| `showNotification`, `toastChannel`, and `show` from `/actions` | `toast.send` |
+| `toast.loading`, `progress` and `update` from `/actions` | `toast.loading(title, { id })` for text, `toast.send` with the same `id` for cards |
+| `createSmart`, and `Toaster` and `notify` from `/smart` | `createQueue({ scope }).send(card)` |
+| `createJsonServer` | `createServer({ templates })` |
+| `toast.redirect(path, { success })` | `toast.success(title, { redirect: path })` |
+| `toast.live(title)` | `live(title)` from `sonner-ssr/realtime` |
+| `design`, `suggest`, `template` from `/designer`, and `agentPrompt` from `/flow` | `designFlow`, `suggestFlow`, `flowTemplate` and `flowPrompt` from `sonner-ssr/json` |
+| `Toaster` from `/studio` | `appearance` on the `Toaster` |
+| The `design` prop of `NotificationCenter` | `appearance` |
+| The `defaults` prop of the `Toaster` of `sonner-ssr/next` | `durations={{ error: 8000 }}` |
+| The `viewport` prop of `Notifications`, and `server` of the `Toaster` of `/studio` | Their contents, as props of `Toaster` |
+| The `ttl` prop of the receivers | `createServer({ ttl })`, where the message is sent |
+| `sonner-ssr/presets.css` | Nothing. Cards bring their styles |
+| `createInbox`, `createLiveReceiver`, `postAction`, `isFlash`, `actions`, `progress`, `walk`, `validId`, `validName` | Internal |
+
+**What Studio loses.** Its `quick` actions, and the buttons that its `interactive` preset adds, are now `actions` in a card of `toast.send`. The `sonner-ssr:open` event is an action with a `value` and `registerActions`.
+
+**Look of a card.** Each value that the `appearance` of a card leaves out comes from its `Toaster`, however the card arrives.
+
+| Missing in the card | In 2.x, with `JsonHost` | In 3.0 |
+| --- | --- | --- |
+| The whole `appearance` | Glass | The `appearance` of the `Toaster`, or the look of its other toasts |
+| `preset`, with other values present | Glass | Glass |
+| `theme` | The color scheme of the system | `theme` of the `Toaster`, light by default as in Sonner |
+| `position` | Bottom right | `position` of the `Toaster` |
+| `limit` | 3 | `visibleToasts` of the `Toaster` |
+| `behavior.closeButton` | Always shown | `closeButton` of the `Toaster` |
+
+To keep the look of 2.x:
+
+```tsx
+<Toaster theme="system" closeButton appearance={{ preset: 'glass' }} />
+```
+
+New with it
+
+- `toast.send(card)` works on both sides, with the short form `{ type, title, description, icon, actions }` or the full document. In the browser it returns a promise, because the code of the cards loads with the first one.
+- The `Toaster` of `sonner-ssr/next` shows every message: of the browser, after a redirect, cards and realtime. It takes `templates`, `appearance` and `mobile`, and its `durations` now also apply to toasts sent in the browser.
+- `toast` from `sonner-ssr` in a Server Action fails with a message that says what to import, and so do the other browser names.
+- The history of `NotificationCenter` and `NotificationInbox` has every message of the server and every card. Before, only Studio and live jobs reached it.
 
 Realtime and delivery
 
@@ -11,14 +87,13 @@ Realtime and delivery
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
-- Keep the ordinary Toaster compatible through a lazy realtime import. The first download of `toast` and `Toaster` is 7.6 kB gzip, and a size check keeps the code of server messages out of it. Single-file bundlers can include the optional code up front. See [delivery limits and setup](docs/realtime.md).
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 7.9 kB gzip, and a check keeps it under 8. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
-- The code of JSON cards, about 16 kB gzip with its styles, loads after the page in `sonner-ssr/json/next`. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
-- Cards and `NotificationCenter` bring their own styles. Only the presets of Studio still need `sonner-ssr/presets.css`.
-- The renderer no longer has the `arrange` prop, and `showNotification` no longer has the option `localViewport`, which did nothing.
-- `showNotification` also takes the short form `{ type, title, description, icon, actions }`.
+- The code of JSON cards, about 16 kB gzip with its styles, loads with the first card. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
+- Cards and `NotificationCenter` bring their own styles.
+- The `arrange` prop of the renderer is gone. Each card carries its place.
 
 Moving from Sonner
 
@@ -28,7 +103,7 @@ Moving from Sonner
 - Action and cancel buttons have a style. They carry `data-button`.
 - When another package brings the original Sonner, its stylesheet no longer hides or moves our cards.
 
-**Breaking**
+**Also breaking**
 
 - An update with the id of a visible toast keeps what it does not mention, such as the description, the action and the duration, and keeps its place in the stack. Pass `replace: true` to start clean. Messages from the server and JSON cards always do.
 - `onDismiss` no longer runs when someone presses the action or cancel button. An Undo button does not trigger the final step anymore.

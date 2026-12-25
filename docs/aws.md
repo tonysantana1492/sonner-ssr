@@ -1,6 +1,6 @@
 # Amazon SES and SNS
 
-Send an in-app notification, transactional email and SMS from the same server call. These channels are optional. Use a build of this branch and install only the AWS clients you need in the server application.
+Send an in-app notification, transactional email and SMS from the same server call. These channels are optional. Install only the AWS clients you need, in the server application.
 
 ```sh
 npm install @aws-sdk/client-sesv2 @aws-sdk/client-sns
@@ -13,9 +13,8 @@ Start with the [authenticated realtime setup](realtime.md). Keep the application
 ```ts
 import { SESv2 } from '@aws-sdk/client-sesv2';
 import { SNS } from '@aws-sdk/client-sns';
-import { createDelivery } from 'sonner-ssr/channels';
-import { ses, sns } from 'sonner-ssr/channels/aws';
-import { defineConfig } from 'sonner-ssr/realtime/server';
+import { createDelivery, ses, sns } from 'sonner-ssr/channels';
+import { defineConfig } from 'sonner-ssr/realtime';
 import { getAuthenticatedRecipient, getContact } from './lib/users';
 
 const mail = new SESv2({});
@@ -64,12 +63,15 @@ SNS is enough for simple texts. For a maximum price per message, a lifetime, a s
 
 ```ts
 import { PinpointSMSVoiceV2 } from '@aws-sdk/client-pinpoint-sms-voice-v2';
-import { sms } from 'sonner-ssr/channels/aws';
+import { sms } from 'sonner-ssr/channels';
 
 const texts = new PinpointSMSVoiceV2({});
-const adapter = sms(texts, {
+const smsPoolId = process.env.SMS_POOL_ID;
+if (!smsPoolId) throw Error('Set SMS_POOL_ID');
+
+const smsAdapter = sms(texts, {
   phoneNumber: user.phone,
-  originationIdentity: process.env.SMS_POOL_ID,
+  originationIdentity: smsPoolId,
   maxPrice: '0.05', // US dollars. AWS refuses the message above this
   timeToLive: 300, // seconds, for codes that expire
 });
@@ -82,8 +84,7 @@ const adapter = sms(texts, {
 Bind one destination per adapter. Use an E.164 number for `sms`, a standard topic for `sns`, or an existing platform endpoint for `push`. Configure those destinations and subscriptions in AWS first. Use the existing channel API for a single shared topic, so a group does not publish to the same topic once per member.
 
 ```ts
-import { createNotifier } from 'sonner-ssr/channels';
-import { sns } from 'sonner-ssr/channels/aws';
+import { createNotifier, sns } from 'sonner-ssr/channels';
 
 const send = createNotifier({
   sns: sns(messages, { topicArn }),

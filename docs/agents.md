@@ -1,4 +1,4 @@
-# Agents and Inbox · 2.2.5
+# Agents and Inbox
 
 An application can use the same request while a visitor moves between routes, hides a card and returns from the Inbox. The application owns the worker, identity, permissions, retention and execution. A toast library alone is enough for short status messages.
 
@@ -10,7 +10,7 @@ Edit Content, Fields, Style and Inbox. **Copy for AI** embeds the complete desig
 
 ## Browser
 
-Use a version containing the 2.2.5 exports. The browser APIs use native DOM with isolated styles. Call once in a client mount hook, then call the returned function on unmount. An authorized application endpoint must supply the current user's tasks, including any that were pending when they left.
+The browser APIs use native DOM with isolated styles. Call once in a client mount hook, then call the returned function on unmount. An authorized application endpoint must supply the current user's tasks, including any that were pending when they left.
 
 ```js
 import { mountWorkspace } from 'sonner-ssr/agent/client'
@@ -26,12 +26,12 @@ const unmount = mountWorkspace(document.querySelector('#tasks'), {
 
 Each job has an id, a same-origin SSE/POST url and optionally its own design. Pass the original immutable design for each job. The workspace opens one EventSource per task. Limit the list to a few pending jobs, especially on HTTP/1.1. Refresh the list when new jobs arrive. Hiding a card keeps its subscription. A full reload re-requests the authoritative list and latest frames. This does not restart a stopped worker.
 
-For standalone views, import `mountAgent` from `sonner-ssr/agent/client`, `mountInbox`, `notifyInbox` and `clearInbox` from `sonner-ssr/inbox`, or `NotificationInbox` from `sonner-ssr/inbox/react`. Mount one account per page. Standard delivered and live events are page-wide. Use a separate opaque scope per authenticated account. Call clearInbox(scope) on logout. The optional local history retains titles, metadata, status and timestamps for up to 200 entries. It does not save answer values. Avoid sensitive titles or disable persistence. The Inbox cannot serve as an authorization record.
+For standalone views, import `mountAgent` from `sonner-ssr/agent/client`, `mountInbox`, `notifyInbox` and `clearInbox` from `sonner-ssr/inbox`, or the React component `NotificationInbox` from `sonner-ssr`. Mount one account per page. Standard delivered and live events are page-wide. Use a separate opaque scope per authenticated account. Call clearInbox(scope) on logout. The optional local history retains titles, metadata, status and timestamps for up to 200 entries. It does not save answer values. Avoid sensitive titles or disable persistence. The Inbox cannot serve as an authorization record.
 
 ## Server
 
 ```ts
-import { createAgentJob, agentRoutes } from 'sonner-ssr/agent/server'
+import { createAgentJob, agentRoutes } from 'sonner-ssr/agent'
 
 // At task creation or restoration, once per owned task.
 const job = createAgentJob(design, taskId, ownerStore)

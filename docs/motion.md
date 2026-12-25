@@ -1,6 +1,6 @@
 # Motion
 
-JSON notifications animate without any configuration. The same rules apply to `sonner-ssr/json/client`, `sonner-ssr/json/next`, `sonner-ssr/live/client` and `sonner-ssr/web`.
+JSON notifications animate without any configuration. The same rules apply to `toast.send` in the browser, to messages of the server, to live jobs and to the Web Component.
 
 ## Updates
 
@@ -21,7 +21,14 @@ host.show({ version: 1, id: 'order', type: 'info', content: [{ kind: 'title', te
 host.show({ version: 1, id: 'order', type: 'success', content: [{ kind: 'title', text: 'Out for delivery' }] });
 ```
 
-In React, pass an event with a stable ID to `showNotification`. Live flows already do this.
+In React, call `toast.send` from `sonner-ssr` twice with the same `id`. Live flows already do this.
+
+```ts
+import { toast } from 'sonner-ssr';
+
+await toast.send({ id: 'order', type: 'info', title: 'Order received' });
+await toast.send({ id: 'order', type: 'success', title: 'Out for delivery' });
+```
 
 ## Arrival and departure
 
@@ -32,6 +39,8 @@ Web Component cards arrive from the edge where they are placed. Set `appearance.
 Set `appearance.glow` to `true` for a notification that should not go unnoticed. Threads of light run round the outline of the card from the side that faces the page. A halo swells where they meet, and the card comes into focus inside. The light is gone in less than a second.
 
 ```ts
+import { toast } from 'sonner-ssr/server';
+
 await toast.send({
   version: 1,
   type: 'success',
@@ -40,7 +49,7 @@ await toast.send({
 });
 ```
 
-The light uses the color of the type, or `appearance.accent` if you set one. It follows `appearance.radius` and any of the six positions. It runs once per card. Updating the same ID does not repeat it, and an update in the first moments keeps the light on the new card. With `appearance.motion`, the card keeps that entrance and the light runs around it. In the Studio presets, pass `glow: true` in `design`.
+The light uses the color of the type, or `appearance.accent` if you set one. It follows `appearance.radius` and any of the six positions. It runs once per card. Updating the same ID does not repeat it, and an update in the first moments keeps the light on the new card. With `appearance.motion`, the card keeps that entrance and the light runs around it. `<Toaster appearance={{ glow: true }} />` lights the messages of the server that bring no `appearance`. They get the glass preset with it, unless you add another one.
 
 The light is a canvas next to the card. It removes itself, takes no clicks and is hidden from assistive technology. Browsers without `roundRect` on canvas, and pages in the background, show the card with its usual entrance.
 

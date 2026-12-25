@@ -12,19 +12,21 @@ Each file has version 1, an initial state name and at most 32 states. Each state
 ## Server
 
 ```ts
-import { createJob, liveRoutes } from 'sonner-ssr/live/server';
-import flow from './flow.json';
+import { createJob } from 'sonner-ssr/realtime';
+import exportFlow from './export-flow.json';
 
-const job = createJob(flow);
-job.progress(63);
-job.send('complete');
+const exportJob = createJob(exportFlow);
+exportJob.progress(63);
+exportJob.send('complete');
 ```
 
-Create one job per authorized task and register it before notifying the client. Do not create a shared user job at module scope. The calls above illustrate the export template. For simpler jobs use `const job = toast.live('Preparing report')` from the same entry and finish with `job.success('Ready')` or `job.error('Unavailable')`. Full replacements use `job.update(doc)`, `job.finish(doc)` and `job.dismiss()`.
+Create one job per authorized task and register it before notifying the client. Do not create a shared user job at module scope. The calls above illustrate the export template. For simpler jobs use `const job = live('Preparing report')` from the same entry and finish with `job.success('Ready')` or `job.error('Unavailable')`. Full replacements use `job.update(doc)`, `job.finish(doc)` and `job.dismiss()`.
 
 In a Next.js route, connect the application's own session and permission checks. The following names stand for application functions.
 
 ```ts
+import { liveRoutes } from 'sonner-ssr/realtime';
+
 export const { GET, POST } = liveRoutes({
   origin: process.env.APP_ORIGIN,
   async resolve(request) {
@@ -39,27 +41,26 @@ export const { GET, POST } = liveRoutes({
 
 Set APP_ORIGIN to the trusted public origin including any port, without a trailing slash. The route rejects stale or concurrent commands, checks the active button before calling handle and transitions after success. Throw to decline an action. A button stays valid while progress ticks arrive, and expires when the state or the document changes. Use idempotent business handlers. Worker updates published while handle runs wait until it settles. They apply in order to the state the action left, and are dropped if they no longer fit it. `job.update` is also dropped when the state changed. GET streams the latest full snapshot, then updates and heartbeats. A reader that falls behind skips intermediate snapshots and receives the latest one. After an answer other than 200, such as a 502 during a deploy, the browser opens the stream again with a growing delay for about nine minutes. An address that never opened gets four more tries in fifteen seconds. onError runs once per outage. On reconnect the receiver skips repeated sequence numbers. A card that someone closes stays closed until the state changes or the job finishes. A terminal transition closes the stream. Keep a bounded lifetime for completed jobs.
 
-The default store is an in-process object. For multiple processes or ephemeral servers, persist authorized task state and sequence numbers in your application, serialize updates per task and forward snapshots through shared pub/sub. Use `job.subscribe(frame => socket.send(JSON.stringify(frame)))` with an authorized socket, unsubscribe on disconnection and call `connectSocket(socket, { onAction })` in the browser. If your app opens a new socket after a drop, keep one `createLiveReceiver({ onAction })` instead and pass it every message, so a card that someone closed stays closed. Do not deploy the unauthenticated test fixture or local controls.
+The default store is an in-process object. For multiple processes or ephemeral servers, persist authorized task state and sequence numbers in your application, serialize updates per task and forward snapshots through shared pub/sub. Use `job.subscribe(frame => socket.send(JSON.stringify(frame)))` with an authorized socket, unsubscribe on disconnection and call `connectSocket(socket, { onAction })` in the browser. If your app opens a new socket after a drop, call `connectSocket` again with it. The new connection starts from the latest snapshot, so a card that someone closed and that is still running shows again. Do not deploy the unauthenticated test fixture or local controls.
 
 ## Client
 
 ```tsx
-import 'sonner-ssr/presets.css';
-import { JsonHost } from 'sonner-ssr/json/client';
-import { LiveNotifications } from 'sonner-ssr/live/client';
+'use client';
+import { LiveNotifications } from 'sonner-ssr';
 
-export function Report({ url }: { url: string }) {
-  return <><JsonHost /><LiveNotifications url={url} /></>;
+export function ReportProgress({ jobUrl }: { jobUrl: string }) {
+  return <LiveNotifications url={jobUrl} />;
 }
 ```
 
-Use one host per app. If the layout already mounts the JSON Next Toaster, keep only LiveNotifications here. The URL points at the individual job's GET and POST endpoints. The default client posts only id, seq and event. An optional onAction handles a different transport. Remote URLs and custom handler names must come from trusted designs.
+The card shows in the `Toaster` of the layout, from `sonner-ssr/next` in Next.js or from `sonner-ssr` elsewhere. Removing `LiveNotifications` removes its card while the job runs. The URL points at the individual job's GET and POST endpoints. The default client posts only id, seq and event. An optional onAction handles a different transport. Remote URLs and custom handler names must come from trusted designs.
 
 ## Optional features
 
-- **Smart delivery**. Mount `<Toaster smart scope="opaque-session-id" />` from `sonner-ssr/smart` instead of JsonHost. Send `notify(doc, {scope, group: 'messages', critical: false})` after mount, or use `createSmart({scope})` and dispose it when leaving the session. Only this queue groups messages. Live frames keep their original ordering. Ordinary messages wait while typing, offline or hidden. Critical messages bypass typing and visibility. Pending messages stay in memory by default. See opt-in persistence below. Tab deduplication uses Web Locks, Web Crypto and local storage when available.
-- **Delivery channels**. Configure `createNotifier({email: email(sendMail), push: push(sendPush), slack: webhook('slack', secretUrl)})` from `sonner-ssr/channels`. Call the returned function with a notification and an array of destination names. Pass `{base: 'https://your.site'}` as the second argument so that relative links work outside the browser. Email and push callbacks provide the application transport and recipients. Discord uses webhook('discord', url). Keep credentials on the server. Browser adapters toastChannel and inboxChannel live in sonner-ssr/smart. Inspect per-channel results for failures.
-- **DevTools**. Mount NotificationDevTools from sonner-ssr/devtools in development only. Inspect live JSON, replay with simulated handlers, check contrast, compare titles with the DOM and investigate stale updates or disconnections. Latency includes clock skew.
+- **Queues**. In the browser, `const queue = createQueue({ scope: 'opaque-session-id' })` from `sonner-ssr` shows its messages in the `Toaster` of the page. Send with `queue.send({ type: 'info', title: 'New reply' }, { group: 'messages' })`, and call `queue.dispose()` when leaving the session. Only this queue groups messages. Live frames keep their original ordering. Ordinary messages wait while the person types, is offline or looks at another tab. With `critical: true` they wait only for the connection. Pending messages stay in memory by default. See opt-in persistence below. Tab deduplication uses Web Locks, Web Crypto and local storage when available.
+- **Delivery channels**. Configure `createNotifier({email: email(sendMail), push: push(sendPush), slack: webhook('slack', secretUrl)})` from `sonner-ssr/channels`. Call the returned function with a notification and an array of destination names. Pass `{base: 'https://your.site'}` as the second argument so that relative links work outside the browser. Email and push callbacks provide the application transport and recipients. Discord uses webhook('discord', url). Keep credentials on the server. In the browser, use `toast: ({ notification }) => toast.send(notification)` and `inbox: inboxChannel`, both from `sonner-ssr`. The second one adds the message to the history without showing it. Inspect per-channel results for failures.
+- **DevTools**. Mount `NotificationDevTools` from `sonner-ssr/devtools` in development only. Inspect live JSON, replay with simulated handlers, check contrast, compare titles with the DOM and investigate stale updates or disconnections. Latency includes clock skew.
 - **Designer**. The default local helper selects templates and colors by keyword. To enable model-based design, start the studio with SONNER_DESIGN_URL pointing to a trusted POST endpoint that accepts `{description, image?, example}` and returns a complete flow object. SONNER_DESIGN_TOKEN is optional and stays on the server. Clicking Generate sends the selected image as a data URL. A custom page can provide window.sonnerFlowDesigner instead. Without a provider, use the screenshot prompt with your own agent.
 - **MCP**. Run `npx sonner-ssr mcp` in a project with this build installed. The stdio tools are design_flow, validate_notification, validate_flow, preview_flow and implement_flow. Preview links point to the local studio. The tools return data and never edit the consuming project.
 
@@ -71,10 +72,10 @@ With Flow Studio active, paste an image with Ctrl/⌘ V or open **Design from a 
 
 - For a full vision flow, set `OPENAI_API_KEY` in the studio server environment before running `node build/flow-studio.mjs`. Optionally set `SONNER_DESIGN_MODEL` to a compatible image-capable Responses model. The default is `gpt-4.1`. A configured `SONNER_DESIGN_URL` takes precedence. Do not place keys in site files. The built-in remote adapter disallows generated remote assets and links. Add trusted URLs manually.
 - Without a server provider, browsers offering the multimodal LanguageModel API can extract a single card locally. The browser may download a model on first use. Buttons initially dismiss the card. Rewire them in Nodes. Other browsers offer a prompt to copy to an agent alongside the screenshot.
-- **Templates** includes ten editable demo cards, three workflow examples, eight product examples and personal designs stored in this browser. **Global styles** applies the edited property to every state and exports it in each notification. Animation options include motionMs, distance in pixels and easing. The React export mounts a host and a live receiver. Supply your authorized SSE route as url and initialize the server job with the matching exported flow. Use only one host.
-- For opt-in offline recovery, use `createSmart({scope, persist:true})` or `<Toaster smart persist scope={sessionId} />`. This stores full pending documents in localStorage. Avoid sensitive content. Use an opaque scope unique to the session and call queue.clear() on logout before disposal. Up to 100 pending groups are restored per scope, discarding entries older than 24 hours on restore.
-- For Redis pub/sub, await `redisSubscriber(jobId, dedicatedSubscriber, receive, onError)` before calling `redisPublisher(job, publisher, onError)` from sonner-ssr/live/server with connected node-redis clients. Both return cleanup functions. Use one writer per job and maintain your own durable snapshot for reconnects. Redis pub/sub alone cannot recover missed frames.
-- Bind configured clients with `createNotifier({email: resend(resendClient, from, to), push: webPush(webpush, subscription, 'https://app.example.org/')})` from sonner-ssr/channels. Configure VAPID and trusted destinations on the server. The third argument is the page to open when the notification has no link. With it, browsers with [declarative push](https://www.w3.org/TR/push-api/) show the notification without a service worker, and do not call yours for it. Other browsers send the JSON to your service worker, which reads title, body and optional url. Without it, only the service worker receives the push.
+- **Templates** includes ten editable demo cards, three workflow examples, eight product examples and personal designs stored in this browser. **Global styles** applies the edited property to every state and exports it in each notification. Animation options include motionMs, distance in pixels and easing. The React export mounts a `Toaster` and a live receiver. If your layout has a `Toaster` already, keep only the receiver. Supply your authorized SSE route as url and initialize the server job with the matching exported flow.
+- For opt-in offline recovery, use `createQueue({ scope, persist: true })`. This stores full pending documents in localStorage. Avoid sensitive content. Use an opaque scope unique to the session and call queue.clear() on logout before disposal. Up to 100 pending groups are restored per scope, discarding entries older than 24 hours on restore.
+- For Redis pub/sub, await `redisSubscriber(jobId, dedicatedSubscriber, receive, onError)` before calling `redisPublisher(job, publisher, onError)` from `sonner-ssr/realtime` with connected node-redis clients. Both return cleanup functions. Use one writer per job and maintain your own durable snapshot for reconnects. Redis pub/sub alone cannot recover missed frames.
+- Bind configured clients with `createNotifier({email: resend(resendClient, from, to), push: webPush(webpush, subscription, 'https://app.example.org/')})` from `sonner-ssr/channels`. Configure VAPID and trusted destinations on the server. The third argument is the page to open when the notification has no link. With it, browsers with [declarative push](https://www.w3.org/TR/push-api/) show the notification without a service worker, and do not call yours for it. Other browsers send the JSON to your service worker, which reads title, body and optional url. Without it, only the service worker receives the push.
 
 ### Local vision and visual regression checks
 
@@ -88,7 +89,7 @@ With the local server running, use `npm run test:vision` for a real inference te
 
 ### Other backends
 
-The React 19 client can run without Next.js. A Python, PHP, Java or Go server can send SSE messages to LiveNotifications with a JSON frame containing id, seq, state, sentAt (epoch milliseconds), done and notification. Send each frame as a data line followed by a blank line. Increment seq for each update. The default POST body has id, seq and event. Authenticate and authorize both endpoints. The server must check that the event is a permitted user action in the current state. Only the Next-specific helpers depend on Next.js. The standalone core, JSON parser and flow validation are independent of React. For Vue, Svelte, Angular or plain HTML, import [the standalone Web Component](web.md) from sonner-ssr/web. Select the target frontend before using Copy for AI.
+The React 19 client can run without Next.js. A Python, PHP, Java or Go server can send SSE messages to LiveNotifications with a JSON frame containing id, seq, state, sentAt (epoch milliseconds), done and notification. Send each frame as a data line followed by a blank line. Increment seq for each update. The default POST body has id, seq and event. Authenticate and authorize both endpoints. The server must check that the event is a permitted user action in the current state. Only the Next-specific helpers depend on Next.js. The standalone core, JSON parser and flow validation are independent of React. For Vue, Svelte, Angular or plain HTML, import [the standalone Web Component](web.md) from `sonner-ssr/web`. Select the target frontend before using Copy for AI.
 
 ### Sharing and reusing designs
 

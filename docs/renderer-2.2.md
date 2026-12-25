@@ -1,5 +1,7 @@
 # Sonner SSR 2.2 renderer
 
+> This page describes version 2.2. In 3.0, `toast` and `Toaster` come from `sonner-ssr`.
+
 The client renderer is independent of the external Sonner package. The compatibility path is `sonner-ssr/sonner`. Client publishers and receivers must use the same renderer. No external issue was modified or closed.
 
 ## Using the renderer

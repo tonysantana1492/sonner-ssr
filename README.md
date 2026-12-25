@@ -50,36 +50,93 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>7.6 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>7.9 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
 </table>
 
+## What it does
+
+A Server Action saves something and redirects, and the toast is lost. Sonner SSR carries it to the next page, and lets your server change it, take it back and hear the answer.
+
+<p align="center">
+  <a href="https://tonysantana1492.github.io/sonner-ssr/playground.html"><img src="docs/assets/cards.webp" width="900" alt="A wall of notifications: status messages, progress, photos, a courier map, boarding details, approvals and custom designs"></a>
+</p>
+
+- 🔁 **Messages that survive a redirect.** Signed, short-lived cookies carry them, and static pages stay static. [Quick start](#quick-start)
+- 🧩 **The API of Sonner in the browser.** Change the package name and keep your code. [Coming from Sonner](#coming-from-sonner)
+- 🎨 **Designs as JSON.** Images, avatars, progress, columns and buttons in a validated document that any backend can send. [Cards](#cards)
+- 📡 **Live updates on one card.** Progress, failure, retry and cancel over server-sent events or WebSockets. [Realtime](#realtime)
+- 💬 **Answers that come back.** Reply, approve or fill in a form from the notification. [Agents, forms and Inbox](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/agents.md)
+- 🤖 **Ready for AI agents.** Install the skill, or let an agent design and validate flows through MCP. [Set up with AI](#let-your-ai-do-it)
+
+<p align="center">
+  <img src="docs/assets/answers.webp" width="900" alt="Notifications with Reply, Approve, Accept, Call back and star rating controls">
+</p>
+
 ## Quick start
 
-From a Next.js 16 App Router project with React 19:
+You need the App Router of Next.js 16 with React 19.
 
 ```sh
 npx sonner-ssr init
 ```
 
-This installs the package, adds one receiver to your layout and creates a local signing secret. Restart Next.js, then send a message from any Server Action. It waits for the next page and shows there.
+It installs the package, adds the `Toaster` to your layout and creates a private `SONNER_SSR_SECRET` in `.env.local`. Restart Next.js. In production, set another secret as an environment variable of the server, the same for every replica. Never give it the `NEXT_PUBLIC_` prefix.
+
+By hand it is three steps: `npm install sonner-ssr`, a secret from `openssl rand -hex 32` in `SONNER_SSR_SECRET`, and one `Toaster` in the root layout. There is no stylesheet to import.
+
+```tsx
+// app/layout.tsx
+import { Toaster } from 'sonner-ssr/next';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        {children}
+        <Toaster position="bottom-right" richColors />
+      </body>
+    </html>
+  );
+}
+```
+
+Send a message from any Server Action. It waits for the next page and shows there.
 
 ```ts
+// app/profile/actions.ts
 'use server';
 import { toast } from 'sonner-ssr/server';
 
-export async function save(form: FormData) {
-  await updateProfile(form);
+export async function saveProfile(formData: FormData) {
+  await updateProfile(formData);
   await toast.success('Profile saved', { redirect: '/profile' });
 }
 ```
 
+In the browser it works like Sonner.
+
+```tsx
+// app/profile/copy-link.tsx
+'use client';
+import { toast } from 'sonner-ssr';
+
+export function CopyLink({ profileUrl }: { profileUrl: string }) {
+  async function copyProfileLink() {
+    await navigator.clipboard.writeText(profileUrl);
+    toast.success('Link copied');
+  }
+
+  return <button onClick={copyProfileLink}>Copy link</button>;
+}
+```
+
+That is all most projects need: `toast` and `Toaster`. The import says where the code runs. `sonner-ssr` is the browser, and `sonner-ssr/server` is a Server Action or a Route Handler.
+
 > [!TIP]
 > No install needed to try it: the [playground](https://tonysantana1492.github.io/sonner-ssr/playground.html) sends, changes and takes back messages in your browser, then gives you the code.
-
-Prefer to do it by hand, or not using Next.js? See [Install](#install) and [Vue, Svelte, Angular and plain HTML](#vue-svelte-angular-and-plain-html).
 
 ## Let your AI do it
 
@@ -100,506 +157,416 @@ npx skills add tonysantana1492/sonner-ssr
 
 Then ask for what you want: “show a message after an order is saved”. To get a newer version, run `/plugin update sonner-ssr@sonner-ssr` or `npx skills update`. Prefer not to install anything? [Copy a ready message](https://tonysantana1492.github.io/sonner-ssr/docs/set-up-with-ai.html) and paste it into your assistant.
 
-## Whatever your server needs to say
-
-<p align="center">
-  <a href="https://tonysantana1492.github.io/sonner-ssr/playground.html"><img src="docs/assets/cards.webp" width="900" alt="A wall of notifications: status messages, progress, photos, a courier map, boarding details, approvals and custom designs"></a>
-</p>
-
-- 🔁 **Messages that survive a redirect.** Save, redirect, and the next page shows the message. Signed, short-lived cookies carry it. [Redirects](#redirects-and-async-work)
-- 📡 **Live jobs on one card.** Update, fail, retry or cancel the same notification over SSE or WebSockets. [Live notifications](#live-notifications-and-flows)
-- 🎨 **Designs as JSON.** Images, avatars, progress, columns and buttons in a validated document that any backend can send. [JSON notifications](#server-designed-json-notifications)
-- 💬 **Answers that come back.** Reply, approve or fill in a form from the notification. [Agents, forms and Inbox](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/agents.md)
-- ✨ **Motion included.** State changes animate by default. [Motion](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/motion.md)
-- 🤖 **Ready for AI agents.** Install the skill, or let an agent design and validate flows through MCP. [Set up with AI](#let-your-ai-do-it)
-
-<p align="center">
-  <img src="docs/assets/answers.webp" width="900" alt="Notifications with Reply, Approve, Accept, Call back and star rating controls">
-</p>
-
-## Choose your integration
-
-| What you need | Start here |
-| --- | --- |
-| React toasts, promises, custom JSX and keyboard controls | [React renderer](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/renderer-2.2.md) · `sonner-ssr/sonner` |
-| Next.js Server Actions, signed cookies, redirects and form results | [Next.js setup](#manual-setup) · `sonner-ssr/next` |
-| Vue, Svelte, Angular or plain HTML | [Web Component](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/web.md) · `sonner-ssr/web` |
-| JSON from any backend, including icons, avatars and expandable actions | [Notification schema](#server-designed-json-notifications) · [Backend examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/examples/backends/README.md) |
-| Live jobs, retries and cancellation over SSE or WebSockets | [Flows and transport](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md) · `sonner-ssr/live/server` |
-| Smart queues, offline recovery, cross-tab deduplication, Redis and delivery channels | [Optional features](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md#optional-features) |
-| CSS variables or JSON design tokens | [Theme matching](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/themes.md) · `sonner-ssr/theme` |
-| Animated state changes for JSON notifications | [Motion](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/motion.md) · on by default |
-| Client updates, session history and diagnostics | [Notification center](#updating-a-client-toast) · `sonner-ssr/devtools` |
-
-## Size
-
-| A toast and its viewport | Minified | gzip |
-| --- | ---: | ---: |
-| **Sonner SSR** (`main`, unreleased) | **19.0 kB** | **7.6 kB** |
-| Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
-| React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
-| Sonner 2.0.8 | 34.3 kB | 9.8 kB |
-
-Browser ESM with esbuild and code splitting, React excluded. A `Toaster` with `realtime` loads another 18.1 kB after the page, with the cards and their styles. This measures download size only, not speed or feature parity. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
-
-## Install
-
-[Documentation](https://tonysantana1492.github.io/sonner-ssr/docs/) · [Interactive playground](https://tonysantana1492.github.io/sonner-ssr/playground.html)
-
-From a Next.js 16 App Router project with React 19, run automatic setup.
+## Coming from Sonner
 
 ```sh
-npx sonner-ssr init
+npx sonner-ssr migrate --dry-run
+npx sonner-ssr migrate
 ```
 
-This installs the library, configures a shared server layout and generates a local signing secret if missing. Restart Next.js. Set a private secret separately in production and share it across replicas.
+It changes `sonner` to `sonner-ssr` in the whole project: components, hooks, tests and the `Toaster` of shadcn/ui. Your calls and your theme stay as they are. If a Server Action imports `toast` from `sonner`, it changes nothing and names the file, because server code needs `sonner-ssr/server`. Then `npx sonner-ssr doctor` checks the versions, the secret and that only one component receives the messages of the server. It does not see a second `Toaster` for the browser, so check that you mount one.
 
-Coming from Sonner? Preview with `npx sonner-ssr migrate --dry-run`, then run `npx sonner-ssr migrate`. It moves every import of `sonner` in the project, with the `Toaster` of shadcn/ui, and your theme stays. Review reported redirects, custom wrappers and 1.x bootstrap code manually. Run `npx sonner-ssr doctor` to check package versions, the secret and possible duplicate receivers. These checks inspect conventional layouts and named JSX tags under app or src/app.
+It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, positions, class slots and keyboard shortcuts. Its theme variables work too, such as `--normal-bg`, `--border-radius` and `--success-bg`. Four things differ:
 
-### Manual setup
+- `toast.promise` returns the result of the operation, and rejects when it fails.
+- An update by id keeps what it does not mention. Pass `replace: true` to start clean.
+- `onDismiss` runs when a toast is closed or dismissed, not when someone presses its action or cancel button.
+- It does not share toasts with the `sonner` package. Remove it when nothing imports it.
+
+## Cards
+
+A card has a picture, buttons, progress or your own layout. The same call works on both sides, and the `Toaster` you already have shows it.
+
+```ts
+// In a Server Action
+import { toast } from 'sonner-ssr/server';
+
+await toast.send(
+  {
+    type: 'success',
+    title: 'Order shipped',
+    description: 'It arrives on Thursday',
+    icon: '/images/parcel.svg',
+    actions: [{ type: 'link', label: 'Track order', url: '/orders/42' }],
+  },
+  { redirect: '/orders' },
+);
+```
+
+```ts
+// In a Client Component
+import { toast } from 'sonner-ssr';
+
+await toast.send({ type: 'info', title: 'New version available' });
+```
+
+Draw one in the [playground](https://tonysantana1492.github.io/sonner-ssr/playground.html): write on the card, add pictures, buttons or more steps, press **Send it**, then copy the code or the JSON. A card with the `id` of one that is on the screen updates it, and [the change is animated](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/motion.md).
+
+### The full document
+
+The short form above hides its buttons until the card is opened. Add `behavior: { startExpanded: true }` to show them at once. The full document decides everything: `content` blocks in order, optional `expanded` blocks, `appearance` and `behavior`.
+
+```ts
+import type { NotificationJSON } from 'sonner-ssr';
+
+export const reviewCard: NotificationJSON = {
+  version: 1,
+  id: 'review-42',
+  type: 'info',
+  content: [
+    {
+      kind: 'row',
+      children: [
+        { kind: 'avatar', url: '/avatars/ana.png', alt: 'Ana' },
+        { kind: 'title', text: 'Ana asked for your review' },
+      ],
+    },
+    {
+      kind: 'actions',
+      items: [
+        { type: 'link', label: 'Open', url: '/reviews/42' },
+        { type: 'custom', label: 'Approve', value: 'approve-review' },
+      ],
+    },
+  ],
+  behavior: { sticky: true },
+};
+```
+
+The blocks are `title`, `description`, `text`, `badge`, `icon`, `avatar`, `image`, `progress`, `row`, `column`, `divider`, `spacer`, `expandable` and `actions`. Unknown fields, unsafe URLs, active SVG and documents over 64 KiB are refused. Check one with `parseNotification` from `sonner-ssr/json`, or in your editor with the [JSON Schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json), also at `sonner-ssr/notification.schema.json`.
+
+### Buttons that call your code
+
+`link`, `share` and `download` take a `url`, `copy` takes the text in `value`, and `dismiss` closes the card. They work by themselves. Give any other button a `value`, and register what it does.
+
+```tsx
+'use client';
+import { useEffect } from 'react';
+import { registerActions } from 'sonner-ssr';
+import { approveReview } from './actions';
+
+export function ReviewActions() {
+  useEffect(
+    () =>
+      registerActions({
+        'approve-review': (event) => approveReview(event.id), // The id of the card.
+      }),
+    [],
+  );
+  return null;
+}
+```
+
+Mount it in the layout, so the button works on every page. The browser can send anything, so `approveReview` must check on the server who is asking. Cards of [realtime](#realtime) cannot have a `custom` button. They need a [job](#jobs-with-buttons).
+
+### Look
+
+What a card leaves out comes from its `Toaster`, however the card arrives: theme, position, how many show at once and the close button. `appearance` on the `Toaster` gives a design to the messages of the server and to the cards that bring none. Toasts of `toast.success()` in the browser keep the ordinary look.
+
+```tsx
+<Toaster theme="system" closeButton appearance={{ preset: 'glass', accent: '#0ea5e9' }} />
+```
+
+The presets are `native`, `glass`, `solid`, `minimal`, `compact`, `outline`, `monochrome`, `progress`, `spotlight`, `pressjet` and `interactive`. To take the colors, radius and font of your site, see [themes](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/themes.md).
+
+### Cards that do not fit in a cookie
+
+A card of the server travels in a cookie. As JSON it can have up to 1,760 characters, and the whole message 2,300 bytes, so a drawing or many blocks may not fit. For a larger card, keep it on the server and send its name and variables.
+
+```ts
+// lib/notifications.ts
+import { createServer } from 'sonner-ssr/server';
+import releaseCard from './release-card.json';
+
+export const templates = { release: releaseCard };
+export const { toast } = createServer({ templates });
+```
+
+Give the same map to the layout, `<Toaster templates={templates} />`, and send with `await toast.template('release', { name: 'Ana', projectId: 42 }, { redirect: '/projects' })`. The file uses `{{name}}` in texts and `/projects/{{projectId}}` in URLs. A missing variable is an error. Pages under this layout are dynamic.
+
+## Realtime
+
+Send to a person on any page and in any tab, from any part of your server.
 
 ```sh
-npm install sonner-ssr
+npx sonner-ssr init --realtime
 ```
 
-The renderer has no runtime dependencies beyond your framework peers. [Copy setup or migration instructions for your agent](https://tonysantana1492.github.io/sonner-ssr/docs/set-up-with-ai.html).
+It adds `realtime` to the `Toaster`, an endpoint and this file, where you connect your session. Until you do, it refuses everyone. `npx sonner-ssr doctor --realtime` checks the setup. The page connects when it loads and, if nobody has signed in, stops trying after some seconds. After a sign-in without a full page load, reload it, or pass `realtime={{ sessionKey: session.publicVersion }}` from the layout: it connects again when that value changes.
 
-For signed redirects, generate a secret once.
+```ts
+// sonner.config.ts
+import { defineConfig } from 'sonner-ssr/realtime';
+import { getSession } from './lib/session';
 
-```sh
-openssl rand -hex 32
+export const notifications = defineConfig({
+  async auth(request) {
+    const session = await getSession(request);
+    return session ? { userId: session.userId, sessionKey: session.publicVersion } : null;
+  },
+});
+
+export const notify = notifications.notify;
 ```
 
-Save the random output as `SONNER_SSR_SECRET` in your server environment. Keep it consistent across replicas and private. Never prefix it with `NEXT_PUBLIC_` or pass it to a client component.
+```ts
+import { notify } from '@/sonner.config'; // In the root of the project, outside src.
 
-Add one component to a shared layout. Static pages stay static.
+const exportJob = await notify(userId).loading('Exporting orders');
+await exportJob.progress(60);
+await exportJob.success('Export ready');
+```
+
+Messages stay in the memory of one process by default. With several replicas use Redis Streams, PostgreSQL or a broker of your own. Email, SMS and push can go out with the same call. [Sessions, tenants, groups and brokers](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/realtime.md) · [Amazon SES and SNS](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/aws.md)
+
+### Jobs with buttons
+
+When a button of the card must run something on your server, such as retry, approve or cancel, describe the states and serve the job from a route.
+
+```ts
+import { createJob } from 'sonner-ssr/realtime';
+import exportFlow from './export-flow.json';
+
+const exportJob = createJob(exportFlow);
+exportJob.progress(63);
+exportJob.send('complete');
+```
+
+Draw the states in the [flow designer](https://tonysantana1492.github.io/sonner-ssr/playground.html#flow). The [guide](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md) has the route, the permissions and the browser side. For approvals and forms of an AI agent, with a panel that remembers them, see [agents and Inbox](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/agents.md).
+
+## shadcn/ui, or a wrapper of your own
+
+The wrapper is a Client Component, so it uses the `Toaster` of `sonner-ssr`. One more line in the layout receives the messages of the server.
+
+```tsx
+// components/ui/sonner.tsx
+'use client';
+import { useTheme } from 'next-themes';
+import { Toaster as SonnerToaster, type ToasterProps } from 'sonner-ssr';
+
+export function Toaster(toasterProps: ToasterProps) {
+  const { theme = 'system' } = useTheme();
+  return <SonnerToaster theme={theme as ToasterProps['theme']} {...toasterProps} />;
+}
+```
 
 ```tsx
 // app/layout.tsx
-import { Toaster } from 'sonner-ssr/next';
+import { FlashReceiver } from 'sonner-ssr/next';
+import { Toaster } from '@/components/ui/sonner';
 
-export default function Layout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
         {children}
-        <Toaster richColors closeButton defaults={{ error: { duration: 8000 } }} />
+        <Toaster />
+        <FlashReceiver />
       </body>
     </html>
   );
 }
 ```
 
-Already have a client toaster? Switch its import and all client toast calls to `sonner-ssr/sonner`, then put `<FlashReceiver />` from `sonner-ssr/next` after it in the server layout. Use only one of these two setups.
+Use this pair or the `Toaster` of `sonner-ssr/next`, never both.
 
-Write before redirecting. This example uses a public message suitable for anyone sharing the same browser.
+## Every entry
 
-```ts
-// app/actions.ts
-'use server';
-import { toast } from 'sonner-ssr/server';
+| Entry | Runs in | What it is for |
+| --- | --- | --- |
+| `sonner-ssr` | Browser, React | Toasts, cards, live updates, history |
+| `sonner-ssr/next` | Next.js Server Components | The `Toaster` of the layout |
+| `sonner-ssr/server` | Next.js Server Actions and Route Handlers | Sending messages |
+| `sonner-ssr/realtime` | Any server | Realtime messages and [live jobs](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md) |
+| `sonner-ssr/channels` | Any server | Email, SMS, push, Slack, Discord |
+| `sonner-ssr/json` | Anywhere | Validating and building cards and flows |
+| `sonner-ssr/transport` | Any server | Signed cookies for other frameworks |
+| `sonner-ssr/web` | Browser, no framework | The [custom element](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/web.md) |
+| `sonner-ssr/inbox` | Browser, no framework | The inbox panel |
+| `sonner-ssr/agent` | Any server | Approvals and forms of [AI agents](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/agents.md) |
+| `sonner-ssr/agent/client` | Browser, no framework | The agent panel |
+| `sonner-ssr/devtools` | Browser, React | Diagnostics and card previews |
 
-export async function finishTutorial() {
-  await toast.success('Tutorial complete', { redirect: '/dashboard' });
-}
-```
+`sonner-ssr/notification.schema.json` and `sonner-ssr/flow.schema.json` are the JSON Schemas.
 
-Attach the action to a form with `<form action={finishTutorial}><button type="submit">Finish</button></form>`. The receiver reads the cookie in the browser, so the layout and its pages can stay static. It expires each cookie before handing the message to your adapter. With a [scope](#redirects-and-async-work), the server verifies the message first, and that makes the page dynamic.
+## Other frameworks
 
-## Vue, Svelte, Angular and plain HTML
+### Vue, Svelte, Angular and plain HTML
 
-Import `sonner-ssr/web` in your client and render `<sonner-notifications></sonner-notifications>`. The standalone Web Component includes styles and JSON validation. It works without React or Next.js. Any HTTP backend can return JSON.
+Render `<sonner-notifications></sonner-notifications>` and import `sonner-ssr/web` in the browser. It brings its styles and the validation, and needs neither React nor Next.js.
 
 ```js
 import 'sonner-ssr/web';
-const host = document.querySelector('sonner-notifications');
-host.show({ version: 1, type: 'success', content: [{ kind: 'title', text: 'Saved' }] });
+
+const notifications = document.querySelector('sonner-notifications');
+notifications.show({ version: 1, type: 'success', content: [{ kind: 'title', text: 'Saved' }] });
 ```
 
-Use `host.src = '/api/jobs/receipt'` for server-sent events and action POSTs, or pass WebSocket messages to `host.receive(message.data)`. For plain HTML, serve `dist/web.js` as a browser module. [Framework examples and protocol](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/web.md)
+Any backend that answers with JSON can send the document. For live updates, set `notifications.src = '/api/jobs/receipt'` or pass each WebSocket message to `notifications.receive(message.data)`. Without a bundler, serve `dist/web.js` as a module. [Each framework and the protocol](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/web.md) · [Python, PHP, Go and Laravel examples](https://github.com/tonysantana1492/sonner-ssr/blob/main/examples/backends/README.md)
 
-### Themes and backend demos
+### React without Next.js
 
-To match your application automatically, import `themeNotification` from `sonner-ssr/theme` and call `host.show(themeNotification(doc, host))`. [Supported CSS and JSON tokens](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/themes.md)
-
-Try the [Python, PHP, Go and Laravel examples](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/examples/backends/README.md). Each serves the same Web Component with JSON, SSE progress and expandable actions. From the source checkout, run `npm run build` and `npm run example:backend -- python`, or download the [ready-to-run ZIP](https://tonysantana1492.github.io/sonner-ssr/backends.zip).
-
-## Redirects and async work
+Mount `Toaster` from `sonner-ssr`. `toast`, `toast.send`, `LiveNotifications` and `<Toaster realtime />` work with any backend. For messages after a redirect, write a signed cookie before you redirect, and add `<FlashReceiver />` from `sonner-ssr` beside the `Toaster`.
 
 ```ts
-await toast.redirect('/dashboard', { success: 'Saved' });
+import { createTransport, type Writer } from 'sonner-ssr/transport';
 
-// Or run a mutation and redirect on success.
-await toast.promise(saveProfile(), {
-  success: 'Saved', error: 'Could not save', redirect: '/profile',
+const transport = createTransport({
+  secret: process.env.SONNER_SSR_SECRET ?? '',
+  scope: 'public',
+  secure: process.env.NODE_ENV === 'production',
 });
-```
 
-Use local paths starting with a single slash. The promise helper returns the operation result when no redirect is requested. It queues a failure message and rethrows ordinary errors. Handle expected failures in your action so a response reaches the browser. Next.js control-flow errors propagate. Use `sonner-ssr/actions` for live loading indicators.
-
-## Global realtime notifications (unreleased)
-
-In a Next.js App Router project using this branch, run `npx sonner-ssr init --realtime`, connect your session in `sonner.config.ts`, then run `npx sonner-ssr doctor --realtime`. The generated route denies requests until you implement authentication. The CLI keeps one host and enables realtime on supported layouts.
-
-```ts
-import { notify } from './sonner.config';
-
-await notify(userId).success('Report ready');
-const job = await notify(userId).loading('Exporting');
-await job.progress(60);
-await job.success('Export complete');
-```
-
-For [optional Amazon SES email and SNS delivery](docs/aws.md), configure destinations and preferences once on the server. Then use the defaults or choose channels per call.
-
-```ts
-await notify(userId).via('realtime', 'email', 'sms').success('Report ready');
-```
-
-React and Next.js can use `<Toaster realtime />`. Vue, Svelte, Angular and HTML can use `<sonner-notifications realtime></sonner-notifications>`. All need an authenticated streaming endpoint. Use a verified public session version to share a connection across tabs.
-
-[Setup, tenant isolation, groups, reconnection and brokers](docs/realtime.md). Memory replay is bounded and local to one runtime. For distributed deployments, use Redis Streams, PostgreSQL, your own broker or live-only Redis Pub/Sub.
-
-## Live notifications and flows
-
-Use React 19 with or without Next.js. Any backend can send the JSON documents and SSE frames over HTTP. See [other backends](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md#other-backends) for the wire format. The Next.js cookie and Server Action helpers are optional.
-
-[Flow designer](https://tonysantana1492.github.io/sonner-ssr/playground.html#flow) · [Integration guide](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md) · [Export example](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flow.json)
-
-In the playground, choose **Flow**. Start from an example, drag in blocks, and connect each button to the message that follows it. **Send it** plays the flow, and the file below the canvas is the JSON your server runs. A worker can update the same notification through an authorized SSE endpoint.
-
-```ts
-import { createJob } from 'sonner-ssr/live/server';
-import flow from './flow.json';
-
-const report = createJob(flow);
-// Register the job for this task and owner before publishing updates.
-report.progress(63);
-report.send('complete');
-```
-
-The optional entries cover WebSocket delivery, smart queues, channel adapters, an AI design adapter and development diagnostics. The built-in job runs in a single process. See the guide for authorization and shared storage.
-
-## Server-designed JSON notifications
-
-<details>
-<summary>Mount the receiver, send a JSON document and register templates</summary>
-
-[Guide to your own designs](https://tonysantana1492.github.io/sonner-ssr/docs/your-own-design.html) · [Example](https://tonysantana1492.github.io/sonner-ssr/example.json) · [JSON Schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json)
-
-Mount the JSON receiver once in a shared server layout. It handles ordinary server messages too. Replace any previous Notifications or Studio receiver in that layout.
-
-```tsx
-import 'sonner-ssr/presets.css';
-import { Toaster } from 'sonner-ssr/json/next';
-
-// Inside the layout after children
-<Toaster />
-```
-
-In a Server Action use a downloaded file or construct the notification at runtime.
-
-```ts
-'use server';
-import { toast } from 'sonner-ssr/json/server';
-import notification from './notification.json';
-
-export async function publish() {
-  // Authenticate, authorize and publish first.
-  await toast.send(notification, { redirect: '/projects' });
-}
-
-export async function confirm() {
-  await toast.send({
-    type: 'success',
-    title: 'Published',
-    icon: '<svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" stroke="green" fill="none"/></svg>',
-    actions: [
-      { type: 'link', label: 'Open', url: '/projects' },
-      { type: 'copy', label: 'Copy', value: 'https://example.com/projects' },
-    ],
-  }, { redirect: '/projects' });
+export async function sendSavedMessage(cookieJar: Writer) {
+  await transport.write(cookieJar, 'success', 'Profile saved');
 }
 ```
 
-Set `behavior.startExpanded` to `true` to show the `expanded` blocks immediately. The user can still collapse and reopen the card independently of the stack. The default is collapsed. Set `behavior.pauseOnExpand` to `false` to keep the timer running while open.
+`cookieJar` is a small object over the cookies of your framework. `getAll()` returns `{ name, value }` for each one, including those that you have just set, and `set(name, value, options)` adds one to the response. `secure` must be the same on both sides: over plain HTTP in development, write `<FlashReceiver secure={false} />` too. With a `scope` of your own, read the messages on the server with `transport.read(cookieJar)` and pass them as `deliveries`.
 
-The full v1 format has ordered `content` and optional `expanded` blocks. Combine title, description, text, badge, icon, image, avatar, progress, divider, spacer, row, column, expandable and actions. Use `appearance` for preset, colors, radius, position and mobile overrides. Use `behavior` for duration, grouping, countdown, touch gestures and pause on expand. The schema is also exported as `sonner-ssr/notification.schema.json`. The runtime validates nesting, URLs, SVG and the 64 KiB JSON limit before rendering.
+## API and limits
 
-Use public data only. The transport signs messages but does not encrypt them. Direct designs use reserved metadata chunks (up to 1,760 UTF-16 code units before escaping). The entire serialized event must fit 2,300 bytes. The shared queue can still return null when full. For large designs or long SVG, register the same server-only template map in the layout and writer.
+### Which one to use
 
-```ts
-// notifications.ts
-import { createJsonServer } from 'sonner-ssr/json/server';
-import release from './release.json';
-export const templates = { release };
-export const { toast } = createJsonServer({ templates });
-```
+| What happened | Use |
+| --- | --- |
+| Only the browser knows, such as “Copied” | `toast` from `sonner-ssr` |
+| A Server Action or a Route Handler finished, with or without a redirect | `toast` from `sonner-ssr/server` |
+| A form shows its result on the same page | `createFlash` and `useFlash`. No cookie and no secret |
+| Another part of your server has news for a person | `notify` from your `sonner.config` |
+| It must arrive exactly once | A durable queue of your own. This package does not promise it |
 
-Mount `<Toaster templates={templates} />` from `sonner-ssr/json/next`. Templates stay on the server, so the pages of this layout are dynamic. In the Server Action call `await toast.template('release', { name: 'Ana', projectId: 42 }, { redirect: '/projects' })`. Only the template reference, variables and normal flash fields travel through the signed cookie. Use placeholders like `Hello {{name}}` and `/projects/{{projectId}}` in the file. URL variables are encoded as components. Missing variables are rejected.
+On the server, `toast.promise(saveProfile(), { success: 'Saved', error: 'Could not save', redirect: '/profile' })` runs the operation, sends the message that fits and returns the result. When it fails, it sends the error message and throws again, so catch the failures you expect in your action. Paths of `redirect` are local and start with one slash.
 
-For an action that returns state without redirecting, return the validated object from `parseNotification` in `sonner-ssr/json` and call `showNotification(result)` from `sonner-ssr/json/client` on the client. This uses the mounted JSON receiver and avoids the cookie size limit. A client-only app can mount `JsonHost` from the same client module.
-
-Icons accept `{"url":"/logo.svg"}` or `{"svg":"<svg ...>...</svg>"}`. Inside an icon block put url or svg alongside kind. Use static shapes and presentation attributes. SVG is rendered as an image, with no inline markup injection. Scripts, embedded HTML, external references and style attributes are rejected. Allow data: images in your image CSP only if appropriate. Use trusted public image hosts. Never use URLs, custom handler IDs or values supplied by untrusted users without application-specific validation. Custom actions use the client registry described below.
-
-</details>
-
-## Design a notification
-
-1. Open the [playground](https://tonysantana1492.github.io/sonner-ssr/playground.html) and start from an example.
-2. Write on the card. Add a picture, buttons, a progress bar or more steps, and choose its colour, position, glow and close button.
-3. Press **Send it** to see the real notification, then **Copy** the code for your server.
-
-For a notification with several answers, choose [Flow](https://tonysantana1492.github.io/sonner-ssr/playground.html#flow) and connect the blocks. Agents can also use `npx sonner-ssr mcp` to design and validate flows. [Model and MCP setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md)
-
-## Presets
-
-<details>
-<summary>Give every message the same preset</summary>
-
-To use a preset for every message, replace the layout toaster with this component. Import the optional stylesheet once.
-
-```tsx
-import 'sonner-ssr/presets.css';
-import { Toaster } from 'sonner-ssr/studio';
-
-<Toaster preset="glass" theme="dark" position="bottom-right"
-  mobile="top-center" grouping limit={3} radius={18} />
-```
-
-Presets include native, glass, solid, minimal, compact, outline, monochrome, progress, spotlight, pressjet and interactive. Grouping uses an 800 ms window. The interactive preset stays open until dismissed. Listen for the `sonner-ssr:open` event on window to connect the Open details button. Pass transport options via `server={{ scope }}`. Use the same scope on the writer.
-
-</details>
-
-## Vibrate the phone
-
-Add `haptics` and a phone vibrates when a card arrives and when its news changes. A progress number that ticks stays quiet. Good news is short, an error is three long beats.
-
-```tsx
-<Toaster haptics />
-```
-
-It is off by default and works with the `Toaster` of `sonner-ssr/next`, `sonner-ssr/json/next` and `sonner-ssr/sonner`. In plain HTML write `<sonner-notifications haptics>`. One card can decide for itself: `behavior: { vibrate: true }` in a document, or `toast.error('Payment declined', { haptics: false })` in the browser.
-
-It uses the [Vibration API](https://developer.mozilla.org/docs/Web/API/Navigator/vibrate), so it works in Chrome and other Chromium browsers on Android, once the person has touched the page. Safari does not offer vibration to web pages, so on an iPhone nothing happens. Never make it the only signal.
-
-## Quick actions
-
-<details>
-<summary>Buttons, gestures, handlers and client updates</summary>
-
-In Studio choose a template or enable Quick actions. Rearrange up to six buttons with drag and drop or the arrow controls. Tap the message, hold it or swipe down to expand. Swipe up to collapse or sideways to dismiss. Preview actions are simulated. The exported component executes the configured actions in your application.
-
-```tsx
-import 'sonner-ssr/presets.css';
-import { Toaster } from 'sonner-ssr/studio';
-
-<Toaster preset="glass" quick={{
-  id: 'published', layout: 'expandable', gestures: true, pause: true,
-  actions: [
-    { type: 'link', label: 'Open', value: '/project' },
-    { type: 'copy', label: 'Copy', value: 'https://example.com/project', close: false },
-    { type: 'share', label: 'Share', value: '/project' }
-  ]
-}} />
-```
-
-Send the matching ID from a Server Action. Only messages with matching metadata receive those controls.
+### A form that stays on the page
 
 ```ts
-await toast.success('Project published', { metadata: { studio: 'published' } });
-```
-
-Use `inline`, `icons`, `bottom` or `expandable` for layout. Set `progress` for a countdown, `sticky` for manual dismissal or `image` for a public thumbnail. Vibration depends on browser support. Sharing falls back to clipboard copy when native sharing is unavailable. Downloads depend on browser origin and response headers.
-
-For application actions, use a client component with registered handlers. The action value selects the handler. For example, configure an undo button with value `undo-delete`.
-
-```tsx
-useEffect(() => registerActions({
-  'undo-delete': async event => { await restoreItem(event.metadata?.itemId); }
-}), []);
-```
-
-Import `registerActions` from `sonner-ssr/actions`. Implement restoreItem in your application. Authenticate and authorize every mutation on the server, check expiry and validate identifiers. Client events and stored history are untrusted. Never include secrets in share links or flash messages.
-
-### Updating a client toast
-
-```ts
-import { toast } from 'sonner-ssr/actions';
-
-const id = toast.loading('Publishing');
-toast.progress(id, 'Publishing', 45);
-toast.update(id, {
-  type: 'success', title: 'Published',
-  actions: [{ type: 'share', value: '/project', label: 'Share' }],
-});
-```
-
-Supply progress from your own operation. Mount `NotificationCenter` from `sonner-ssr/center` in the shared layout before the Studio toaster to track Studio deliveries and client updates. Include the presets stylesheet. History defaults to memory. An optional user-specific `storageKey` enables sessionStorage in this tab. Clear it on sign-out. Pass the same `design` to replay the matching controls. History is local and does not synchronize across devices.
-
-</details>
-
-## Pick the delivery path
-
-<details>
-<summary>Compare the paths: form state, sessions, viewports and your own UI</summary>
-
-| Situation | API | Trade-off |
-| --- | --- | --- |
-| Client click | `sonner-ssr/sonner` | No transport needed |
-| Form stays on the same page | Return `createFlash()` and call `useFlash()` | No cookie or secret needed |
-| Action or POST handler redirects | `await toast.success(...)` then `redirect()` in an action or return HTTP 303 in a POST handler | Short-lived browser cookie. Static pages stay static |
-| Background worker or strict once-only requirement | Use a durable server queue | Outside this package's guarantees |
-
-### Same-page form state
-
-```tsx
-// app/validate.ts
+// app/settings/actions.ts
 'use server';
 import { createFlash, type Flash } from 'sonner-ssr';
 
-export async function validate(_: Flash | null, form: FormData) {
-  return String(form.get('name') ?? '').trim()
+export async function checkName(previousFlash: Flash | null, formData: FormData) {
+  return String(formData.get('name') ?? '').trim()
     ? createFlash('success', 'Ready')
     : createFlash('error', 'Enter a name');
 }
 ```
 
 ```tsx
-// app/form.tsx
+// app/settings/name-form.tsx
 'use client';
 import { useActionState } from 'react';
-import { useFlash } from 'sonner-ssr/client';
-import { sonnerAdapter } from 'sonner-ssr/sonner';
-import { validate } from './validate';
+import { useFlash } from 'sonner-ssr';
+import { checkName } from './actions';
 
-export function Editor() {
-  const [state, action] = useActionState(validate, null);
-  useFlash(state, sonnerAdapter());
-  return <form action={action}><input name="name" /><button type="submit">Check</button></form>;
+export function NameForm() {
+  const [flash, submitName] = useActionState(checkName, null);
+  useFlash(flash);
+  return (
+    <form action={submitName}>
+      <input name="name" />
+      <button type="submit">Check</button>
+    </form>
+  );
 }
 ```
 
-### Tenant and session binding
+### Messages of one session
 
-Derive `scope` from **trusted server-side** authentication on both sides of the redirect. Use the same stable, unambiguous value in the action and layout. Never take it from an unchecked form field. Set the scope for the destination session when logging in. Use generic messages for anonymous transitions.
+By default a message is public: anyone who uses the same browser can see it. Give it a `scope`, and only a page with the same scope shows it. Take it from a session that the server has checked, never from the form.
 
-```tsx
-// In your server action, after authenticating and authorizing
-const scope = JSON.stringify([tenant.id, session.id]);
-const { toast } = createServer({ scope, ttl: 20 });
-await toast.info('Changes saved', { toasterId: 'dashboard' });
+```ts
+// In the Server Action
+import { createServer } from 'sonner-ssr/server';
 
-// In the destination layout, derive scope again and render
-<>
-  <Toaster id="dashboard" />
-  <FlashToaster scope={scope} />
-</>
+const { toast } = createServer({ scope: JSON.stringify([tenant.id, session.id]) });
+await toast.info('Changes saved');
 ```
 
-Import `createServer` from `sonner-ssr/server`. Scope is covered by the signature and stays server-side. A receiver with a scope reads cookies on the server, so its page is dynamic. The default scope is public, and the browser reads those messages by itself. Cookies are **readable**, including by other tabs and scripts on your origin. Only send non-sensitive display text.
+In the layout of the destination, write the same value: `<Toaster scope={JSON.stringify([tenant.id, session.id])} />`. The server checks the signature of these messages, so the page is dynamic. Cookies are signed, not hidden: send only text that is not sensitive.
 
-### Community options
+### Your own UI, or another language
 
-```tsx
-import { FlashViewport } from 'sonner-ssr/sonner';
-import { FlashToaster } from 'sonner-ssr/next';
-
-export function Notifications() {
-  return <>
-    <FlashViewport closeButton closeButtonPosition="right"
-      mobileBreakpoint={740} mobile={{ position: 'top-center', visibleToasts: 2 }} />
-    <FlashToaster durations={{ error: 8000, success: 3000 }} dedupeMs={800} />
-  </>;
-}
-```
-
-FlashViewport switches the specified props at the configured breakpoint. The viewport uses mobileOffset up to 600px. Per-event duration overrides per-kind defaults. Content grouping is off by default. Within the configured window it compares type, title, description, metadata in insertion order and toaster ID. Separate submissions get separate delivery IDs.
-
-### Your UI, translations and lifecycle hooks
-
-In a Server Component call `const deliveries = await readFlashes()` from `sonner-ssr/server` or use `createServer({ scope }).read()`. Pass just these deliveries to a Client Component.
+`FlashReceiver` of `sonner-ssr` takes an `adapter` to draw the messages yourself, or a `translate` function to change their text.
 
 ```tsx
 'use client';
-import { FlashReceiver } from 'sonner-ssr/client';
-import { sonnerAdapter } from 'sonner-ssr/sonner';
-import type { Delivery } from 'sonner-ssr/transport';
+import { FlashReceiver } from 'sonner-ssr';
 
-const labels: Record<string, string> = { 'settings.saved': 'Ajustes guardados' };
-export function Receiver({ deliveries }: { deliveries: Delivery[] }) {
-  return <FlashReceiver deliveries={deliveries}
-    adapter={sonnerAdapter({ translate: key => labels[key] ?? key })}
-    onEvent={(event, status) => console.debug(status, event.type)} />;
+const spanish: Record<string, string> = { 'settings.saved': 'Ajustes guardados' };
+
+export function TranslatedMessages({ secure }: { secure: boolean }) {
+  return <FlashReceiver secure={secure} translate={(message) => spanish[message] ?? message} />;
 }
 ```
 
-For public messages, leave `deliveries` out: the receiver reads them in the browser and the page stays static. In development pass `secure={false}`, because cookies have no `__Host-` prefix there.
+Mount it in place of the one of `sonner-ssr/next`, beside a `Toaster` of `sonner-ssr`. `secure` is false in development, where the cookies have another name. For messages with a scope, read them in a Server Component with `readFlashes()` or `createServer({ scope }).read()`, and pass only the result as `deliveries`.
 
-Any synchronous `(event: Flash) => void` can replace the adapter. Render strings as text. Hooks report delivery to the adapter or suppression as a duplicate. They do not observe unrelated Sonner calls, animation completion or actual user attention.
+### More for the Toaster
 
-</details>
+- **Time of each kind.** `durations={{ error: 8000 }}`. The time of a message wins, then `toastOptions.duration`, the one of its kind and `duration`, 4 seconds by default.
+- **Small screens.** `mobile={{ position: 'top-center', visibleToasts: 2 }}` below `mobileBreakpoint`, 600 pixels by default.
+- **Several places.** `<Toaster id="dashboard" />` shows what is sent with `toasterId: 'dashboard'`.
+- **Repeated messages.** `dedupeMs={800}` of `sonner-ssr/next` shows equal messages once in that time. It is off by default.
+- **Vibration.** `haptics` makes a phone vibrate when a card arrives and when its news changes. It is off by default. A card can decide with `behavior: { vibrate: true }`, and a toast with `{ haptics: false }`. It uses the [Vibration API](https://developer.mozilla.org/docs/Web/API/Navigator/vibrate), which works in Chromium browsers on Android once the person has touched the page, and not on iPhone. Never make it the only signal.
 
-## API and limits
+### History and queues
 
-<details>
-<summary>Exports, sizes and defaults</summary>
+`NotificationCenter` from `sonner-ssr` lists the messages of the server, the cards and the realtime updates. It is for Client Components, so give it a file of its own and mount that in the layout, before the `Toaster`.
 
-| Export | Contract |
+```tsx
+'use client';
+import { NotificationCenter } from 'sonner-ssr';
+
+export function MessageHistory() {
+  return <NotificationCenter storageKey="history" />;
+}
+```
+
+The list stays in memory unless you pass a `storageKey`, which keeps it in this tab. `NotificationInbox` keeps it in this browser. It needs a `scope`, an opaque name for each account, and `clearInbox(scope)` from `sonner-ssr/inbox` deletes it when the person signs out. Toasts of `toast.success()` in the browser stay out of both.
+
+`createQueue({ scope })` groups messages and waits while the person types, looks at another tab or has no connection. [More about queues](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md#optional-features)
+
+### Limits
+
+- A title has up to 240 characters and a description 480. A duration goes from 1 to 120,000 ms. IDs use letters, digits, underscores and hyphens, up to 64.
+- `metadata` takes up to 12 plain values, with texts of up to 160 characters. No callbacks, JSX or HTML.
+- A message waits 30 seconds for its page. Change it with `createServer({ ttl })`, from 1 to 300 seconds.
+- One message has room for 2,300 bytes, and a card for 1,760 characters of JSON. A larger one throws. Up to six wait at once, 3,200 bytes in total. When they are full, sending returns `null` and your action goes on.
+- In production, cookies are `Secure`, only for this host and `SameSite=Lax`, so the site needs HTTPS.
+
+## Size
+
+| A toast and its viewport | Minified | gzip |
+| --- | ---: | ---: |
+| **Sonner SSR** (`main`, unreleased) | **19.9 kB** | **7.9 kB** |
+| Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
+| React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
+| Sonner 2.0.8 | 34.3 kB | 9.8 kB |
+
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.0 kB. The first card loads another 16.1 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.2 kB, cards included. A bundler that writes a single file includes all of it from the start, about 26 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+
+## When a message is missing
+
+Delivery is best effort. Tabs share cookies, so usually the first one that is active shows the message. The browser needs JavaScript. See [Security](https://github.com/tonysantana1492/sonner-ssr/blob/main/SECURITY.md).
+
+| You see | What to check |
 | --- | --- |
-| `sonner-ssr` or `/core` | `createFlash(type, title, options?, ttlSeconds?)`, `isFlash(value, now?)`, plain types. No React dependency. |
-| `/transport` | `createTransport({ secret, scope, ttl?, secure? })` returns async `write(jar, type, title, options?)` and `read(jar)`. Cookie jars must expose pending writes through getAll. |
-| `/server` | `createServer(config?)`, `readFlashes()`, `toast.success/error/info/warning(title, options?)` resolving to the toast ID or null if full. Next.js only. |
-| `/next` | `Notifications` mounts the viewport and receiver. `FlashToaster` alone accepts server config, durations and dedupeMs. |
-| `/client` | `FlashReceiver`, `useFlash(event, adapter, options?)` and `createInbox()` for manual consumption. |
-| `/sonner` | `toast`, `Toaster`, `useSonner`, `sonnerAdapter`, `SonnerReceiver` and optional `FlashViewport`. |
+| `toast from 'sonner-ssr' runs in the browser` | Server code imports it from `sonner-ssr/server` |
+| Nothing after the redirect | `await` the call. Check the secret, the scope, the host, HTTPS and that less than 30 seconds passed |
+| It shows only after a reload | The page did not render again. After a `fetch` to a Route Handler, call `router.refresh()` |
+| Every message shows twice | Mount one `Toaster`, and no `FlashReceiver` beside the one of `sonner-ssr/next` |
+| `toast.send` on the server throws `Design too large for a cookie` or `Notification exceeds 2300 bytes` | Use [a template](#cards-that-do-not-fit-in-a-cookie) |
+| The title and the description show without the design | The code of the cards did not load in five seconds. The page sends a `sonner-ssr:diagnostic` event. In the browser, `toast.send` does this for the short form, and that message stays out of the history. With a full document it rejects |
+| A page became dynamic | `scope`, `secret` and `templates` read cookies on the server. Without them the page stays static |
 
-- Titles up to 240 JS string units, descriptions up to 480. Duration 1–120,000 ms. IDs and toaster IDs use letters, digits, underscores or hyphens, up to 64 characters.
-- Metadata accepts up to 12 scalar entries with identifier keys. Strings are limited to 160 characters. No callbacks, JSX, nested objects or HTML rendering.
-- TTL defaults to 30 seconds, range 1–300. Each request sees up to six pending flash cookies and a 3,200-byte aggregate budget. A full queue returns null, so the business action can still redirect. Individual messages over 2,300 serialized UTF-8 bytes throw RangeError. Parallel HTTP responses cannot coordinate this limit. Avoid large batches.
-- Client deduplication stores up to 128 keys per receiver. The grouping window is 0–60,000 ms. For action state use fresh IDs for separate submissions.
-- Production defaults to Secure, host-only cookies with Path=/ and SameSite=Lax. Use HTTPS. Custom transport defaults to secure even in development.
-
-</details>
-
-## Delivery, caching and troubleshooting
-
-<details>
-<summary>What delivery guarantees, and what to check when a message is missing</summary>
-
-Delivery is best effort. Each event gets its own cookie. Tabs share cookies. Usually the first active receiver consumes the event. Concurrent tabs can race, and a failed adapter can lose a consumed message. Expired and invalid messages are ignored. The adapter needs browser JavaScript. Cookies can be replayed until expiry. See [Security](SECURITY.md).
-
-- **Missing toast** — mount one viewport before the receiver, check the same host, secret, scope, HTTPS and expiry on both requests. Await the write before redirecting. Only write inside Server Actions or Route Handlers.
-- **Static and dynamic pages** — public messages keep a page static. A `scope`, a `secret` of its own or JSON `templates` on the receiver read cookies on the server and make it dynamic. The receiver looks for messages when the page loads, when the address changes and when an action ends. After a background fetch to a Route Handler, call router.refresh(). Do not cache personalized results.
-- **Two messages** — use a single receiver. Keep the viewport mounted across navigation. Repeated text may represent distinct actions. Enable dedupeMs only where grouping is desirable.
-- **Strict CSP** — the bridge emits no script tags. Your framework and renderer still control their own script and style policy.
-
-</details>
+A strict content security policy needs nothing special for scripts. The styles of toasts and cards are `<style>` elements, and an SVG icon is a `data:` image.
 
 ## Compatibility
 
 The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router and React 19.3.1. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
 
-## Upgrading to 2.2
-
-<details>
-<summary>Moving from the external Sonner package</summary>
-
-The `sonner-ssr/sonner` path now exposes our own client renderer. It does not share a store with the external Sonner package. `npx sonner-ssr migrate` updates the viewport, the publishers and the shadcn/ui wrapper. Remove the old dependency once no imports remain. Review custom Sonner APIs before migrating. For example, the client promise helper returns the operation result and rethrows failures.
-
-[Renderer options and regression report](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/renderer-2.2.md)
-
-The React client entry supports Sonner 2.0.8 method names, custom JSX, action and cancel buttons, per-toast positions, class slots, swipe directions and keyboard shortcuts. The global viewport follows an open modal so its polite live region stays accessible. Use `hotkey={[]}` to disable Alt+T.
-
-The theme variables of Sonner work here, such as `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius` and `--success-bg`. An update by id keeps what it does not mention. Pass `replace: true` to start clean. `onDismiss` runs when the toast is closed or dismissed, not when its action or cancel button is pressed.
-
-`toast.promise` returns an awaitable handle with `.id` and `.unwrap()`. Dismissal callbacks receive the toast object. `toast.getHistory()` keeps the last 100 ID, type and text summaries and excludes JSX and callbacks. Use `toast.getToasts()` for full active entries. Stacks start collapsed. Hover or tap to open them. Set `expand={true}` to keep the visible stack open. Mouse drags select text.
-
-</details>
-
-## Migrating from 1.x
-
-Replace the old `Toaster`, client `toast` and `useSonner` imports with imports from `sonner-ssr/sonner`. Remove `ToasterServerRegister`, bundled styles and references to `self.__toasts`. Add the server receiver and move redirect notifications to awaited calls from `/server`. Version 2 ships ESM only. See [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/CHANGELOG.md) and [contributing](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/CONTRIBUTING.md).
+Coming from 2.x? The [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/main/CHANGELOG.md) has a table with the old names and their replacements. `npx sonner-ssr doctor` lists the old imports and components in your project, and the type check finds the rest.
 
 ## Run the playground
 
@@ -614,7 +581,7 @@ npm run build
 npm run studio:live
 ```
 
-For the standalone Studio file, run `node scripts/portable-studio.mjs` after the build. See [local vision setup](https://github.com/tonysantana1492/sonner-ssr/blob/v2.5.1/docs/flows.md#local-vision-and-visual-regression-checks).
+For the standalone Studio file, run `node scripts/portable-studio.mjs` after the build. See [local vision setup](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md#local-vision-and-visual-regression-checks).
 
 ### Next.js redirect demo
 

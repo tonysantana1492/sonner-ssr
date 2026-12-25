@@ -121,6 +121,6 @@ Both streaming paths also accept standalone v1 notification documents. Only fram
 - `host.receive(frame)` accepts JSON strings and objects. It returns false for stale frames.
 - A frame in the same state that changes only words or percentages updates the card in place. Focus, clicks and the open section survive. A card that someone closes returns with the next state or the result.
 - Reading time stops while the tab is hidden and while the pointer is on any card of the stack.
-- The standalone bundle favors compact error messages. Use parseNotification from sonner-ssr/json and parseFlow from sonner-ssr/flow for detailed authoring errors. Standard status marks use compact vector paths. Custom SVG artwork is preserved.
+- The standalone bundle favors compact error messages. Use `parseNotification` and `parseFlow` from `sonner-ssr/json` for detailed authoring errors. Standard status marks use compact vector paths. Custom SVG artwork is preserved.
 
 Run `npm run build`, `npm ci --prefix tests/web --ignore-scripts` and `npm run test:web` with Chromium installed for Playwright. The test packs the library, typechecks a clean consumer and mounts HTML, Vue, Svelte and Angular clients.

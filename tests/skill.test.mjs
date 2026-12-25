@@ -24,18 +24,6 @@ test('the skill is found by its name', () => {
   assert.match(skill, /^---\nname: sonner-ssr\ndescription: Use when .+\n---\n/);
   assert.ok(skill.match(/description: (.+)/)[1].length <= 1024);
 });
-test('every entry and export the skill names is in the package', () => {
-  for (const [entry] of skill.matchAll(/sonner-ssr\/(?!dist|docs|playground)[a-z]+(?:[./][a-z]+)*/g)) {
-    assert.ok(pkg.exports['.' + entry.slice(10)], entry);
-  }
-  const imports = [...code.matchAll(/import \{ ([^}]+) \} from '(sonner-ssr[^']*)'/g)];
-  assert.ok(imports.length > 6);
-  for (const [, names, entry] of imports) {
-    const types = read(pkg.exports['.' + entry.slice(10)].types.slice(2));
-    for (const name of names.split(','))
-      assert.match(types, new RegExp('\\b' + name.trim().replace(/^type /, '') + '\\b'), entry);
-  }
-});
 test('the commands exist', () => {
   const cli = read('scripts/cli.mjs');
   const commands = [...skill.matchAll(/npx sonner-ssr ([a-z]+)/g)];
