@@ -855,3 +855,146 @@ test('init does not add a second Toaster next to one that loads on demand or has
     assert.doesNotMatch(app.layout(), /<Toaster/);
   }
 });
+
+const secret = { '.env.local': 'SONNER_SSR_SECRET=' + 'a'.repeat(64) };
+const html = (imports, inside) =>
+  `${imports}\nexport default function Layout({ children }) {\n  return <html><body>{children}${inside}</body></html>;\n}\n`;
+const nextToaster = html("import { Toaster } from 'sonner-ssr/next';", '<Toaster />');
+const emptyPage = 'export default function Page() {\n  return null;\n}\n';
+
+test('several root layouts, each with its Toaster, are ready', (t) => {
+  const app = project(t, nextToaster, {
+    ...secret,
+    'app/(shop)/layout.tsx': nextToaster,
+    'app/(shop)/page.tsx': emptyPage,
+    'app/(admin)/layout.tsx': nextToaster,
+    'app/(admin)/admin/page.tsx': emptyPage,
+  });
+  rmSync(join(app.cwd, 'app/layout.tsx'));
+  for (const command of ['doctor', 'init']) {
+    const result = app.run(command);
+    assert.equal(result.status, 0, command + result.stdout + result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /duplicate/);
+  }
+  // One of them without it.
+  writeFileSync(join(app.cwd, 'app/(admin)/layout.tsx'), html('', ''));
+  assert.match(app.run('init').stderr, /\(admin\)/);
+});
+
+test('Toasters in several places need one receiver per page', (t) => {
+  const own = "'use client';\nimport { Toaster } from 'sonner-ssr';\nexport default () => <Toaster id=\"board\" />;\n";
+  const app = project(t, nextToaster, {
+    ...secret,
+    'app/page.tsx': emptyPage,
+    'app/board/page.tsx': own,
+    'app/other/page.tsx': own,
+  });
+  for (const command of ['doctor', 'init', 'migrate']) {
+    const result = app.run(command);
+    assert.equal(result.status, 0, command + result.stdout + result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /Add FlashReceiver/);
+  }
+  assert.equal(app.layout(), nextToaster);
+  // Two in one layout get one receiver.
+  const two = html("import { Toaster } from 'sonner';", '<Toaster /><Toaster id="canvas" />');
+  const other = project(t, two, { ...secret, 'app/page.tsx': emptyPage });
+  assert.equal(other.run('migrate').status, 0);
+  assert.equal(other.layout().match(/<FlashReceiver \/>/g).length, 1);
+  assert.equal(other.run('doctor').status, 0);
+});
+
+test('realtime at an address of the project is not missing', (t) => {
+  const layout = html(
+    "import { Toaster } from 'sonner-ssr/next';",
+    "<Toaster realtime={{ url: '/api/notifications' }} />",
+  );
+  const app = project(t, layout, {
+    ...secret,
+    'app/page.tsx': emptyPage,
+    'app/api/notifications/route.ts':
+      "import { notifications } from '../../../sonner.config';\nexport const GET = notifications.GET;\n",
+    'sonner.config.ts': 'export const notifications = defineConfig({ auth: (request) => user(request) });\n',
+  });
+  for (const args of [['doctor'], ['doctor', '--realtime'], ['init', '--realtime']]) {
+    const result = app.run(...args);
+    assert.equal(result.status, 0, args.join(' ') + result.stdout + result.stderr);
+  }
+  assert.ok(!existsSync(join(app.cwd, 'app/api/sonner-ssr')));
+  // Another server can answer there.
+  rmSync(join(app.cwd, 'app/api'), { recursive: true });
+  rmSync(join(app.cwd, 'sonner.config.ts'));
+  assert.equal(app.run('doctor').status, 0);
+  assert.equal(app.run('init', '--realtime').status, 0);
+  assert.ok(!existsSync(join(app.cwd, 'app/api')));
+  // Turned off by hand.
+  writeFileSync(join(app.cwd, 'app/layout.tsx'), layout.replace(/realtime=.*?\}\}/, 'realtime={false}'));
+  const off = app.run('init', '--realtime');
+  assert.equal(off.status, 1);
+  assert.match(off.stderr, /realtime=\{false\}/);
+});
+
+test('a Toaster of Sonner that a file passes on is not joined by another one', (t) => {
+  for (const [ui, layout] of [
+    ["export { toast, Toaster } from 'sonner';\n", html("import { Toaster } from '../ui';", '<Toaster />')],
+    ["export * from 'sonner';\n", html("import { Toaster as Viewport } from '../ui';", '<Viewport />')],
+    ['', html("const Toaster = dynamic(() => import('sonner').then((module) => module.Toaster));", '<Toaster />')],
+  ]) {
+    const app = project(t, layout, { ...secret, 'ui.ts': ui, 'app/page.tsx': emptyPage });
+    const result = app.run('init');
+    assert.equal(result.status, 1, ui + result.stdout);
+    assert.match(result.stderr, /migrate/);
+    assert.equal(app.layout(), layout);
+    const moved = app.run('migrate');
+    assert.equal(moved.status, 0, ui + moved.stdout + moved.stderr);
+    assert.match(app.layout(), /<FlashReceiver \/>/);
+    assert.equal(app.run('doctor').status, 0, ui);
+  }
+});
+
+test('the Toaster of pages/_app says nothing about the App Router', (t) => {
+  const app = project(t, html('', ''), {
+    ...secret,
+    'app/page.tsx': emptyPage,
+    'pages/_app.tsx':
+      "import { Toaster } from 'sonner-ssr';\nexport default ({ Component }) => <><Component /><Toaster /></>;\n",
+  });
+  assert.equal(app.run('init').status, 0);
+  assert.match(app.layout(), /import \{ Toaster \} from 'sonner-ssr\/next'/);
+});
+
+test('baseUrl alone also resolves the imports of the project', (t) => {
+  const layout = html("import { Toaster } from 'components/ui/sonner';", '<Toaster />');
+  const app = project(t, layout, {
+    ...secret,
+    'tsconfig.json': '{ "compilerOptions": { "baseUrl": "." } }',
+    'app/page.tsx': emptyPage,
+    'components/ui/sonner.tsx':
+      "'use client';\nimport { Toaster as Sonner } from 'sonner';\nexport const Toaster = (props) => <Sonner {...props} />;\n",
+  });
+  const result = app.run('migrate');
+  assert.doesNotMatch(result.stdout, /by hand/);
+  assert.match(app.layout(), /<FlashReceiver \/>/);
+});
+
+test('the secret is the one that Next.js reads', (t) => {
+  const long = 'b'.repeat(40);
+  for (const [text, status] of [
+    ['SONNER_SSR_SECRET=short # ' + long, 1],
+    ['SONNER_SSR_SECRET=' + long + '\nSONNER_SSR_SECRET=short', 1],
+    ['SONNER_SSR_SECRET=short\nSONNER_SSR_SECRET=' + long, 0],
+    ['SONNER_SSR_SECRET: ' + long, 0],
+    ['SONNER_SSR_SECRET="' + long + '" # mine', 0],
+    ['SONNER_SSR_SECRET=$OTHER_VERY_LONG_VARIABLE_NAME_THAT_IS_MISSING', 1],
+    ['OTHER=' + long + '\nSONNER_SSR_SECRET=${OTHER}', 0],
+    ["export SONNER_SSR_SECRET='" + long + "'", 0],
+  ]) {
+    const app = project(t, nextToaster, { 'app/page.tsx': emptyPage, '.env.local': text + '\n' });
+    assert.equal(app.run('doctor').status, status, text);
+  }
+});
+
+test('a layout with Windows line endings keeps them', (t) => {
+  const app = project(t, html('', '').replaceAll('\n', '\r\n'), { ...secret, 'app/page.tsx': emptyPage });
+  assert.equal(app.run('init').status, 0);
+  assert.doesNotMatch(app.layout(), /[^\r]\n/);
+});
