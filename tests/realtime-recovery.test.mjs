@@ -227,7 +227,8 @@ test('PostgreSQL keeps the order of a recipient and links the updates of one bat
 test('PostgreSQL rejects only the update it cannot store', async () => {
   const { broker, batches } = await writes((_, value) => {
     // Such as a value that a trigger of the application refuses.
-    if (value.includes('bad')) throw Object.assign(Error('unsupported Unicode escape'), { code: '22P05' });
+    // The value also has random ids, where the letters alone can appear.
+    if (value.includes('"id":"bad"')) throw Object.assign(Error('unsupported Unicode escape'), { code: '22P05' });
   });
   const results = await Promise.allSettled(
     ['fine', 'bad', 'also fine'].map((id, i) => broker.publish('u' + i, { id, seq: 1 })),
