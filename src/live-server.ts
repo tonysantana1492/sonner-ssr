@@ -401,13 +401,13 @@ export function redisPublisher(
   // Every frame is a full snapshot, so a slow Redis only needs the last one.
   let next: Frame | undefined, busy: Promise<void> | undefined;
   async function drain() {
-    // A client that throws at once would otherwise end this before `busy` is set.
-    await null;
     for (let frame = next; frame; frame = next) {
       next = undefined;
       try {
         await client.publish(channel, JSON.stringify(frame));
       } catch (error) {
+        // A client that throws at once would otherwise end this before `busy` is set.
+        await null;
         onError(error);
       }
     }

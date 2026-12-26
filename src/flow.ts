@@ -57,14 +57,15 @@ function record(x: unknown, fields?: string[]) {
 }
 export function parseFlow(input: unknown): Flow {
   const raw = typeof input === 'string' ? input : JSON.stringify(input);
-  if (!raw || new TextEncoder().encode(raw).length > 262144)
+  if (!raw) invalid();
+  if (new TextEncoder().encode(raw).length > 262144)
     invalid(typeof __SONNER_WEB__ === 'undefined' ? 'Maximum flow size is 256 KiB' : undefined);
   const f: Flow = JSON.parse(raw);
   record(f, ['$schema', 'version', 'initial', 'states']);
   record(f.states);
   if (
     f.version !== 1 ||
-    typeof (f.$schema ?? '') !== 'string' ||
+    (f.$schema !== undefined && !(typeof f.$schema === 'string' && f.$schema.trim())) ||
     !validName(f.initial) ||
     !Object.hasOwn(f.states, f.initial) ||
     Object.keys(f.states).length > 32

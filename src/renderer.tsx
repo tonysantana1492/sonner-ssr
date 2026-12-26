@@ -1,6 +1,7 @@
 'use client';
-import { media } from './media.js';
+import { media, news } from './media.js';
 import {
+  Component,
   createContext,
   isValidElement,
   useImperativeHandle,
@@ -20,7 +21,7 @@ import { adopt } from './adopt.js';
 import css from './renderer-css.js';
 // Do not import client.ts here. The receiver would reach the first download of every application.
 import { loadCards, setDefaults, type Appearance } from './card-loader.js';
-import { buzz, news } from './haptics.js';
+import { failed } from './outcome.js';
 import type { MessageInput, NotificationJSON } from './json.js';
 import type { RealtimeOption } from './realtime-stream.js';
 import { useRealtime } from './use-realtime.js';
@@ -115,8 +116,16 @@ type Memory = {
   quiet?: number | undefined;
   time?: { version: number; ms: number; left: number } | undefined;
   card?: { shown?: unknown };
+  /** The name of the button that had the focus when this toast went to another place. */
+  focused?: string | null | undefined;
+  /** A card looks again at who uses the stack. */
+  look?: () => void;
+  /** Where a person can drag it to close it. */
+  swipe?: Side[];
 };
 export const Felt = createContext<Memory | null>(null);
+/** True while a tap keeps the whole stack open. */
+export const Reading = createContext(false);
 type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: Memory };
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
@@ -136,6 +145,7 @@ export interface ToasterProps {
     | 'duration'
     | 'haptics'
     | 'invert'
+    | 'toasterId'
     | 'unstyled'
   >;
   invert?: boolean;
@@ -176,6 +186,7 @@ export interface ToasterProps {
 // The server and the first render of the browser see this one.
 const empty: Item[] = [];
 let items: Item[] = [],
+  open = empty,
   serial = 0;
 const listeners = new Set<() => void>();
 function subscribe(fn: () => void) {
@@ -188,6 +199,8 @@ function publish(next: Item[]) {
   // CSS can open a dialog without a DOM change, so look again when a card arrives.
   if (next.length > items.length) scan();
   items = next;
+  // The ones on their way out are not in it, as in Sonner.
+  open = next.filter((item) => !item.removed);
   for (const fn of listeners) fn();
 }
 /** Ask every open card for its place again. */
@@ -204,16 +217,17 @@ const history = new Map<ID, ToastT>();
 const scalar = (value: Content) => (typeof value === 'string' || typeof value === 'number' ? value : undefined);
 // Cards of toast.send whose code is still on its way. A later toast or dismiss with the same id takes them out.
 const pending = new Map<ID, unknown>();
+// As in Sonner, an empty id is no id.
+const named = (id?: ID) => (id === '' ? undefined : id) ?? 'auto-' + ++serial;
 const send = (type: Kind) => (title: Content, options?: ToastOptions | null, jsx?: ReactNode) => {
   const opts = options ?? {};
-  const version = ++serial,
-    id = opts.id ?? 'auto-' + version;
+  const id = named(opts.id),
+    version = ++serial;
   // An update keeps its place and whatever it does not mention.
   const old = items.find((x) => x.id === id && !x.removed);
   const kept = !opts.replace && !old?.replace && old;
   const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? { born: version } };
   pending.delete(id);
-  history.delete(id);
   history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
   if (history.size > 100) history.delete(history.keys().next().value ?? id);
   const all = old ? items.map((x) => (x === old ? next : x)) : [next, ...items.filter((x) => x.id !== id)];
@@ -256,7 +270,7 @@ function promise<T>(
   operation: PromiseLike<T> | (() => PromiseLike<T>),
   { loading, success, error, description, signal, finally: complete, ...opts }: PromiseOptions<T> = {},
 ) {
-  const id = opts.id ?? 'auto-' + ++serial;
+  const id = named(opts.id);
   const run = {};
   runs.set(id, run);
   if (loading != null)
@@ -293,10 +307,9 @@ function promise<T>(
     try {
       const value = await (typeof operation === 'function' ? operation() : operation);
       settled = true;
+      const problem = failed(value);
       if (isValidElement(value)) await finish('success', value, value);
-      else if (value instanceof Error) await finish('error', error, value);
-      else if (value && typeof value === 'object' && 'ok' in value && !value.ok && 'status' in value)
-        await finish('error', error, 'HTTP error! status: ' + value.status);
+      else if (problem) await finish('error', error, problem);
       else await finish('success', success, value);
       return value;
     } catch (reason) {
@@ -304,8 +317,8 @@ function promise<T>(
       if (settled) console.error(reason);
       try {
         await finish('error', error, reason);
-      } catch (failure) {
-        console.error(failure);
+      } catch (e) {
+        console.error(e);
         abort();
       }
       throw reason;
@@ -327,12 +340,12 @@ export const toast = Object.assign(send('message'), {
   loading: send('loading'),
   message: send('message'),
   custom(render: (id: ID) => React.ReactElement, opts: ToastOptions = {}) {
-    const id = opts.id ?? 'auto-' + ++serial;
+    const id = named(opts.id);
     return send('message')(undefined, { ...opts, id }, render(id));
   },
   /** Show a card, or update the one with its id. Its code loads the first time. Rejects when the card is not valid. */
   async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
-    const id: ID = card.id ?? 'auto-' + ++serial;
+    const id = named(card.id);
     const turn = {};
     pending.set(id, turn);
     let failure: unknown;
@@ -347,7 +360,8 @@ export const toast = Object.assign(send('message'), {
   },
   getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
-  getToasts: () => items.filter((x) => !x.removed),
+  /** From the oldest to the newest. */
+  getToasts: () => [...open].reverse(),
   subscribe(fn: (type: Kind | 'dismiss', id: ID) => void) {
     observers.add(fn);
     return () => {
@@ -362,15 +376,11 @@ export const toast = Object.assign(send('message'), {
     return id ?? 'all';
   },
 });
+const useItems = (read: () => Item[]) => useSyncExternalStore(subscribe, read, () => empty);
 export function useSonner() {
-  return {
-    toasts: useSyncExternalStore(
-      subscribe,
-      () => items,
-      () => empty,
-    ),
-  };
+  return { toasts: useItems(() => open) };
 }
+const homeOf = (item: Item) => item.toasterId || undefined;
 const icons = {
   message: null,
   success: '✓',
@@ -385,17 +395,70 @@ function renderContent(value: Content) {
 function classes(...names: (string | undefined)[]) {
   return names.filter(Boolean).join(' ');
 }
+const label = (el: Element) => el.getAttribute('aria-label') || el.textContent;
+const interactive = 'button,a,input,textarea,select,summary,[contenteditable]';
+/** An update can replace the button in use, and a new position or a dialog the whole toast. The focus follows. */
+class Follow extends Component<{
+  node: RefObject<HTMLElement | null>;
+  felt: Memory;
+  lost(): void;
+  children: ReactNode;
+}> {
+  /** The element in use, or nothing when only the ones inside of the toast count. */
+  active(inside?: boolean) {
+    const node = this.props.node.current;
+    const active = (node?.getRootNode() as Document | undefined)?.activeElement;
+    return inside && !node?.contains(active as Node) ? null : active;
+  }
+  name() {
+    const active = this.active(true);
+    return active && label(active);
+  }
+  find(name?: string | null) {
+    const active = this.active();
+    // Someone else took it.
+    if (name == null || (active && active !== document.body)) return;
+    const keys = Array.from(
+      this.props.node.current?.querySelectorAll<HTMLElement>(':is(' + interactive + '):not(.qa-ghost *,[inert] *)') ??
+        [],
+    );
+    // The same button, or the one that cannot do harm. Another in its place could take a second press.
+    const next =
+      keys.find((key) => label(key) === name) ?? keys.find((key) => key.matches('.qa-toggle')) ?? keys.at(-1);
+    if (next) next.focus({ preventScroll: true });
+    else this.props.lost();
+  }
+  override componentDidMount() {
+    this.find(this.props.felt.focused);
+    this.props.felt.focused = undefined;
+  }
+  override getSnapshotBeforeUpdate() {
+    return this.name();
+  }
+  override componentDidUpdate(_: unknown, __: unknown, name?: string | null) {
+    this.find(name);
+  }
+  override componentWillUnmount() {
+    this.props.felt.focused = this.name();
+  }
+  override render() {
+    return this.props.children;
+  }
+}
+/** The keyboard is on the list itself, after the hotkey, or on one of its toasts. */
+export const inUse = (stack: Element) =>
+  stack.matches(':focus-visible') || !!stack.querySelector('li:not([inert]) :focus-visible');
 // The names of our own entrances. Other animations on a card belong to the application.
 const entrance = /^(ssr-|transform$|opacity$)/;
 type Running = Animation & Partial<CSSAnimation & CSSTransition>;
 type PointerEventOf = { clientX: number; clientY: number };
-const interactive = 'button,a,input,textarea,select,summary,[contenteditable]';
 function Notice({
   item,
   options,
   index,
   theme,
   waiting,
+  reading,
   edge,
   back,
 }: {
@@ -405,6 +468,7 @@ function Notice({
   back: RefObject<HTMLElement | null>;
   index: number;
   waiting: boolean;
+  reading: boolean;
   item: Item;
   options: ToasterProps;
   theme: string | undefined;
@@ -412,6 +476,7 @@ function Notice({
   const ref = useRef<HTMLLIElement>(null);
   const drag = useRef<{ x: number; y: number; at: number } | null>(null);
   const resume = useRef<(() => void) | undefined>(undefined);
+  const held = useRef(reading);
   function reset(node: HTMLElement) {
     drag.current = null;
     node.style.translate = node.style.userSelect = '';
@@ -425,6 +490,7 @@ function Notice({
   const dismissible = item.dismissible !== false;
   const { card } = item;
   const swipe = options.swipeDirections ?? (card ? ['left', 'right'] : [edge, 'left', 'right']);
+  item.felt.swipe = swipe;
   const vertical = swipe.includes('top') || swipe.includes('bottom');
   function direction(e: PointerEventOf) {
     const x = e.clientX - (drag.current?.x ?? 0),
@@ -433,6 +499,7 @@ function Notice({
     const side = flat ? (x < 0 ? 'left' : 'right') : y < 0 ? 'top' : 'bottom';
     return { flat, by: swipe.includes(side) ? (flat ? x : y) : 0 };
   }
+  const lost = () => back.current?.focus({ preventScroll: true });
   // The browser takes the focus from a toast that leaves. Without this it would end on the page.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when it leaves.
   useLayoutEffect(() => {
@@ -442,7 +509,7 @@ function Notice({
       const active = document.activeElement;
       // The hotkey focuses the list, which keeps the focus while it has more toasts.
       if (active && (active === stack ? !stack.querySelector('li:not([data-removed=true])') : node?.contains(active)))
-        back.current?.focus({ preventScroll: true });
+        lost();
     };
     if (item.removed) leave();
     return () => {
@@ -476,10 +543,11 @@ function Notice({
     // A card mounts again when it returns from the queue or a dialog opens. That is not news.
     if (item.felt.cue === cue) return;
     item.felt.cue = cue;
-    if (data.haptics ?? options.haptics) buzz(item.type);
+    // Few pages ask for it, so its code is not in the first download.
+    if (data.haptics ?? options.haptics) import('./haptics.js').then((x) => x.buzz(item.type)).catch(() => {});
   }, [cue, item.felt]);
   // As in Sonner, 0 is the same as nothing.
-  const ms = item.duration || defaults?.duration || options.durations?.[item.type] || options.duration || 4000;
+  const ms = +(item.duration || defaults?.duration || options.durations?.[item.type] || options.duration || 4000);
   useEffect(() => {
     const node = ref.current;
     if (item.removed || waiting || !node || !Number.isFinite(ms) || item.type === 'loading') return;
@@ -504,16 +572,7 @@ function Notice({
     function sync() {
       stop();
       // A click leaves focus on its button. Only keyboard focus on another card holds this one.
-      if (
-        document.hidden ||
-        node?.matches(':focus-within') ||
-        // The hotkey moves the focus to the list itself.
-        stack.matches(':focus-visible') ||
-        stack.querySelector('li:not([inert]) :focus-visible') ||
-        hover ||
-        pressed
-      )
-        return;
+      if (document.hidden || held.current || node?.matches(':focus-within') || inUse(stack) || hover || pressed) return;
       start = performance.now();
       // A longer wait overflows the timer of the browser, which would then fire at once.
       timer = window.setTimeout(() => expire(item, 'time'), Math.min(time.left, 2 ** 31 - 1));
@@ -525,29 +584,35 @@ function Notice({
     document.addEventListener('visibilitychange', sync, { signal });
     stack.addEventListener('focusin', sync, { signal });
     stack.addEventListener('focusout', sync, { signal });
-    const enter = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') {
-        hover = true;
-        stop();
-      }
-    };
-    const leave = () => {
-      hover = false;
+    const up = () => {
+      pressed = false;
       sync();
     };
-    const down = () => {
-      pressed = true;
-      stop();
-    };
-    const up = () => {
-      if (pressed) {
-        pressed = false;
+    stack.addEventListener(
+      'pointerenter',
+      (e) => {
+        hover ||= e.pointerType !== 'touch';
         sync();
-      }
-    };
-    stack.addEventListener('pointerenter', enter, { signal });
-    stack.addEventListener('pointerleave', leave, { signal });
-    node.addEventListener('pointerdown', down, { signal });
+      },
+      { signal },
+    );
+    stack.addEventListener(
+      'pointerleave',
+      () => {
+        hover = false;
+        sync();
+      },
+      { signal },
+    );
+    // A finger on one toast holds its neighbours too.
+    stack.addEventListener(
+      'pointerdown',
+      () => {
+        pressed = true;
+        stop();
+      },
+      { signal },
+    );
     window.addEventListener('pointerup', up, { signal, capture: true });
     window.addEventListener('pointercancel', up, { signal, capture: true });
     window.addEventListener('blur', up, { signal });
@@ -558,129 +623,142 @@ function Notice({
     };
   }, [item, ms, waiting]);
   // A card that leaves while focused reports no blur. Look again whenever the stack changes.
-  useEffect(() => resume.current?.());
+  useEffect(() => {
+    held.current = reading;
+    resume.current?.();
+    item.felt.look?.();
+  });
   const icon =
     item.icon === undefined
       ? options.icons?.[item.type] === undefined
         ? icons[item.type]
         : options.icons[item.type]
       : item.icon;
-  return (
-    <li
-      ref={ref}
-      data-sonner-toast=""
-      data-styled={!(item.jsx || data.unstyled)}
-      data-own={(!card && !!(item.jsx || data.unstyled)) || undefined}
-      data-sonner-theme={theme}
-      data-testid={item.testId}
-      data-invert={data.invert ?? options.invert}
-      data-back={index > 0}
-      data-removed={!!item.removed}
-      data-waiting={waiting || undefined}
-      inert={waiting || !!item.removed}
-      aria-live={item.felt.quiet === item.version ? 'off' : undefined}
-      onPointerDown={(e) => {
-        if (
-          !dismissible ||
-          !swipe.length ||
-          (item.type === 'loading' && !item.jsx) ||
-          (e.pointerType === 'mouse' && (card || e.button)) ||
-          !e.isPrimary ||
-          !(e.target instanceof Element) ||
-          e.target.closest(interactive) ||
-          !e.currentTarget.contains(e.target)
-        )
-          return;
-        drag.current = { x: e.clientX, y: e.clientY, at: e.timeStamp };
-        e.target.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        if (!drag.current) return;
-        // The page already has a selection that this movement extends.
-        if (e.pointerType === 'mouse' && getSelection()?.toString()) return reset(e.currentTarget);
-        const { flat, by } = direction(e);
-        e.currentTarget.style.userSelect = 'none';
-        e.currentTarget.style.translate = flat ? by + 'px' : '0 ' + by + 'px';
-      }}
-      onPointerUp={(e) => {
-        const start = drag.current;
-        if (!start) return;
-        const { flat, by } = direction(e);
-        reset(e.currentTarget);
-        const far = Math.abs(by);
-        // A quick flick is enough. The distances are those of Sonner, but a tap that slips is not a swipe.
-        if (far >= 45 || (far > 15 && far / (e.timeStamp - start.at) > 0.11)) {
-          if (flat) e.currentTarget.style.translate = by < 0 ? '-120%' : '120%';
-          expire(item);
-        }
-      }}
-      onPointerCancel={(e) => reset(e.currentTarget)}
-      onLostPointerCapture={(e) => drag.current && reset(e.currentTarget)}
-      data-toast-id={item.id}
-      data-type={item.type}
-      data-rich-colors={item.richColors ?? options.richColors}
-      className={classes(
-        defaults?.className,
-        item.className,
-        slot('toast'),
-        slot(item.type === 'message' ? 'default' : item.type),
-      )}
-      style={
-        {
-          '--depth': index,
-          touchAction: vertical ? 'none' : undefined,
-          ...defaults?.style,
-          ...item.style,
-        } as CSSProperties
-      }
-      onKeyDown={(e) => {
-        if (dismissible && e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node))
-          expire(item);
-      }}
+  const description = !!item.description && (
+    <div
+      data-description=""
+      className={classes(slot('description'), defaults?.descriptionClassName, item.descriptionClassName)}
     >
-      <Felt value={item.felt}>
-        {item.jsx ?? (
-          <>
-            {icon != null && icon !== false && (
-              <span
-                key={item.type}
-                data-icon=""
-                aria-hidden="true"
-                className={classes(slot('icon'), item.type === 'loading' ? slot('loader') : undefined)}
-              >
-                {icon}
-              </span>
-            )}
-            <div data-content="" className={slot('content')}>
-              <div data-title="" className={slot('title')}>
-                {renderContent(item.title)}
-              </div>
-              {item.description != null && (
-                <div
-                  data-description=""
-                  className={classes(slot('description'), defaults?.descriptionClassName, item.descriptionClassName)}
+      {renderContent(item.description)}
+    </div>
+  );
+  return (
+    <Follow node={ref} felt={item.felt} lost={lost}>
+      <li
+        ref={ref}
+        data-sonner-toast=""
+        data-styled={!(item.jsx || data.unstyled)}
+        data-own={(!card && !!(item.jsx || data.unstyled)) || undefined}
+        data-sonner-theme={theme}
+        data-testid={item.testId}
+        data-invert={data.invert ?? options.invert}
+        data-back={index > 0}
+        data-removed={!!item.removed}
+        data-waiting={waiting || undefined}
+        inert={waiting || !!item.removed}
+        aria-live={item.felt.quiet === item.version ? 'off' : undefined}
+        onPointerDown={(e) => {
+          if (
+            !dismissible ||
+            !swipe.length ||
+            (item.type === 'loading' && !item.jsx) ||
+            (e.pointerType === 'mouse' && (card || e.button)) ||
+            !e.isPrimary ||
+            !(e.target instanceof Element) ||
+            e.target.closest(interactive) ||
+            !e.currentTarget.contains(e.target)
+          )
+            return;
+          drag.current = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+          e.target.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current) return;
+          // The page already has a selection that this movement extends.
+          if (e.pointerType === 'mouse' && getSelection()?.toString()) return reset(e.currentTarget);
+          const { flat, by } = direction(e);
+          e.currentTarget.style.userSelect = 'none';
+          e.currentTarget.style.translate = flat ? by + 'px' : '0 ' + by + 'px';
+        }}
+        onPointerUp={(e) => {
+          const start = drag.current;
+          if (!start) return;
+          const { flat, by } = direction(e);
+          reset(e.currentTarget);
+          const far = Math.abs(by);
+          // A quick flick is enough. The distances are those of Sonner, but a tap that slips is not a swipe.
+          if (far >= 45 || (far > 15 && far / (e.timeStamp - start.at) > 0.11)) {
+            if (flat) e.currentTarget.style.translate = by < 0 ? '-120%' : '120%';
+            expire(item);
+          }
+        }}
+        onPointerCancel={(e) => reset(e.currentTarget)}
+        onLostPointerCapture={(e) => drag.current && reset(e.currentTarget)}
+        data-toast-id={item.id}
+        data-type={item.type}
+        data-rich-colors={item.richColors ?? options.richColors}
+        className={classes(
+          defaults?.className,
+          item.className,
+          slot('toast'),
+          slot(item.type === 'message' ? 'default' : item.type),
+        )}
+        style={
+          {
+            '--depth': index,
+            touchAction: vertical ? 'none' : undefined,
+            ...defaults?.style,
+            ...item.style,
+          } as CSSProperties
+        }
+        onKeyDown={(e) => {
+          if (!dismissible || e.key !== 'Escape' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node))
+            return;
+          // The dialog that holds the toast stays open.
+          e.preventDefault();
+          expire(item);
+        }}
+      >
+        <Felt value={item.felt}>
+          <Reading value={reading}>
+            <>
+              {icon != null && icon !== false && (
+                <span
+                  key={item.type}
+                  data-icon=""
+                  aria-hidden="true"
+                  className={classes(slot('icon'), item.type === 'loading' ? slot('loader') : undefined)}
                 >
-                  {renderContent(item.description)}
+                  {icon}
+                </span>
+              )}
+              {item.jsx ?? (
+                <div data-content="" className={slot('content')}>
+                  <div data-title="" className={slot('title')}>
+                    {renderContent(item.title)}
+                  </div>
+                  {description}
                 </div>
               )}
-            </div>
-            {button('cancel')}
-            {button('action')}
-            {dismissible && (data.closeButton ?? options.closeButton) && (
-              <button
-                type="button"
-                data-close-button=""
-                className={slot('closeButton')}
-                aria-label={data.closeButtonAriaLabel ?? 'Dismiss notification'}
-                onClick={() => expire(item)}
-              >
-                {options.icons?.close ?? '×'}
-              </button>
-            )}
-          </>
-        )}
-      </Felt>
-    </li>
+              {item.jsx && description}
+              {button('cancel')}
+              {button('action')}
+              {!item.jsx && dismissible && (data.closeButton ?? options.closeButton) && (
+                <button
+                  type="button"
+                  data-close-button=""
+                  className={slot('closeButton')}
+                  aria-label={data.closeButtonAriaLabel ?? 'Close toast'}
+                  onClick={() => expire(item)}
+                >
+                  {options.icons?.close ?? '×'}
+                </button>
+              )}
+            </>
+          </Reading>
+        </Felt>
+      </li>
+    </Follow>
   );
 }
 // A modal can make every sibling of its portal inert, including a global live region.
@@ -700,14 +778,16 @@ function scan() {
         el.getClientRects().length &&
         getComputedStyle(el).visibility === 'visible',
     );
-  if (next === modal) return;
-  modal = next;
-  // CSS alone can close it. Its box then goes away without a DOM change.
-  size?.disconnect();
-  if (next && window.ResizeObserver) {
-    size = new ResizeObserver(scan);
-    size.observe(next);
+  if (next !== modal) {
+    modal = next;
+    // CSS alone can close it. Its box then goes away without a DOM change.
+    size?.disconnect();
+    if (next && window.ResizeObserver) {
+      size = new ResizeObserver(scan);
+      size.observe(next);
+    }
   }
+  // Also for the same dialog, because its page can have replaced what is inside.
   for (const fn of hosts) fn();
 }
 const opens = (n: Node) => n instanceof Element && (n.matches(dialogs) || n.querySelector(dialogs));
@@ -750,15 +830,32 @@ function watch(fn: () => void) {
 function useModalHost(scoped: boolean) {
   const anchor = useRef<HTMLSpanElement>(null);
   // True when the open dialog already holds this viewport.
-  const [host, setHost] = useState<Element | boolean>(false);
+  const [host, setHost] = useState<{ node: Element } | boolean>(false);
   useEffect(() => {
     if (scoped) return;
-    const update = () => setHost(modal?.contains(anchor.current) || modal || false);
-    const stop = watch(update);
-    update();
-    return stop;
+    let node: Element | undefined;
+    const update = () => {
+      if (!modal || modal.contains(anchor.current)) {
+        node = undefined;
+        setHost(!!modal);
+        return;
+      }
+      // Headless UI closes a dialog when a press comes from outside of its panel.
+      const parent = modal.querySelector('[id^="headlessui-dialog-panel"]') ?? modal;
+      if (node?.parentNode !== parent) {
+        // An element of our own, because React fails when the page removes one of the elements that it drew.
+        node ??= Object.assign(document.createElement('ssr-host'), { style: 'display:contents' });
+        parent.append(node);
+        // A new object also for the same element, so that its lists return to the top layer.
+        setHost({ node });
+      }
+    };
+    return watch(update);
   }, [scoped]);
-  return { anchor, held: !scoped && host };
+  const node = typeof host === 'object' ? host.node : undefined;
+  // By now React has moved the toasts out of it.
+  useEffect(() => () => node?.remove(), [node]);
+  return { anchor, held: !scoped && host, host: scoped ? undefined : node };
 }
 
 /** False on the server, before the first effect and without a query. */
@@ -777,57 +874,65 @@ function useMedia(query: string | false) {
   }, [query]);
   return matches;
 }
-const hotkey = ['altKey', 'KeyT'];
+const combination = ['altKey', 'KeyT'];
 export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, ...rest }: ToasterProps) {
   const compact = useMedia(!!mobile && '(max-width: ' + mobileBreakpoint + 'px)');
-  const props = { ...rest, ...(compact && mobile) };
+  // As in Sonner, an empty id is no id.
+  const { id, ...props } = { ...rest, ...(compact && mobile) };
+  const home = id || undefined;
   // A receiver of the same commit runs after this and finds them.
   useLayoutEffect(() => {
     if (appearance) loadCards().catch(() => {});
-    return setDefaults(props.id, { ...props, appearance });
+    return setDefaults(home, { ...props, appearance });
   });
   useRealtime(realtime);
-  const { anchor, held } = useModalHost(props.id !== undefined);
-  const host = held === true ? false : held;
-  const { toasts } = useSonner();
+  const { anchor, held, host } = useModalHost(home !== undefined);
+  const toasts = useItems(() => items);
   const position = props.position ?? 'bottom-right';
   const edge = (offset: Insets | undefined, fallback: number, side: string) => {
     const value = typeof offset === 'object' ? (offset[side as Side] ?? fallback) : (offset ?? fallback);
-    return typeof value === 'number' ? value + 'px' : value;
+    // CSS cannot compare a plain 0 with another length.
+    return typeof value === 'number' || value === '0' ? value + 'px' : value;
   };
   const dark = useMedia(props.theme === 'system' && '(prefers-color-scheme: dark)');
   // A dialog can transform, animate or clip what it holds. The top layer keeps the place of the viewport.
   const lifted = props.popover || held;
-  const placed = useRef(host);
-  const moved = placed.current !== host;
+  const placed = useRef(held);
+  const moved = placed.current !== held;
   useEffect(() => {
-    placed.current = host;
-  }, [host]);
+    placed.current = held;
+  });
   const list = useRef<HTMLOListElement>(null);
+  // The toast that has the focus stays, whatever comes after it.
+  const [kept, setKept] = useState<string>();
+  const keep = (el: Element | null) => setKept(el?.closest<HTMLElement>('[data-toast-id]')?.dataset.toastId);
   const back = useRef<HTMLElement>(null);
   useEffect(() => {
-    const id = props.id;
-    mounts.set(id, (mounts.get(id) ?? 0) + 1);
+    mounts.set(home, (mounts.get(home) ?? 0) + 1);
     return () => {
-      const count = (mounts.get(id) ?? 1) - 1;
+      const count = (mounts.get(home) ?? 1) - 1;
       if (count) {
-        mounts.set(id, count);
+        mounts.set(home, count);
         return;
       }
-      mounts.delete(id);
+      mounts.delete(home);
       const cutoff = serial;
       queueMicrotask(() => {
-        if (!mounts.has(id)) publish(items.filter((x) => x.toasterId !== id || x.version > cutoff));
+        if (!mounts.has(home)) publish(items.filter((x) => homeOf(x) !== home || x.version > cutoff));
       });
     };
-  }, [props.id]);
+  }, [home]);
+  const { hotkey = combination } = props;
+  const keys = hotkey.join('+').replace(/Key|Digit/g, '');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an application often writes the list again in each render.
   useEffect(() => {
-    const keys = props.hotkey ?? hotkey;
-    if (!keys.length) return;
+    if (!keys) return;
     const focus = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !keys.every((k) => e.code === k || e.key === k || Reflect.get(e, k) === true)) return;
-      // Toasts can be at several positions. Each press goes to the next one.
-      const lists = Array.from(list.current?.parentElement?.children ?? []).filter((x) => x.childElementCount);
+      if (e.defaultPrevented || !hotkey.every((k) => e.code === k || e.key === k || Reflect.get(e, k) === true)) return;
+      // Toasts can be at several positions, and in other Toasters with the same keys. Each press goes to the next one.
+      const lists = Array.from(document.querySelectorAll('.ssr-live>ol')).filter(
+        (x) => x.childElementCount && x.parentElement?.dataset.keys === list.current?.parentElement?.dataset.keys,
+      );
       const next = lists[(lists.findIndex((x) => x.contains(document.activeElement)) + 1) % lists.length];
       if (!next) return;
       e.preventDefault();
@@ -835,7 +940,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     };
     document.addEventListener('keydown', focus);
     return () => document.removeEventListener('keydown', focus);
-  }, [props.hotkey]);
+  }, [keys]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new list node replaces the ref when its key or portal parent changes.
   useImperativeHandle(props.ref, () => list.current as HTMLElement, [position, host]);
   const [opened, setOpened] = useState<HTMLOListElement | null>(null);
@@ -851,7 +956,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [opened]);
-  const scoped = toasts.filter((item) => item.toasterId === props.id);
+  const scoped = toasts.filter((item) => homeOf(item) === home);
   const places = new Map(scoped.map((item) => [item, item.place?.()]));
   const where = (item: Item) => places.get(item)?.position ?? item.position ?? position;
   const positions = new Set([position, ...scoped.map(where)]);
@@ -859,7 +964,9 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     const [y = 'bottom', x = 'right'] = place.split('-');
     let depth = 0;
     const placed = scoped.filter((item) => where(item) === place);
-    const visible = placed.filter((item, i) => i < Math.max(1, places.get(item)?.limit ?? props.visibleToasts ?? 3));
+    const visible = placed.filter(
+      (item, i) => i < Math.max(1, places.get(item)?.limit ?? props.visibleToasts ?? 3) || String(item.id) === kept,
+    );
     // React of the app loses its state when it unmounts, so what was on screen waits hidden. Cards keep their own.
     const drawn = placed.filter((item) => visible.includes(item) || (item.jsx && !item.place && item.felt.shown));
     return (
@@ -876,8 +983,12 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           // Grid siblings share an anchor, so removing one never jumps the rest.
           const layout = (resize = false) => {
             let y = 0;
+            // The browser puts a toast that is not as wide as the list at the side where text starts.
+            const side = { center: 0.5, right: 1 }[x] ?? 0,
+              start = +(getComputedStyle(el).direction === 'rtl');
             for (const card of el.children as HTMLCollectionOf<HTMLElement>) {
               if (card.inert) continue;
+              card.style.setProperty('--x', (side - start) * (el.clientWidth - card.offsetWidth) + 'px');
               // A resizing sibling is already animated. Following it with another
               // transition makes the cards overlap until that transition catches up.
               const offset = y + 'px';
@@ -945,7 +1056,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           expire(front);
         }}
         data-close={props.closeOnHover === false ? 'always' : 'hover'}
-        data-toaster-id={props.id}
+        data-toaster-id={home}
         data-sonner-toaster=""
         // React Aria hides the page behind its modals, except what says this.
         data-react-aria-top-layer="true"
@@ -974,6 +1085,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           <Notice
             index={item.removed || !visible.includes(item) ? index : depth++}
             waiting={!visible.includes(item)}
+            reading={opened?.dataset.place === place}
             // A toast that reuses the id of one on its way out is another one, without its swipe.
             key={item.felt.born}
             item={item}
@@ -986,16 +1098,30 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
       </ol>
     );
   });
-  const keys = (props.hotkey ?? hotkey).join('+').replace(/Key|Digit/g, '');
   // It is there before the first toast, or a screen reader would miss the first one of a new position.
   const view = (
     <section
       className="ssr-live"
+      data-keys={keys}
       aria-label={props.customAriaLabel ?? (props.containerAriaLabel ?? 'Notifications') + (keys && ' ' + keys)}
       aria-live="polite"
       aria-relevant="additions text"
       onFocus={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) back.current = e.relatedTarget as HTMLElement | null;
+        // It is empty when the browser gives the focus back, as after a visit to another tab.
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
+          back.current = e.relatedTarget as HTMLElement;
+        keep(e.target);
+      }}
+      onBlur={(e) =>
+        keep(
+          // Where the focus goes, or what is pressed, because Safari does not give it to a button. When the person goes
+          // to another window, it stays.
+          e.relatedTarget ?? e.currentTarget.querySelector('li:active') ?? document.activeElement,
+        )
+      }
+      onKeyDown={(e) => {
+        // MUI closes its dialog also when a toast already used the key.
+        if (e.key === 'Escape' && e.defaultPrevented) e.stopPropagation();
       }}
     >
       {lists}

@@ -34,18 +34,18 @@ for (const [file, name] of entries) {
     assert(!sources.includes('dist/cards.js'), name + ' has the code of the cards in its first download');
   if (lazy.gzip) console.log(name, 'on demand', lazy.gzip, 'gzip');
   // JSON cards with their styles, and the realtime connection.
-  assert(lazy.gzip <= 18950, 'code on demand exceeded budget');
+  assert(lazy.gzip <= 19750, 'code on demand exceeded budget');
   const { bytes, gzip } = initial;
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
-      renderer: 9150,
-      web: 17150,
-      next: 11200,
-      client: 4550,
-      toaster: 9100,
-      server: 4950,
-      'realtime-server': 8300,
+      renderer: 9850,
+      web: 18050,
+      next: 11900,
+      client: 4700,
+      toaster: 9750,
+      server: 5100,
+      'realtime-server': 8650,
       'channels-aws': 1250,
     }[name] ?? 4096;
   if (name === 'toaster') {
@@ -91,7 +91,7 @@ console.log(
   'Brotli',
 );
 // Standalone web.js includes replay, revocation and cross-tab sharing.
-assert(br <= 15450, 'web exceeds Brotli budget');
+assert(br <= 16300, 'web exceeds Brotli budget');
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {

@@ -24,6 +24,8 @@
   position: fixed;
   z-index: 999999999;
   display: grid;
+  /* A toast with its own width does not make the others wider. */
+  grid-template-columns: 100%;
   align-items: start;
   list-style: none;
 
@@ -88,6 +90,7 @@
   overflow-wrap: anywhere;
 }
 .ssr-native > li:not([data-own]) {
+  left: var(--x);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -136,6 +139,14 @@
 .ssr-native :where(li:not([data-own])) [data-content] {
   min-width: 0;
   flex: 1;
+}
+/* The buttons go below when the words would not fit beside them. */
+.ssr-native [data-styled='true'] {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.ssr-native [data-styled='true'] [data-content] {
+  flex: 1 1 5rem;
 }
 .ssr-native :where(li:not([data-own])) [data-title] {
   font-weight: 600;
@@ -202,6 +213,7 @@
   order: var(--close-order);
   border: 0;
   background: none;
+  min-width: 24px;
   font: 20px system-ui;
   cursor: pointer;
   color: inherit;
@@ -221,11 +233,6 @@
   }
   .ssr-native[data-x-position] > li[data-own] {
     justify-self: stretch;
-  }
-  /* The buttons go below when the words would not fit beside them. */
-  .ssr-native [data-styled='true'] {
-    flex-wrap: wrap;
-    justify-content: flex-end;
   }
   .ssr-native [data-styled='true'] [data-content] {
     flex: 1 1 9rem;

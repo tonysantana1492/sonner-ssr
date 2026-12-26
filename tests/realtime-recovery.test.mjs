@@ -1017,7 +1017,9 @@ test('a stream checks its session while updates never stop', async () => {
     async () => ({
       query: async () => {},
       end: async () => {},
-      on: (type, fn) => type === 'notification' && (wake = fn),
+      on(type, fn) {
+        if (type === 'notification') wake = fn;
+      },
     }),
     'test',
   );

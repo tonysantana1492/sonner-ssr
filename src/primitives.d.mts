@@ -6,3 +6,4 @@ export const symbols: Record<ActionType, string>;
 export const shapes: Record<Kind, [string, string, number]>;
 export function execute(action: JsonAction, event: Flash): Promise<string | undefined>;
 export function designStyle(d: Design): Record<string, string>;
+export function tall(card: HTMLElement, set: (tall: boolean) => void, gap?: number): () => void;

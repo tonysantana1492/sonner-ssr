@@ -67,6 +67,19 @@ export async function execute(action, event) {
   if (window.dispatchEvent(request)) throw Error('Action not connected');
   await request.detail.result;
 }
+/** Tell whether a card has more content than fits on the screen, now and when it changes. */
+export function tall(card, set, gap = 72) {
+  const check = () => set(card.scrollHeight > Math.max(160, innerHeight - gap)),
+    sizes = window.ResizeObserver && new ResizeObserver(check);
+  // What is inside goes on growing when the card itself no longer can.
+  for (const el of [card, ...card.children]) sizes?.observe(el);
+  addEventListener('resize', check);
+  check();
+  return () => {
+    sizes?.disconnect();
+    removeEventListener('resize', check);
+  };
+}
 export const shapes = {
   success: ['M21 11v1a9 9 0 1 1-5-8M8 11l4 4L22 4', 'none', 2],
   info: ['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v.2M10 11h2v6h2', 'none', 2],

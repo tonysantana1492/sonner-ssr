@@ -1,8 +1,8 @@
 'use client';
 import { createElement as h, useContext, useState, useRef, useEffect } from 'react';
 
-import { Felt, toast } from './renderer.js';
-import { paths, safeUrl, execute, shapes } from './primitives.mjs';
+import { Felt, inUse, Reading, toast } from './renderer.js';
+import { paths, safeUrl, execute, shapes, tall } from './primitives.mjs';
 export const actionIcon = (key) =>
   h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: paths[key] }));
 export function statusIcon(type) {
@@ -32,24 +32,34 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
   // Read here and not from the state, because React can repeat a render that it did not finish.
   const { expanded, notice, busy, done } = memory.view;
   const put = (change) => memory.render?.((memory.view = { ...memory.view, ...change })),
-    setExpanded = (expanded) => put({ expanded });
+    setExpanded = (expanded) => {
+      // What closes would take the focus with it.
+      if (!expanded && root.current.querySelector('.fold')?.matches(':focus-within'))
+        root.current.querySelector('.qa-toggle').focus({ preventScroll: true });
+      put({ expanded });
+    };
   const [holding, hold] = useState(false);
   const [hover, setHover] = useState(false),
     [focus, setFocus] = useState(false);
   const [away, setAway] = useState(false),
-    [listed, setListed] = useState(false);
+    [details, setDetails] = useState(false),
+    [long, setLong] = useState(false);
+  // A tap opened the stack to read it.
+  const reading = useContext(Reading);
   const root = useRef(null),
     gesture = useRef({});
   // An update gets its own reading time, even inside the same state.
   const time = event.duration ?? 4000;
   if (memory.shown?.event !== event) memory.shown = { event, left: time, count: (memory.shown?.count ?? 0) + 1 };
   const fold = (quick.layout ?? 'expandable') === 'expandable',
-    paused = away || holding || hover || focus || listed || busy || (fold && expanded && quick.pause !== false);
+    paused =
+      away || holding || hover || focus || busy || reading || details || (fold && expanded && quick.pause !== false);
   useEffect(() => {
     if (preview || paused || quick.sticky) return;
     const card = memory.shown,
       start = Date.now(),
-      timer = setTimeout(close, card.left, true);
+      // A longer wait overflows the timer of the browser, which would then fire at once.
+      timer = setTimeout(close, Math.min(card.left, 2 ** 31 - 1), true);
     return () => {
       clearTimeout(timer);
       card.left -= Date.now() - start;
@@ -60,7 +70,17 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
     const stack = root.current?.closest('[data-sonner-toaster]') ?? root.current,
       stop = new AbortController(),
       on = (target, name, fn) => target?.addEventListener(name, fn, { signal: stop.signal }),
-      check = () => setAway(document.hidden);
+      release = () => hold(false),
+      // An update or a neighbour that leaves can take the focus and the open details without an event.
+      check = () => {
+        const card = root.current;
+        if (!card) return;
+        setAway(document.hidden);
+        setFocus(inUse(stack));
+        setDetails(!!card.querySelector('details[open]:not([inert] *)'));
+      };
+    memory.look = check;
+    if (felt) felt.look = check;
     if (!memory.render && !preview && quick.vibrate) navigator.vibrate?.(25);
     memory.render = render;
     render(memory.view);
@@ -69,19 +89,26 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
     check();
     on(document, 'visibilitychange', check);
     if (stack?.matches(':hover') && matchMedia('(hover:hover)').matches) setHover(true);
-    on(stack, 'pointerenter', (e) => setHover(e.pointerType === 'mouse'));
+    on(stack, 'pointerenter', (e) => setHover(e.pointerType !== 'touch'));
     on(stack, 'pointerleave', () => setHover(false));
-    // The hotkey moves the focus to the list itself.
-    const listed = (e) => e.target === stack && setListed(e.type === 'focusin' && stack.matches(':focus-visible'));
-    on(stack, 'focusin', listed);
-    on(stack, 'focusout', listed);
-    if (stack?.matches(':focus-visible')) setListed(true);
-    return () => stop.abort();
+    // Keyboard focus or a finger on one card holds the whole stack.
+    on(stack, 'focusin', check);
+    on(stack, 'focusout', check);
+    on(stack, 'pointerdown', () => hold(true));
+    for (const name of ['pointerup', 'pointercancel', 'blur'])
+      window.addEventListener(name, release, { signal: stop.signal, capture: true });
+    const card = root.current;
+    card.addEventListener('toggle', check, { signal: stop.signal, capture: true });
+    const free = tall(card, setLong);
+    return () => {
+      stop.abort();
+      free();
+    };
   }, []);
+  useEffect(() => memory.look());
   useEffect(() => () => clearTimeout(gesture.current.timer), []);
   function begin(e) {
-    if (!e.isPrimary) return;
-    hold(true);
+    if (!e.isPrimary || e.button > 0) return;
     gesture.current = { startX: e.clientX, startY: e.clientY };
     if (!quick.gestures || e.target.closest('button')) return;
     e.target.setPointerCapture?.(e.pointerId);
@@ -93,15 +120,15 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       }, 480);
   }
   function finish(e) {
-    hold(false);
     const g = gesture.current;
     clearTimeout(g.timer);
-    if (g.x == null) return;
+    // Another button or finger did not start this one.
+    if (g.x == null || !e.isPrimary || e.button > 0) return;
     const dx = e.clientX - g.x,
       dy = e.clientY - g.y;
     if (Math.abs(dx) > 76 && Math.abs(dx) > Math.abs(dy)) {
       g.used = true;
-      if (preview || e.pointerType === 'mouse') close();
+      if (preview || (e.pointerType === 'mouse' && (felt?.swipe ?? ['left', 'right']).includes(dx < 0 ? 'left' : 'right'))) close();
     } else if (fold && Math.abs(dy) > 24) {
       g.used = true;
       setExpanded(dy > 0);
@@ -158,30 +185,21 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
             onClick: () => void run(a),
           },
           a.icon !== 'none' && h('span', { 'aria-hidden': true }, renderIcon?.(a.icon) ?? actionIcon(a.icon || a.type)),
-          labels !== false && a.label,
+          // Without an icon there is nothing else to see.
+          (labels !== false || a.icon === 'none') && a.label,
         ),
       ),
     );
   const image = safeUrl(quick.image);
-  const details = renderExpanded ? renderExpanded(buttons) : !renderBody && !!quick.actions.length && buttons(quick.actions);
+  const more = renderExpanded ? renderExpanded(buttons) : !renderBody && !!quick.actions.length && buttons(quick.actions);
   return h(
     'div',
     {
       ref: root,
-      className: 'qa-card qa-' + (quick.layout ?? 'expandable') + (quick.gestures ? ' qa-touch' : ''),
+      className: 'qa-card qa-' + (quick.layout ?? 'expandable') + (quick.gestures ? ' qa-touch' : '') + (long ? ' qa-long' : ''),
       onPointerDown: begin,
       onPointerUp: finish,
-      onPointerCancel: () => {
-        hold(false);
-        clearTimeout(gesture.current.timer);
-      },
-      onPointerLeave: (e) => {
-        if (!quick.gestures || e.target.closest('button')) hold(false);
-      },
-      onFocus: (e) => setFocus(e.target.matches(':focus-visible')),
-      onBlur: (e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false);
-      },
+      onPointerCancel: () => clearTimeout(gesture.current.timer),
       onKeyDown: (e) => {
         if (e.key === 'Escape' && expanded) {
           e.preventDefault();
@@ -230,7 +248,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
           h('svg',{viewBox:'0 0 24 24','aria-hidden':true}, h('path',{d:'M5 9l7 7 7-7'})),
         ),
     ),
-    fold ? h('div', { className:'fold', inert:!expanded }, details) : details,
+    fold ? h('div', { className:'fold', inert:!expanded }, more) : more,
     notice && h('small', { role: 'status', className: notice.endsWith(' ✓') ? 'qa-said' : undefined }, notice),
   );
 }

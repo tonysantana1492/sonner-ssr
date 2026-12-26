@@ -136,6 +136,42 @@ test('MCP lists tools, validates and exports an agent handoff over stdio', () =>
   assert.equal(results[3].content[0].text, flowPrompt(flow));
 });
 
+test('the MCP tools say what is wrong with a call', () => {
+  const flow = flowTemplate();
+  const large = structuredClone(flow);
+  for (const { notification } of Object.values(large.states))
+    notification.content.push(...Array.from({ length: 8 }, () => ({ kind: 'text', text: 'é'.repeat(470) })));
+  const calls = [
+    ['design_agent', { kind: 'nope' }, /kind.*approval, feedback, reply, form/],
+    ['design_agent', {}, /kind.*approval, feedback, reply, form/],
+    ['design_agent', { kind: 'reply' }],
+    ['design_flow', {}, /description/],
+    ['design_flow', undefined, /description/],
+    ['validate_notification', {}, /notification/],
+    ['validate_flow', { flow: 3 }, /flow/],
+    ['preview_flow', {}, /flow/],
+    ['implement_flow', undefined, /flow/],
+    ['implement_agent', { design: null }, /design/],
+    ['preview_flow', { flow: large }, /32,000/],
+    ['preview_flow', { flow }],
+    ['other', {}, /Unknown tool/],
+  ];
+  const input = calls
+    .map(([name, args], id) => JSON.stringify({ id, method: 'tools/call', params: { name, arguments: args } }))
+    .join('\n');
+  const run = spawnSync(process.execPath, ['dist/cli.mjs', 'mcp'], { input, encoding: 'utf8' });
+  const results = run.stdout
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).result);
+  for (const [i, [name, , message]] of calls.entries()) {
+    const { isError, content } = results[i];
+    assert.equal(!!isError, !!message, name + ' ' + content[0].text.slice(0, 80));
+    if (message) assert.match(content[0].text, message);
+    assert.doesNotMatch(content[0].text.slice(0, 200), /undefined|KiB/);
+  }
+});
+
 test('WebSocket adapter rejects malformed frames, ignores stale messages and detaches', async () => {
   const { connectSocket } = await import('sonner-ssr');
   const source = new EventTarget();

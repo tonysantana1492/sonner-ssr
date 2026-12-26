@@ -10,13 +10,13 @@ import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './
 import { openStream } from './stream.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
-import { media } from './media.js';
-import { execute, paths, shapes } from './primitives.mjs';
+import { media, news } from './media.js';
+import { execute, paths, shapes, tall } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
 import { adopt } from './adopt.js';
 import { glow, type Light } from './glow.js';
 import css from './web-css.js';
-import { buzz, news } from './haptics.js';
+import { buzz } from './haptics.js';
 
 export interface WebAction {
   id: string;
@@ -25,7 +25,7 @@ export interface WebAction {
   result?: Promise<unknown>;
 }
 export interface SonnerNotifications extends HTMLElement {
-  notification: NotificationJSON | string | null;
+  notification: NotificationJSON | string | null | undefined;
   src: string;
   realtime: boolean;
   show(input: unknown): string;
@@ -164,7 +164,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
   }
 }
 type Route = { flow: Flow; state: string };
-type Live = { seq: number; url: string | undefined; state: string };
+type Live = { seq: number; url: string | undefined; state: string; done: boolean };
 type Card = {
   doc: NotificationJSON;
   el: HTMLElement;
@@ -175,8 +175,11 @@ type Card = {
   /** The button that folds the card, and what it does. */
   toggle: HTMLElement | undefined;
   expand: ((yes: boolean) => void) | undefined;
-  route?: Route;
-  live?: Live;
+  /** Goes on while an action of this card has no answer. */
+  job?: Promise<unknown> | undefined;
+  wait: (job: Promise<unknown>) => void;
+  route?: Route | undefined;
+  live?: Live | undefined;
   light?: Light | undefined;
 };
 // Everything except words and percentages. When it matches, an update can keep the card, its focus and its clicks.
@@ -239,15 +242,30 @@ function makeCard(
       timer = window.setTimeout(() => close(0, true), remaining);
     }
   }
+  // The person reads them. Not when their section is folded away.
+  const read = () => pause('details', !!body.querySelector('details[open]:not([inert] *)'));
+  body.addEventListener('toggle', read, true);
+  function busy(yes: boolean) {
+    // A disabled button would lose the focus.
+    for (const b of body.querySelectorAll('button')) b.ariaDisabled = yes ? 'true' : null;
+    pause('busy', yes);
+  }
+  function wait(job: Promise<unknown>) {
+    busy(true);
+    const done = () => {
+      card.job = undefined;
+      busy(false);
+    };
+    card.job = job;
+    job.then(done, done);
+  }
   const run: Run = async (action, key) => {
     if (disposed || paused.has('busy') || (action.confirm && !window.confirm(action.label + '?'))) return;
-    pause('busy', true);
-    const buttons = body.querySelectorAll('button');
-    // A disabled button would lose the focus.
-    for (const b of buttons) b.ariaDisabled = 'true';
     notice.textContent = notice.className = '';
+    const job = act(action);
+    wait(job);
     try {
-      const msg = await act(action);
+      const msg = await job;
       if (!disposed) {
         if (action.close !== false || action.type === 'dismiss') close();
         else {
@@ -261,9 +279,6 @@ function makeCard(
       // Closing the share sheet is a choice, not a failure.
       if (!disposed && (err as Error)?.name !== 'AbortError')
         notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
-    } finally {
-      for (const b of buttons) b.ariaDisabled = null;
-      pause('busy', false);
     }
   };
   blocks(content, doc.content, run);
@@ -278,10 +293,13 @@ function makeCard(
     toggle = key;
     key.append(glyph('M5 9l7 7 7-7'));
     expand = (yes) => {
+      // What closes would take the focus with it.
+      if (!yes && fold.matches(':focus-within')) key.focus({ preventScroll: true });
       fold.inert = !yes;
       key.ariaExpanded = String(yes);
       key.ariaLabel = (yes ? 'Collapse' : 'Expand') + ' notification';
       if (settings.pauseOnExpand !== false) pause('expanded', yes);
+      read();
     };
     blocks(extra, doc.expanded, run);
     fold.append(extra);
@@ -302,14 +320,13 @@ function makeCard(
     panel.append(dismiss);
   }
   el.onkeydown = (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    // A dialog around the element stays open.
+    e.preventDefault();
+    e.stopPropagation();
     if (toggle?.ariaExpanded === 'true') expand?.(false);
     else close();
   };
-  el.addEventListener('focusin', () => pause('focus', true));
-  el.addEventListener('focusout', (e) => {
-    if (!el.contains(e.relatedTarget as Node | null)) pause('focus', false);
-  });
   if (settings.gestures !== false) {
     let down: PointerEvent | undefined;
     body.onpointerdown = (e) => {
@@ -317,7 +334,6 @@ function makeCard(
       if ((e.target as Element).closest('button,details') || !e.isPrimary || e.button !== 0) return;
       down = e;
       (e.target as Element).setPointerCapture?.(e.pointerId);
-      pause('touch', true);
       if (expand)
         hold = window.setTimeout(() => {
           used = true;
@@ -327,7 +343,6 @@ function makeCard(
     body.onpointerup = body.onpointercancel = (e) => {
       if (!down || down.pointerId !== e.pointerId) return;
       clearTimeout(hold);
-      pause('touch', false);
       const dx = e.clientX - down.clientX,
         x = Math.abs(dx),
         y = e.clientY - down.clientY;
@@ -342,11 +357,13 @@ function makeCard(
       }
     };
   }
-  return {
+  const free = tall(body, (yes) => body.classList.toggle('qa-long', yes), 52);
+  const card: Card = {
     el,
     panel,
     doc,
     pause,
+    wait,
     toggle,
     expand,
     // New words get their own reading time.
@@ -361,8 +378,10 @@ function makeCard(
       disposed = true;
       clearTimeout(timer);
       clearTimeout(hold);
+      free();
     },
   };
+  return card;
 }
 function register() {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return;
@@ -373,8 +392,24 @@ function register() {
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
     #seen = new Map<string, { seq: number; closed?: string }>();
+    // The stacks that the mouse is over and that a finger holds.
     #hover: HTMLElement | undefined;
+    #press: HTMLElement | undefined;
     #update = () => this.#layout();
+    #release = () => {
+      this.#press = undefined;
+      for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
+      this.#hold();
+    };
+    // Using one card holds the whole stack, so its neighbours do not leave or move meanwhile.
+    #hold() {
+      for (const { el, pause } of this.#items.values()) {
+        const stack = el.parentElement;
+        pause('hover', !!stack && stack === this.#hover);
+        pause('press', !!stack && stack === this.#press);
+        pause('focus', el.matches(':focus-within') || !!stack?.querySelector(':focus-visible'));
+      }
+    }
 
     #mobile = media('(max-width: 600px)');
     #dark = media('(prefers-color-scheme: dark)');
@@ -388,7 +423,19 @@ function register() {
       this.#root.append(this.#style);
       // Before the first card, or a screen reader could miss it.
       this.addEventListener('focusin', (e) => {
-        this.#back = e.relatedTarget as HTMLElement | null;
+        // It is empty when the browser gives the focus back, as after a visit to another tab.
+        this.#back = (e.relatedTarget as HTMLElement | null) ?? this.#back;
+      });
+      // From one card to another, the events stay inside of the root.
+      this.#root.addEventListener('focusin', () => this.#hold());
+      this.#root.addEventListener('focusout', (e) => {
+        this.#hold();
+        // A card that only stayed because it had the focus goes back to the queue. Not while the person goes to another
+        // of its buttons, or presses one, because Safari does not give that one the focus.
+        const next =
+          ((e as FocusEvent).relatedTarget as Element | null)?.closest('.entry') ??
+          this.#root.querySelector('.entry:active');
+        if (!next?.contains(e.target as Node)) queueMicrotask(this.#update);
       });
       const internals = this.attachInternals?.();
       if (internals) internals.ariaLive = 'polite';
@@ -401,27 +448,43 @@ function register() {
         if (Object.hasOwn(this, key)) {
           const value = this[key];
           Reflect.deleteProperty(this, key);
-          Reflect.set(this, key, value);
+          this.#try(() => Reflect.set(this, key, value));
         }
       for (const query of [this.#mobile, this.#dark]) query.addEventListener('change', this.#update);
       document.addEventListener('visibilitychange', this.#update);
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
-      if (!this.#stream) this.#connect();
+      if (!this.#stream) this.#try(() => this.#connect());
     }
     disconnectedCallback() {
+      // To move in the page is to leave it for a moment.
+      queueMicrotask(() => {
+        if (!this.isConnected) this.#stop();
+      });
+    }
+    #stop() {
       for (const query of [this.#mobile, this.#dark]) query.removeEventListener('change', this.#update);
       document.removeEventListener('visibilitychange', this.#update);
       this.#disconnect();
       this.#hover = undefined;
+      this.#release();
+      this.#seen.clear();
+      // Back in the page, the element shows its document again.
+      const value = this.#value;
       this.dismiss();
+      this.#value = value;
       for (const el of this.#root.querySelectorAll('.entry')) el.remove();
     }
     attributeChangedCallback(name: string, old: string | null, value: string | null) {
       if (old === value) return;
-      try {
+      this.#try(() => {
         if (name === 'notification') this.notification = value;
-        else if (this.isConnected) this.#connect();
+        else if (this.isConnected) this.#connect(name === 'src' && !this.realtime);
+      });
+    }
+    #try(run: () => void) {
+      try {
+        run();
       } catch (error) {
         this.#emit('error', error);
       }
@@ -429,8 +492,8 @@ function register() {
     get notification() {
       return structuredClone(this.#value);
     }
-    set notification(input: NotificationJSON | string | null) {
-      const value = input === null ? null : parseNotification(input);
+    set notification(input: SonnerNotifications['notification']) {
+      const value = input == null ? null : parseNotification(input);
       // The same id is an update.
       if (this.#bound && this.#bound !== value?.id) this.dismiss(this.#bound);
       this.#value = value;
@@ -477,10 +540,14 @@ function register() {
           const stack = node('div', 'stack');
           group = stack;
           group.dataset.place = place;
-          // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
           group.onpointerenter = group.onpointerleave = (e) => {
-            this.#hover = e.type === 'pointerenter' && e.pointerType === 'mouse' ? stack : undefined;
-            for (const c of this.#items.values()) c.pause('hover', c.el.parentElement === this.#hover);
+            this.#hover = e.type === 'pointerenter' && e.pointerType !== 'touch' ? stack : undefined;
+            this.#hold();
+          };
+          group.onpointerdown = () => {
+            this.#press = stack;
+            for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, this.#release, true);
+            this.#hold();
           };
           group.part.add('stack');
           this.#root.append(group);
@@ -489,12 +556,14 @@ function register() {
         const index = counts[place] ?? 0;
         const sibling = group.querySelectorAll(':scope>:not([inert])').item(index);
         if (sibling !== card.el) group.insertBefore(card.el, sibling);
-        card.el.hidden = index >= (a.limit ?? 3);
+        card.el.hidden = index >= (a.limit ?? 3) && !card.el.contains(this.#root.activeElement);
         card.pause('hidden', card.el.hidden || !this.isConnected || document.hidden);
-        card.pause('hover', group === this.#hover);
+        // It gets its whole reading time when its turn comes.
+        if (card.el.hidden) card.renew();
         counts[place] = index + 1;
         if (!card.el.hidden && this.isConnected && !calm(card.panel)) shown.push([card, place]);
       }
+      this.#hold();
       // The height of an updated card starts at the old value, so siblings do not jump.
       if (shot && updated) morph(updated, shot);
       for (const [{ el }] of shown) halt(el);
@@ -551,18 +620,22 @@ function register() {
         cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
       if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
         buzz(doc.type);
-      if (old && state && state === (old.live ?? old.route)?.state && shape(doc) === shape(old.doc)) {
+      const same = old && state === (old.live ?? old.route)?.state;
+      if (same && shape(doc) === shape(old.doc)) {
         const before = this.#where(),
           shot = shoot(old.panel),
           parts = old.el.querySelectorAll('.json-block');
         let i = 0;
         walk(doc, (b) => {
           const part = parts[i++]?.firstElementChild;
-          if ('text' in b && part) part.textContent = b.text;
-          else if (b.kind === 'progress') (part as HTMLProgressElement).value = b.value;
+          if ('text' in b && part) {
+            // A screen reader would say again what did not change.
+            if (part.textContent !== b.text) part.textContent = b.text;
+          } else if (b.kind === 'progress') (part as HTMLProgressElement).value = b.value;
         });
         old.doc = doc;
-        if (live) old.live = live;
+        old.live = live;
+        old.route = route;
         old.renew();
         this.#layout(before, shot, old.panel);
         return id;
@@ -573,7 +646,7 @@ function register() {
         (x, expired) => this.#close(id, x, expired),
         async (action) => {
           const event = action.type === 'custom' && action.value,
-            live = card.live;
+            { live, route, doc } = card;
           const command = live && event ? { id, seq: live.seq, event } : undefined;
           const detail: WebAction = structuredClone({ id, action, ...(command && { command }) });
           if (!this.#emit('action', detail, true)) {
@@ -613,27 +686,34 @@ function register() {
       card.light = old?.light;
       card.light?.follow(card.panel);
       const { activeElement } = this.#root,
-        focused = old?.el.contains(activeElement) && activeElement?.ariaLabel;
+        name = (el: Element | null) => el?.ariaLabel || el?.textContent,
+        focused = old?.el.contains(activeElement) && name(activeElement);
       // As in React, sending the card again keeps it open. Another state or another start does not.
       if (
         old?.toggle?.ariaExpanded === 'true' &&
-        !state &&
+        same &&
         !doc.behavior?.startExpanded &&
         !old.doc.behavior?.startExpanded
       )
         card.expand?.(true);
+      if (same) {
+        // The person goes on reading, and a second press does not repeat an action.
+        const details = old.el.querySelectorAll('details:not(.qa-ghost *)');
+        for (const [i, el] of card.el.querySelectorAll('details').entries())
+          el.open = !!(details[i] as HTMLDetailsElement | undefined)?.open;
+        if (old.job) card.wait(old.job);
+      }
       old?.destroy();
       old?.el.remove();
-      this.#items.delete(id);
       this.#items.set(id, card);
       if (this.#items.size > 100) this.#close(this.#items.keys().next().value as string, 0, true);
       this.#layout(before, shot, card.panel);
       if (focused) {
         // The same button, or the one that cannot do harm. Another in its place could take a second press.
-        const keys = [...card.el.querySelectorAll<HTMLElement>('button:not(.qa-ghost *)')];
-        const same = keys.find((key) => key.ariaLabel === focused) ?? card.toggle ?? keys.at(-1);
+        const keys = [...card.el.querySelectorAll<HTMLElement>(':is(button,summary):not(.qa-ghost *,[inert] *)')];
+        const next = keys.find((key) => name(key) === focused) ?? card.toggle ?? keys.at(-1);
         const back = this.#back;
-        (same ?? back)?.focus({ preventScroll: true });
+        (next ?? back)?.focus({ preventScroll: true });
         this.#back = back;
       }
       return id;
@@ -655,7 +735,10 @@ function register() {
           c.destroy();
           this.#leave(c, x);
           this.#items.delete(key);
-          if (key === this.#bound) this.#bound = undefined;
+          if (key === this.#bound) {
+            this.#bound = undefined;
+            this.#value = null;
+          }
         }
       if (focused) this.#back?.focus({ preventScroll: true });
       this.#layout(before);
@@ -702,9 +785,10 @@ function register() {
       if (last && seq <= last.seq) return false;
       // A closed card returns with the next state or the result, not with the next tick.
       if (notification && !frame.done && last?.closed === state) entry.closed = state;
-      else if (notification) this.#put(id, notification, undefined, { seq, url, state });
+      else if (notification) this.#put(id, notification, undefined, { seq, url, state, done: frame.done });
       else this.dismiss(id);
       if (url && frame.done && !this.realtime) this.#stream?.();
+      this.#seen.delete(id);
       this.#seen.set(id, entry);
       if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
       return true;
@@ -712,21 +796,25 @@ function register() {
     #disconnect() {
       this.#stream?.();
       this.#stream = undefined;
-      this.#seen.clear();
     }
-    #connect() {
+    #connect(keep = false) {
+      // What the page gave to receive() before the first connection stays.
+      const again = this.#stream;
       this.#disconnect();
-      const reset = () => {
+      const reset = (keep?: boolean) => {
         this.#seen.clear();
-        for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
+        for (const [id, { live }] of this.#items) if (live?.url && !(keep && live.done)) this.dismiss(id);
       };
-      reset();
+      // Another job does not take the result of the last one away. Another person takes everything.
+      if (again) reset(keep);
       if (!this.src && !this.realtime) return;
+      // A bad address is one error, not one more each time that something asks for the stream.
+      this.#stream = () => {};
       const url = new URL(this.src || defaultRealtimeUrl, location.href);
       if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
         throw Error('Expected same-origin live URL');
       const handlers = {
-        reset,
+        reset: () => reset(),
         message: (data: string) => {
           try {
             this.#receive(data, url.href);

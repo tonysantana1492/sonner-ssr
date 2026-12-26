@@ -399,10 +399,12 @@ try {
   assert.ok(Math.abs(stack.gone.c - stack.added.c) < 2);
   // Disconnecting mid-exit leaves no card behind.
   assert.equal(
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const host = document.querySelector('sonner-notifications');
       host.dismiss();
       host.remove();
+      // It waits a moment, because to move in the page is to leave it too.
+      await null;
       return host.shadowRoot.querySelectorAll('.entry').length;
     }),
     0,

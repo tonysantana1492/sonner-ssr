@@ -15,6 +15,7 @@ import { createServer, toast, type SendOptions, type ServerOptions } from 'sonne
 void ({ ttl: 60, templates: {} } satisfies ServerOptions);
 void ({ redirect: '/' } satisfies SendOptions);
 import { createNotifier } from 'sonner-ssr/channels';
+import type { Block } from 'sonner-ssr/json';
 const state = createFlash('success', 'profile.saved', { metadata: { locale: 'fr', count: 3 } });
 export function useExample() {
   useFlash(state, { translate: (message) => message });
@@ -46,6 +47,9 @@ const toasterProps: ToasterProps = {
   mobileBreakpoint: 740,
 };
 void Toaster(toasterProps);
+void ({ kind: 'icon', url: '/logo.svg', alt: 'Logo' } satisfies Block);
+// @ts-expect-error the icons of the package have no text of their own
+void ({ kind: 'icon', name: 'success', alt: 'Done' } satisfies Block);
 const flashKind: FlashKind = 'warning';
 void createFlash(flashKind, 'Low stock');
 void browserToast.loading('Saving');

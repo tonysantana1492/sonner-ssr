@@ -58,3 +58,21 @@ test('the theme also applies to the short form of a card', () => {
     appearance: { accent: '#ff0033' },
   });
 });
+
+test('pasted CSS of any shape is read at once, also what it marks as important', () => {
+  const start = performance.now();
+  for (const text of ['-'.repeat(65000), '--a'.repeat(21000), '--a :'.repeat(13000), '/*'.repeat(32000)])
+    assert.deepEqual(readTheme(text), {});
+  assert.ok(performance.now() - start < 1000);
+  assert.deepEqual(readTheme(':root{--primary: #112233 !important; --radius:8px!important}'), {
+    accent: '#112233',
+    radius: 8,
+  });
+});
+
+test('a variable can bring the value to use without it', () => {
+  assert.deepEqual(readTheme('--primary: var(--brand, #112233); --radius: var(--none, var(--r)); --r: 6px'), {
+    accent: '#112233',
+    radius: 6,
+  });
+});

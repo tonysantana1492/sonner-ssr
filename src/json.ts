@@ -6,7 +6,7 @@ export type IconSource = { url: string } | { svg: string };
 export type JsonAction = Omit<QuickAction, 'icon'> & { url?: string; icon?: 'none' | IconSource | QuickAction['icon'] };
 export type Block =
   | { kind: 'title' | 'description' | 'text' | 'badge'; text: string; color?: string; size?: number; weight?: number }
-  | ({ kind: 'icon'; size?: number; alt?: string } & (IconSource | { name: Kind }))
+  | ({ kind: 'icon'; size?: number } & ((IconSource & { alt?: string }) | { name: Kind; alt?: never }))
   | { kind: 'avatar' | 'image'; url: string; size?: number; alt?: string }
   | { kind: 'row' | 'column' | 'expandable'; children: Block[]; gap?: number; label?: string }
   | { kind: 'progress'; value: number; label?: string }
@@ -122,7 +122,7 @@ function check(r: Rule, v: unknown, path: string, depth: number) {
     if (path.endsWith('.svg')) {
       if (
         !/(?:<\/svg>|\/>)\s*$/.test(v) ||
-        /<(?!\/?(?:svg|path|circle|rect|g|ellipse|line|polyline|polygon|title|desc|defs|linearGradient|radialGradient|stop|clipPath|mask)\b)|\bon[a-z]+\s*=|href\s*=|\bstyle\s*=|javascript:|url\((?!#)|&/i.test(
+        /<(?!\/?(?:svg|path|circle|rect|g|ellipse|line|polyline|polygon|title|desc|defs|linearGradient|radialGradient|stop|clipPath|mask)(?=[\s/>]))|\bon[a-z]+\s*=|href\s*=|\bstyle\s*=|javascript:|url\((?!#)|&/i.test(
           v,
         )
       )
@@ -134,7 +134,8 @@ function check(r: Rule, v: unknown, path: string, depth: number) {
 }
 export function parseNotification(input: unknown): NotificationJSON {
   const raw = typeof input === 'string' ? input : JSON.stringify(input);
-  if (!raw || new TextEncoder().encode(raw).length > 65536)
+  if (!raw) fail('notification');
+  if (new TextEncoder().encode(raw).length > 65536)
     fail('notification', typeof __SONNER_WEB__ === 'undefined' ? 'maximum 64 KiB' : undefined);
   const doc = JSON.parse(raw);
   check(root, doc, 'notification', 0);

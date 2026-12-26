@@ -23,10 +23,11 @@ function declarations(source: ThemeSource) {
     source = source.trimStart().startsWith('{')
       ? JSON.parse(source)
       : Object.fromEntries(
-          Array.from(source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g), (m) => [
-            m[1],
-            m[2],
-          ]),
+          // Split first. One expression over the whole text takes minutes with some of what people can paste.
+          source
+            .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '')
+            .split(/[;{}]/)
+            .map((part) => /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(part)?.slice(1) ?? []),
         );
   }
   if (!source || typeof source !== 'object' || Array.isArray(source))
@@ -34,7 +35,9 @@ function declarations(source: ThemeSource) {
   const values = new Map(Object.entries(source));
   return (name: string) => {
     const v = values.get(name);
-    return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+    const text = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+    const mark = text.lastIndexOf('!');
+    return /^!\s*important$/i.test(text.slice(mark)) ? text.slice(0, mark).trim() : text;
   };
 }
 function color(input: string) {
@@ -50,8 +53,14 @@ function color(input: string) {
         .toLowerCase()
     );
   if (typeof document === 'undefined') return;
-  const value = /^[\d.]+\s+[\d.]+%\s+[\d.]+%$/.test(input) ? 'hsl(' + input + ')' : input;
-  if (!/^(?:rgb|hsl|oklch|oklab|lab|lch)\([\d.,%+\s-]+\)$/i.test(value) || !CSS.supports('color', value)) return;
+  const value = /^-?[\d.]+(?:deg)?\s+[\d.]+%\s+[\d.]+%$/.test(input) ? 'hsl(' + input + ')' : input;
+  if (
+    !/^(?:#[a-f\d]+|(?!currentcolor)[a-z]+|(?:(?:rgb|hsl)a?|hwb|oklch|oklab|lab|lch|color)\((?!from)[\w.,%+/\s-]+\))$/i.test(
+      value,
+    ) ||
+    !CSS.supports('color', value)
+  )
+    return;
   const ctx = document.createElement('canvas').getContext('2d');
   if (!ctx) return;
   ctx.fillStyle = 'transparent';
@@ -69,9 +78,9 @@ export function readTheme(
     for (const name of [key, ...aliases[key]]) {
       let value = get(name);
       for (let i = 0; i < 8; i++) {
-        const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value);
+        const ref = /^var\(\s*(--[\w-]+)\s*(?:,(.*))?\)$/s.exec(value);
         if (!ref) break;
-        value = get(ref[1] as string);
+        value = get(ref[1] as string) || ref[2]?.trim() || '';
       }
       if (value && !value.includes('var(')) {
         const parsed = parse(value);

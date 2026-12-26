@@ -1,7 +1,7 @@
 import { agentFlow, parseAgent, validateAnswers, type Answers, type AgentDesign } from './agent.js';
 import { parseFrame, actions, type Frame, validId } from './flow.js';
 import { openStream } from './stream.js';
-import { notificationTitle } from './json.js';
+import { notificationTitle, type NotificationJSON } from './json.js';
 import { notifyInbox, mountInbox } from './inbox.js';
 import { panel, el, button } from './panel.js';
 export type Decision = { id: string; seq: number; event: string; answers: Answers };
@@ -70,7 +70,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     d,
     `
  header,footer,.choices{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{font-size:13px;font-weight:600;color:var(--tint);margin-bottom:12px}
- header b{background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 55%,white),var(--accent));display:grid;place-items:center;color:white;border-radius:10px;width:31px;height:31px;font-size:18px}
+ header b{background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 72%,white),var(--accent));display:grid;place-items:center;color:white;border-radius:10px;width:31px;height:31px;font-size:18px}
  header small{margin-left:auto;font-weight:400}p{margin-top:5px;white-space:pre-wrap}
  form{display:grid;gap:13px;margin-top:16px;font-size:13px}label,legend{font-weight:500}legend{padding:0}
  .choices{margin-top:6px;gap:6px}.choices label{position:relative;cursor:pointer}.choices input{position:absolute;opacity:0}
@@ -99,7 +99,14 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
   );
   const status = el('p');
   status.setAttribute('role', 'alert');
+  // The same nodes for the whole job, so that a screen reader reads a new title.
+  const header = el('header'),
+    heading = el('h3'),
+    main = el('div');
+  heading.setAttribute('aria-live', 'polite');
+  heading.tabIndex = -1;
   let current: Frame | undefined,
+    drawn = '',
     closed = false;
   function error(e: unknown) {
     if (!closed) {
@@ -132,41 +139,59 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     if (!node) throw Error('Unknown step');
     current = f;
     if (f.done && url) stop();
-    const pace = box.querySelector('progress')?.getAnimations?.()[0]?.startTime;
-    box.replaceChildren();
     status.textContent = '';
-    if (!f.notification) {
-      box.hidden = true;
-      return;
-    }
+    box.hidden = !f.notification;
+    if (!f.notification) return;
     const title = notificationTitle(f.notification);
-    const header = el('header');
-    header.append(
+    if (heading.textContent !== title) heading.textContent = title;
+    const progress = f.notification.content.find((b) => b.kind === 'progress');
+    const result =
+      f.state === 'success' ? f.notification.content.map((b) => (b.kind === 'description' ? b.text : '')).join('') : '';
+    // In the same step only the numbers change. What a person typed, or reached with the keyboard, stays.
+    const step = JSON.stringify([f.state, f.done, result, progress?.kind]);
+    if (step !== drawn) {
+      drawn = step;
+      draw(f, node.notification, result, progress?.kind === 'progress');
+    }
+    if (progress?.kind === 'progress') {
+      const meter = main.querySelector('progress'),
+        words = main.querySelector('small');
+      if (meter) meter.value = progress.value;
+      if (words) words.textContent = progress.value + '%';
+    }
+    notifyInbox(
+      {
+        id: f.id,
+        seq: options.preview ? 0 : f.seq,
+        sentAt: f.sentAt,
+        title,
+        category: d.category,
+        sender: d.sender,
+        app: d.app,
+        active: !f.done,
+      },
+      options.scope,
+    );
+    options.onFrame?.(f);
+  }
+  function draw(f: Frame, doc: NotificationJSON, result: string, measured: boolean) {
+    const { activeElement } = box.getRootNode() as ShadowRoot,
+      focused = main.contains(activeElement);
+    header.replaceChildren(
       el('b', f.state === 'success' ? '✓' : d.mode === 'approval' ? '✦' : '↗'),
       d.sender,
       el('small', d.app),
     );
-    const heading = el('h3', title);
-    heading.setAttribute('aria-live', 'polite');
-    box.append(header, heading);
-    if (f.state === 'review') box.append(el('p', d.message));
-    if (f.state === 'success') {
-      const result = f.notification.content.map((b) => (b.kind === 'description' ? b.text : '')).join('');
-      if (result && result !== d.sender) box.append(el('p', result));
-    }
-    const progress = f.notification.content.find((b) => b.kind === 'progress');
+    main.replaceChildren();
+    if (!heading.isConnected) box.replaceChildren(header, heading, main, status);
+    if (f.state === 'review') main.append(el('p', d.message));
+    if (result && result !== d.sender) main.append(el('p', result));
     if (f.state === 'running') {
       const meter = el('progress');
       meter.max = 100;
       meter.setAttribute('aria-label', d.running);
-      if (progress?.kind === 'progress') {
-        meter.value = progress.value;
-        box.append(el('small', progress.value + '%'));
-      }
-      box.append(meter);
-      // Every frame draws the panel again. The light goes on where it was.
-      const flow = meter.getAnimations?.()[0];
-      if (flow && pace) flow.startTime = pace;
+      if (measured) main.append(el('small'));
+      main.append(meter);
     }
     if (!f.done) {
       const form = el('form'),
@@ -175,8 +200,8 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
       const read = f.state === 'review' ? fields(form, d) : () => ({});
       let busy = false;
       async function act(event: string) {
-        if (busy || current !== f || (event === 'approve' && !HTMLFormElement.prototype.reportValidity.call(form)))
-          return;
+        const now = current;
+        if (busy || !now || (event === 'approve' && !HTMLFormElement.prototype.reportValidity.call(form))) return;
         busy = true;
         status.textContent = '';
         const buttons = footer.querySelectorAll('button');
@@ -184,9 +209,14 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
           b.ariaDisabled = 'true';
         });
         try {
-          await send({ id: f.id, seq: f.seq, event, answers: event === 'approve' || event === 'submit' ? read() : {} });
+          await send({
+            id: now.id,
+            seq: now.seq,
+            event,
+            answers: event === 'approve' || event === 'submit' ? read() : {},
+          });
         } catch (e) {
-          if (current === f) error(e);
+          if (form.isConnected) error(e);
         } finally {
           busy = false;
           buttons.forEach((b) => {
@@ -194,7 +224,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
           });
         }
       }
-      for (const a of actions(node.notification)) {
+      for (const a of actions(doc)) {
         if (!a.value) continue;
         const event = a.value,
           b = button(a.label, () => void act(event));
@@ -210,24 +240,11 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
       }
       if (footer.childElementCount) {
         form.append(footer);
-        box.append(form);
+        main.append(form);
       }
     }
-    box.append(status);
-    notifyInbox(
-      {
-        id: f.id,
-        seq: options.preview ? 0 : f.seq,
-        sentAt: f.sentAt,
-        title,
-        category: d.category,
-        sender: d.sender,
-        app: d.app,
-        active: !f.done,
-      },
-      options.scope,
-    );
-    options.onFrame?.(f);
+    // The button that had the focus is gone. What comes next starts at the title.
+    if (focused) heading.focus({ preventScroll: true });
   }
   box.append(el('p', 'Connecting…'), status);
   if (url)
@@ -269,6 +286,7 @@ export function mountWorkspace(
   const tray = el('div'),
     feed = el('div');
   const wrap = el('div');
+  wrap.tabIndex = -1;
   wrap.style.display = 'grid';
   wrap.style.gap = '12px';
   tray.style.display = 'grid';
@@ -299,13 +317,15 @@ export function mountWorkspace(
         host = el('div'),
         close = button('Hide', () => {
           card.hidden = true;
+          // The button goes away with its card.
+          (Array.from(cards.values()).find((other) => !other.hidden) ?? wrap).focus({ preventScroll: true });
         });
       card.tabIndex = -1;
       card.dataset.job = task.id;
       cards.set(task.id, card);
       close.setAttribute('aria-label', 'Hide task ' + task.id);
       close.style.cssText =
-        'display:block;margin:0 0 4px auto;border:0;color:inherit;background:none;cursor:pointer;font:inherit;font-size:12px';
+        'display:block;margin:0 0 4px auto;padding:5px 8px;border:0;color:inherit;background:none;cursor:pointer;font:inherit;font-size:12px';
       card.append(close, host);
       tray.append(card);
       stops.push(

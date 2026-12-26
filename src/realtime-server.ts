@@ -48,9 +48,10 @@ function sendable(input: unknown) {
   return frame;
 }
 /** Tells the page that another person is signed in now, without saying who. */
-async function fingerprint(key: string) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
-  return Array.from(new Uint8Array(hash, 0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('');
+function fingerprint(key: string) {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(key)) hash = Math.imul(hash ^ byte, 0x01000193);
+  return (hash >>> 0).toString(36);
 }
 // What a reader that does not keep up can leave in memory. It comes back and continues from its cursor.
 const maxWaitingBytes = 2 * 1024 * 1024;
@@ -205,7 +206,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         }
         const key = address(owner),
           version = session(owner),
-          pace = revalidateMs + '\ndata: ' + (await fingerprint(key));
+          pace = revalidateMs + '\ndata: ' + fingerprint(key);
         // Some versions of Next.js answer HEAD with GET, and never read or cancel its body.
         if (request.method === 'HEAD') return new Response(null, { headers });
         if (params.has('check') && expected)
