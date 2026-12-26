@@ -131,10 +131,7 @@ test('redis broker bridges different instances, scopes subscriptions and unsubsc
       if (!listeners.get(topic).size) listeners.delete(topic);
     },
   };
-  const broker = () =>
-    redisBroker(publisher, subscriber, (error) => {
-      throw error;
-    });
+  const broker = () => redisBroker(publisher, subscriber, assert.fail, 'test');
   const sender = createRealtime(broker());
   const receiver = createRealtime(broker());
   const r = await connect(receiver, 'tenant:alice');
@@ -279,6 +276,7 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
         wake = undefined;
       },
     },
+    'test',
   );
   await broker.publish('a', { id: 'report', seq: 1 });
   const seen = [];
@@ -331,6 +329,7 @@ test('PostgreSQL replays the latest snapshot per card and ends its connection on
         calls.push('end');
       },
     }),
+    'test',
   );
   await broker.publish('a', { id: 'report', seq: 1 });
   await broker.publish('a', { id: 'report', seq: 2 });

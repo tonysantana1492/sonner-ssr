@@ -122,4 +122,7 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
   };
   return { toast, read: async () => transport().read(await cookies()) };
 }
-export const { toast, read: readFlashes } = createServer();
+// Two names, because TypeScript 7.1 writes a declaration that older versions refuse for a pattern.
+const { toast: publisher, read } = createServer();
+export const toast = publisher;
+export const readFlashes = read;

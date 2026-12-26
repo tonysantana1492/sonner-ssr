@@ -323,6 +323,21 @@ export async function openStream(
     }
   });
 }
+/** Report what an action throws once `late` is set: by then the click has its answer and nobody else would. */
+export function logged<T extends unknown[]>(handle: (...input: T) => Promise<void>, onError: (error: unknown) => void) {
+  const run = Object.assign(
+    async (...input: T) => {
+      try {
+        await handle(...input);
+      } catch (error) {
+        if (run.late) onError(error);
+        throw error;
+      }
+    },
+    { late: false },
+  );
+  return run;
+}
 // The application resolves ownership, not a browser-supplied account identifier.
 export function liveRoutes({
   resolve,
@@ -359,14 +374,15 @@ export function liveRoutes({
         return new Response(null, { status: 400 });
       // Before this, an error only means that the click came too late.
       let handled = false;
+      const run = logged((event: string, frame: Frame) => {
+        handled = true;
+        return handle(req, event, frame);
+      }, onError);
       try {
-        const run = (event: string, frame: Frame) => {
-          handled = true;
-          return handle(req, event, frame);
-        };
         await job.dispatch(command.event, command.seq, run, timeoutMs);
         return new Response(null, { status: 204 });
       } catch (error) {
+        run.late = true;
         if (handled) onError(error);
         return new Response(null, { status: 409 });
       }
@@ -388,17 +404,26 @@ export function redisPublisher(
   namespace: string,
 ) {
   const channel = channelOf(namespace, job.snapshot().id);
-  let tail = Promise.resolve();
-  const stop = job.subscribe((frame) => {
-    tail = tail
-      .then(async () => {
+  // Every frame is a full snapshot, so a slow Redis only needs the last one.
+  let next: Frame | undefined, busy: Promise<void> | undefined;
+  async function drain() {
+    for (let frame = next; frame; frame = next) {
+      next = undefined;
+      try {
         await client.publish(channel, JSON.stringify(frame));
-      })
-      .catch(onError);
+      } catch (error) {
+        onError(error);
+      }
+    }
+    busy = undefined;
+  }
+  const stop = job.subscribe((frame) => {
+    next = frame;
+    busy ??= drain();
   });
   return async () => {
     stop();
-    await tail;
+    await busy;
   };
 }
 export async function redisSubscriber(
