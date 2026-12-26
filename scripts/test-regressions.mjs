@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { basename } from 'node:path';
 import assert from 'node:assert/strict';
+import { agentFlow, agentTemplate } from 'sonner-ssr/agent';
 
 const jar =
   'const jar=(globalThis.jar=[]);export const cookies=async()=>({getAll:()=>jar,set:(name,value)=>jar.push({name,value})});';
@@ -28,6 +29,8 @@ import * as root from 'sonner-ssr';
 import { createJob, live } from 'sonner-ssr/realtime';
 import { createServer } from 'sonner-ssr/server';
 import { mountInbox } from 'sonner-ssr/inbox';
+import { mountAgent } from 'sonner-ssr/agent/client';
+import { agentFlow, agentTemplate } from 'sonner-ssr/agent';
 import { defaultInbox } from 'sonner-ssr/agent';
 import { flowTemplate } from 'sonner-ssr/json';
 import { showCard } from './dist/cards.js';
@@ -58,7 +61,7 @@ function Themed() {
   return h(Toaster, { theme });
 }
 Object.assign(window, { h, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
-  createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, NotificationInbox, defaultInbox, flowTemplate,
+  createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, mountAgent, agentFlow, agentTemplate, NotificationInbox, defaultInbox, flowTemplate,
   deliver, createFlash, FlashReceiver, NotificationCenter,
   // What a browser keeps after the server answers.
   arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
@@ -133,12 +136,19 @@ assert(
 // No stylesheet: a card brings its own styles.
 const html = '<!doctype html><main></main><div id="x"></div>';
 const requests = new Map();
+const review = { ...agentTemplate(), fields: [] };
+const { notification: question } = agentFlow(review).states.review;
+const task = JSON.stringify({ id: 'a', seq: 1, state: 'review', sentAt: 1, done: false, notification: question });
 const server = createServer((req, res) => {
   if (req.url === '/gone') {
     requests.set(req.url, (requests.get(req.url) ?? 0) + 1);
     return res.writeHead(404).end();
   }
   if (files.has(req.url)) return res.setHeader('content-type', 'text/javascript').end(files.get(req.url));
+  if (req.url === '/task') {
+    if (req.method === 'POST') return res.writeHead(302, { location: '/' }).end();
+    return res.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: ' + task + '\n\n');
+  }
   if (!req.url.startsWith('/job')) return res.setHeader('content-type', 'text/html').end(html);
   const n = (requests.get(req.url) ?? 0) + 1;
   requests.set(req.url, n);
@@ -394,7 +404,7 @@ const tests = {
       }
       return out;
     });
-    assert.deepEqual(seen[0], ['visible', '9999']);
+    assert.deepEqual(seen[0], ['visible', '999999999']);
     for (const [visibility, zIndex] of seen.slice(1)) {
       assert.equal(visibility, 'visible');
       // Tailwind and shadcn/ui draw their menus at 50.
@@ -1601,7 +1611,7 @@ const tests = {
     });
     assert.deepEqual(state, { display: [true, true, false], visibility: [true, true, false] });
   },
-  async 'a stack opened with a tap stays open when a dialog closes'(page) {
+  async 'a stack opened with a tap stays open when a dialog closes'() {
     if (name === 'firefox') return;
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
     const phone = await context.newPage();
@@ -1867,7 +1877,7 @@ const tests = {
     });
     assert.deepEqual(seen, [1, 0, 1, 1, 0, 1]);
   },
-  async 'a tap on a button never reaches the page below'(page) {
+  async 'a tap on a button never reaches the page below'() {
     if (name === 'firefox') return;
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
     const phone = await context.newPage();
@@ -2451,6 +2461,287 @@ const tests = {
       };
     });
     assert.deepEqual(look, { list: 'fixed', row: 'flex', center: '360px', web: 'relative', inbox: '18px' });
+  },
+  async 'an approval that ends at a sign-in page says that it failed'(page) {
+    const text = await page.evaluate(async () => {
+      const el = document.querySelector('#x');
+      const errors = [];
+      const design = { ...agentTemplate(), fields: [] };
+      mountAgent(el, design, { scope: 'v', url: '/task', onError: (error) => errors.push(String(error)) });
+      await until(() => el.shadowRoot.querySelector('footer button'));
+      el.shadowRoot.querySelector('footer button').click();
+      await until(() => errors.length);
+      return el.shadowRoot.querySelector('[role=alert]').textContent;
+    });
+    assert.match(text, /Unable to continue/);
+  },
+  async 'a new document for the same card updates it in the Web Component'(page) {
+    // Without a graphics card, WebKit can stop drawing while a blur is animated, and then nothing leaves.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const result = await page.evaluate(async () => {
+      const el = host();
+      const more = (id) => ({ id, behavior: { sticky: true }, expanded: [{ kind: 'text', text: 'Details' }] });
+      el.notification = card('Uploading', more('up'));
+      await sleep(500);
+      const { shadowRoot } = el;
+      shadowRoot.querySelector('.qa-toggle').click();
+      shadowRoot.querySelector('.qa-toggle').focus();
+      el.notification = card('Almost done', more('up'));
+      const now = [shadowRoot.querySelectorAll('.entry').length, shadowRoot.activeElement?.className];
+      const open = shadowRoot.querySelector('.qa-toggle').ariaExpanded;
+      // Another id is another card.
+      el.notification = card('Other', more('other'));
+      await sleep(600);
+      return [...now, open, shadowRoot.querySelectorAll('.entry').length];
+    });
+    assert.deepEqual(result, [1, 'qa-toggle', 'true', 1]);
+  },
+  async 'the Web Component gives the focus back when a card changes or closes'(page) {
+    await page.evaluate(async () => {
+      document.querySelector('main').innerHTML = '<button id="before">Before</button>';
+      const el = host();
+      const buttons = (...labels) => [
+        {
+          kind: 'actions',
+          items: labels.map((label) => ({ type: 'custom', label, value: label.toLowerCase(), close: false })),
+        },
+      ];
+      const state = (text, blocks, on) => ({ notification: card(text, { behavior: { sticky: true } }, blocks), on });
+      el.play(
+        {
+          version: 1,
+          initial: 'one',
+          states: {
+            one: state('One', buttons('Next', 'Stop'), { next: 'two', stop: '$dismiss' }),
+            two: state('Two', buttons('Stop', 'Next'), { next: 'three', stop: '$dismiss' }),
+            three: state('Three', buttons('Undo'), { undo: 'one' }),
+          },
+        },
+        'flow',
+      );
+      await sleep(500);
+      document.querySelector('#before').focus();
+      const focused = () => {
+        const { activeElement } = el.shadowRoot;
+        return activeElement?.ariaLabel ?? document.activeElement.id;
+      };
+      window.focused = focused;
+      window.press = (name) => {
+        const button = el.shadowRoot.querySelector('[aria-label="' + name + '"]');
+        button.focus();
+        button.click();
+      };
+    });
+    const press = async (name) => {
+      await page.evaluate((label) => press(label), name);
+      await page.waitForTimeout(500);
+      return page.evaluate(() => focused());
+    };
+    // The same button is somewhere else now.
+    assert.equal(await press('Next'), 'Next');
+    // It is gone, and a second press on whatever took its place would be an accident.
+    assert.equal(await press('Next'), 'Dismiss notification');
+    assert.equal(await press('Dismiss notification'), 'before');
+  },
+  async 'an icon drawn with currentColor has the color of the words'(page) {
+    const looks = await page.evaluate(async () => {
+      const svg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 12h16"/></svg>';
+      const colored = svg.replace('currentColor', '#ff0000');
+      const doc = (id, source) =>
+        card('Icon', { id, appearance: { theme: 'dark' }, behavior: { sticky: true } }, [
+          { kind: 'icon', svg: source, alt: 'Line', size: 24 },
+        ]);
+      render(h(Toaster));
+      await sleep(50);
+      const el = host();
+      const look = (root) =>
+        [...root.querySelectorAll('.json-icon')].map((icon) => {
+          const { backgroundColor, color, width, height } = getComputedStyle(icon);
+          return [icon.tagName, backgroundColor === color, width, height, icon.alt ?? icon.ariaLabel];
+        });
+      showCard(doc('a', svg));
+      showCard(doc('b', colored));
+      el.show(doc('a', svg));
+      el.show(doc('b', colored));
+      await sleep(500);
+      return [
+        look(cards().find((x) => x.dataset.toastId === 'a')),
+        look(cards().find((x) => x.dataset.toastId === 'b')),
+        look(el.shadowRoot),
+      ];
+    });
+    const drawn = ['SPAN', true, '24px', '24px', 'Line'],
+      image = ['IMG', false, '24px', '24px', 'Line'];
+    assert.deepEqual(looks[0], [drawn]);
+    assert.deepEqual(looks[1], [image]);
+    assert.deepEqual(looks[2].toSorted(), [image, drawn].toSorted());
+  },
+  async 'badges and tinted buttons can be read in both schemes'(page) {
+    const ratios = await page.evaluate(async () => {
+      const luminance = (parts) => {
+        const [red, green, blue] = parts.map((part) => {
+          const value = part / 255;
+          return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      const { canvas, ...pen } = { canvas: document.createElement('canvas') };
+      canvas.width = canvas.height = 1;
+      pen.context = canvas.getContext('2d', { willReadFrequently: true });
+      const paint = (...colors) => {
+        pen.context.clearRect(0, 0, 1, 1);
+        for (const color of colors) {
+          pen.context.fillStyle = color;
+          pen.context.fillRect(0, 0, 1, 1);
+        }
+        return [...pen.context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      };
+      const contrast = (text, ...surface) => {
+        const [low, high] = [luminance(paint(text)), luminance(paint(...surface))].toSorted((one, two) => one - two);
+        return (high + 0.05) / (low + 0.05);
+      };
+      render(h(Toaster, { visibleToasts: 20, expand: true }));
+      await sleep(50);
+      const el = host();
+      const items = ['soft', 'outline'].map((variant) => ({ type: 'dismiss', label: variant, variant }));
+      const out = [];
+      for (const theme of ['light', 'dark'])
+        for (const type of ['success', 'info', 'warning', 'error']) {
+          const doc = card(type, { type, id: theme + type, appearance: { preset: 'solid', theme } }, [
+            { kind: 'badge', text: 'New' },
+            { kind: 'actions', items },
+          ]);
+          doc.behavior = { sticky: true };
+          showCard(doc);
+          el.show(doc);
+          await sleep(40);
+          for (const root of [cards()[0], el.shadowRoot.querySelector('[data-id="' + doc.id + '"] .demo-toast')]) {
+            const card = getComputedStyle(root).backgroundColor;
+            for (const part of [
+              root.querySelector('.json-block-badge>span'),
+              ...root.querySelectorAll('.qa-buttons button'),
+            ]) {
+              const { color, backgroundColor } = getComputedStyle(part);
+              const ratio = contrast(color, card, backgroundColor);
+              if (ratio < 4.5) out.push([theme, type, part.className || 'badge', ratio.toFixed(2)].join(' '));
+            }
+          }
+        }
+      return out;
+    });
+    assert.deepEqual(ratios, []);
+  },
+  async 'a card with a design needs no matchMedia'(page) {
+    const count = await page.evaluate(async () => {
+      window.matchMedia = undefined;
+      render(h(Toaster));
+      await sleep(50);
+      showCard(card('Saved', { appearance: { preset: 'glass', theme: 'system' }, behavior: { sticky: true } }));
+      host().show(card('Saved', { behavior: { sticky: true } }));
+      await sleep(200);
+      return [cards().length, cards(document.querySelector('sonner-notifications').shadowRoot).length];
+    });
+    assert.deepEqual(count, [1, 1]);
+  },
+  async 'an option without a value leaves the one of the Toaster'(page) {
+    const closes = await page.evaluate(async () => {
+      render(h(Toaster, { toastOptions: { closeButton: true, closeButtonAriaLabel: 'Close it' } }));
+      await sleep(50);
+      toast('Saved', { closeButton: undefined, closeButtonAriaLabel: undefined, duration: Infinity });
+      await sleep(100);
+      return document.querySelectorAll('[aria-label="Close it"]').length;
+    });
+    assert.equal(closes, 1);
+  },
+  async 'a toast that returns from the queue is not announced again'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster, { visibleToasts: 1 }));
+      await sleep(50);
+      const live = (text) => {
+        const found = cards().find((el) => el.textContent === text && !el.dataset.waiting);
+        return found?.closest('[aria-live]').getAttribute('aria-live');
+      };
+      const out = [];
+      toast('First', { id: 'first', duration: Infinity });
+      await sleep(50);
+      out.push(live('First'));
+      toast('Second', { id: 'second', duration: Infinity });
+      await sleep(50);
+      out.push(live('First'), live('Second'));
+      toast.dismiss('second');
+      await sleep(600);
+      out.push(live('First'));
+      // New words are news.
+      toast('First again', { id: 'first' });
+      await sleep(50);
+      out.push(live('First again'));
+      // It changed while it waited, so nobody heard it.
+      toast('Third', { id: 'third', duration: Infinity });
+      await sleep(50);
+      toast('Changed', { id: 'first' });
+      await sleep(50);
+      toast.dismiss('third');
+      await sleep(600);
+      out.push(live('Changed'));
+      return out;
+    });
+    assert.deepEqual(result, ['polite', undefined, 'polite', 'off', 'polite', 'polite']);
+  },
+  async 'toasts stay above what the page puts on top'(page) {
+    const above = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Saved', { duration: Infinity });
+      const cover = document.createElement('div');
+      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483;background:red';
+      document.body.append(cover);
+      await sleep(600);
+      const { x, y } = cards()[0].getBoundingClientRect();
+      return cards()[0].contains(document.elementFromPoint(x + 20, y + 20));
+    });
+    assert.equal(above, true);
+  },
+  async 'your own toast stays yours with a haptic key'(page) {
+    const own = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast.custom(() => h('p', null, 'Mine'), { hapticKey: 'mine', duration: Infinity });
+      await sleep(100);
+      return cards()[0].dataset.own;
+    });
+    assert.equal(own, 'true');
+  },
+  async 'each side of a phone has its own margin, also in the center'(page) {
+    await page.setViewportSize({ width: 360, height: 700 });
+    const sides = await page.evaluate(async () => {
+      render(h(Toaster, { mobileOffset: { left: 8, right: 30 } }));
+      await sleep(50);
+      const out = [];
+      for (const position of ['top-center', 'top-left', 'bottom-right']) {
+        toast(position, { position, duration: Infinity });
+        await sleep(100);
+        const { left, right } = cards()
+          .find((el) => el.textContent === position)
+          .getBoundingClientRect();
+        out.push([left, innerWidth - right]);
+      }
+      return out;
+    });
+    assert.deepEqual(sides, [
+      [8, 30],
+      [8, 30],
+      [8, 30],
+    ]);
+  },
+  async 'zero is the duration by default for cards too'(page) {
+    const count = await page.evaluate(async () => {
+      render(h(Toaster, { duration: 0, toastOptions: { duration: 0 } }));
+      await sleep(50);
+      showCard(card('Saved'));
+      await sleep(900);
+      return cards().length;
+    });
+    assert.equal(count, 1);
   },
 };
 const name = process.env.BROWSER ?? 'chromium';

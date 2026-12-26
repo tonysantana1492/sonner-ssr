@@ -19,10 +19,10 @@
   --offset-right: var(--edge);
   --mobile-offset-top: var(--offset-top);
   --mobile-offset-bottom: var(--offset-bottom);
-  --mobile-offset-left: var(--edge);
-  --mobile-offset-right: var(--edge);
+  --mobile-offset-left: var(--offset-left);
+  --mobile-offset-right: var(--offset-right);
   position: fixed;
-  z-index: 9999;
+  z-index: 999999999;
   display: grid;
   align-items: start;
   list-style: none;
@@ -208,12 +208,13 @@
 }
 @media (max-width: 600px) {
   .ssr-native {
-    --edge: var(--mobile);
+    --offset-left: var(--mobile-left);
+    --offset-right: var(--mobile-right);
     --v: var(--mobile-y);
   }
   .ssr-native[data-x-position] {
-    left: var(--edge);
-    right: var(--edge);
+    left: var(--offset-left);
+    right: var(--offset-right);
     width: auto;
     max-width: none;
     transform: none;

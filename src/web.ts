@@ -9,7 +9,8 @@ import {
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
 import { openStream } from './stream.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
-import { mediaURL, view } from './json-view.js';
+import { mediaURL, tint, view } from './json-view.js';
+import { media } from './media.js';
 import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
 import { adopt } from './adopt.js';
@@ -54,7 +55,17 @@ function button(label: string, cls: string, text = label) {
   b.ariaLabel = label;
   return b;
 }
-function media(source: IconSource, size = 20, alt = '', kind = 'icon') {
+function picture(source: IconSource, size = 20, alt = '', kind = 'icon') {
+  const style = tint(source);
+  if (style) {
+    const icon = node('span', 'json-' + kind);
+    if (alt) {
+      icon.role = 'img';
+      icon.ariaLabel = alt;
+    } else icon.ariaHidden = 'true';
+    Object.assign(icon.style, style, { width: size + 'px', height: size + 'px' });
+    return icon;
+  }
   const img = node('img', 'json-' + kind);
   img.alt = alt;
   img.width = img.height = size;
@@ -95,7 +106,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
       case 'avatar':
       case 'icon': {
         const size = b.size ?? (b.kind === 'icon' ? 22 : b.kind === 'avatar' ? 40 : 124);
-        if (!('name' in b)) el.append(media(b, size, b.alt, b.kind));
+        if (!('name' in b)) el.append(picture(b, size, b.alt, b.kind));
         else {
           el.append(glyph(shapes[b.name][0], size));
         }
@@ -137,7 +148,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
           key.title = a.label;
           if (a.color) key.style.setProperty('--qa-color', a.color);
           if (a.icon !== 'none') {
-            const icon = typeof a.icon === 'object' ? media(a.icon) : glyph(paths[a.icon ?? a.type]);
+            const icon = typeof a.icon === 'object' ? picture(a.icon) : glyph(paths[a.icon ?? a.type]);
             icon.ariaHidden = 'true';
             key.append(icon);
           }
@@ -161,6 +172,9 @@ type Card = {
   pause: (key: string, value: boolean) => void;
   renew: () => void;
   destroy: () => void;
+  /** The button that folds the card, and what it does. */
+  toggle: HTMLElement | undefined;
+  expand: ((yes: boolean) => void) | undefined;
   route?: Route;
   live?: Live;
   light?: Light | undefined;
@@ -333,6 +347,8 @@ function makeCard(
     panel,
     doc,
     pause,
+    toggle,
+    expand,
     // New words get their own reading time.
     renew() {
       clearTimeout(timer);
@@ -360,15 +376,20 @@ function register() {
     #hover: HTMLElement | undefined;
     #update = () => this.#layout();
 
-    #mobile = matchMedia('(max-width: 600px)');
-    #dark = matchMedia('(prefers-color-scheme: dark)');
+    #mobile = media('(max-width: 600px)');
+    #dark = media('(prefers-color-scheme: dark)');
     #stream: (() => void) | undefined;
     #bound: string | undefined;
+    // What had the focus before it came to a card.
+    #back: HTMLElement | null = null;
     #value: NotificationJSON | null = null;
     constructor() {
       super();
       this.#root.append(this.#style);
       // Before the first card, or a screen reader could miss it.
+      this.addEventListener('focusin', (e) => {
+        this.#back = e.relatedTarget as HTMLElement | null;
+      });
       const internals = this.attachInternals?.();
       if (internals) internals.ariaLive = 'polite';
     }
@@ -382,14 +403,14 @@ function register() {
           Reflect.deleteProperty(this, key);
           Reflect.set(this, key, value);
         }
-      this.#mobile.onchange = this.#dark.onchange = this.#update;
+      for (const query of [this.#mobile, this.#dark]) query.addEventListener('change', this.#update);
       document.addEventListener('visibilitychange', this.#update);
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
       if (!this.#stream) this.#connect();
     }
     disconnectedCallback() {
-      this.#mobile.onchange = this.#dark.onchange = null;
+      for (const query of [this.#mobile, this.#dark]) query.removeEventListener('change', this.#update);
       document.removeEventListener('visibilitychange', this.#update);
       this.#disconnect();
       this.#hover = undefined;
@@ -410,7 +431,8 @@ function register() {
     }
     set notification(input: NotificationJSON | string | null) {
       const value = input === null ? null : parseNotification(input);
-      if (this.#bound) this.dismiss(this.#bound);
+      // The same id is an update.
+      if (this.#bound && this.#bound !== value?.id) this.dismiss(this.#bound);
       this.#value = value;
       if (value && this.isConnected) this.#bound = this.#show(value);
     }
@@ -590,12 +612,30 @@ function register() {
       // An update continues the arrival light where the previous card left it.
       card.light = old?.light;
       card.light?.follow(card.panel);
+      const { activeElement } = this.#root,
+        focused = old?.el.contains(activeElement) && activeElement?.ariaLabel;
+      // As in React, sending the card again keeps it open. Another state or another start does not.
+      if (
+        old?.toggle?.ariaExpanded === 'true' &&
+        !state &&
+        !doc.behavior?.startExpanded &&
+        !old.doc.behavior?.startExpanded
+      )
+        card.expand?.(true);
       old?.destroy();
       old?.el.remove();
       this.#items.delete(id);
       this.#items.set(id, card);
       if (this.#items.size > 100) this.#close(this.#items.keys().next().value as string, 0, true);
       this.#layout(before, shot, card.panel);
+      if (focused) {
+        // The same button, or the one that cannot do harm. Another in its place could take a second press.
+        const keys = [...card.el.querySelectorAll<HTMLElement>('button:not(.qa-ghost *)')];
+        const same = keys.find((key) => key.ariaLabel === focused) ?? card.toggle ?? keys.at(-1);
+        const back = this.#back;
+        (same ?? back)?.focus({ preventScroll: true });
+        this.#back = back;
+      }
       return id;
     }
     show(input: unknown) {
@@ -606,8 +646,10 @@ function register() {
     }
     #close(id?: string, x = 0, expired = false) {
       const before = this.#where();
+      let focused = false;
       for (const [key, c] of this.#items)
         if (id === undefined || key === id) {
+          focused ||= c.el.contains(this.#root.activeElement);
           const last = this.#seen.get(key);
           if (last && c.live && !expired) last.closed = c.live.state;
           c.destroy();
@@ -615,6 +657,7 @@ function register() {
           this.#items.delete(key);
           if (key === this.#bound) this.#bound = undefined;
         }
+      if (focused) this.#back?.focus({ preventScroll: true });
       this.#layout(before);
     }
     play(input: unknown, id: string = nextId()) {

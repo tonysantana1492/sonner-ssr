@@ -145,8 +145,8 @@
 .qa-summary,.qa-text{flex:1;min-width:0}
 .qa-expandable .qa-summary{cursor:pointer}
 /* react-only */
-.qa-summary img{width:40px;height:40px;object-fit:cover;border-radius:8px}
-.qa-summary img.qa-avatar{border-radius:50%}
+.qa-summary>img{width:40px;height:40px;object-fit:cover;border-radius:8px}
+.qa-summary>img.qa-avatar{border-radius:50%}
 .qa-summary strong,.qa-summary small{display:block;text-align:left}
 .qa-summary strong{font-size:14px;font-weight:650}
 .qa-summary small{font-size:13px;color:var(--toast-secondary);margin-top:3px}
@@ -162,9 +162,9 @@
 /* Direct action rows already include the button's vertical hit area. */
 .qa-card:not(.qa-inline)>.qa-buttons:last-child{margin-bottom:-9px}
 /* end-react-only */
-.qa-buttons button{--qa-color:var(--tone);display:flex;align-items:center;justify-content:center;gap:5px;flex:1;min-width:44px;color:var(--qa-color)}
+.qa-buttons button{--qa-color:color-mix(in srgb,var(--tone) 60%,var(--toast-text));display:flex;align-items:center;justify-content:center;gap:5px;flex:1;min-width:44px;color:var(--qa-color)}
 .qa-buttons .qa-soft{background:color-mix(in srgb,var(--qa-color) 12%,transparent)}
-.qa-buttons .qa-solid{background:var(--qa-color);color:white}
+.qa-buttons .qa-solid{--qa-color:var(--tone);background:var(--qa-color);color:white}
 .qa-buttons .qa-outline{border:1px solid var(--qa-color)}
 .qa-buttons .qa-plain{--qa-color:currentColor;min-height:40px;padding-inline:2px}
 .qa-buttons .qa-plain+.qa-plain{background:linear-gradient(#8886,#8886) left center/1px 18px no-repeat}
@@ -197,7 +197,7 @@
 .json-block{min-width:0;max-width:100%;font-weight:400}
 .json-block-title{font-size:14px;font-weight:650}
 .json-block-description{font-size:13px;color:var(--toast-secondary)}
-.json-block-badge>span{display:inline-block;border-radius:12px;padding:3px 9px;background:color-mix(in srgb,var(--tone) 12%,transparent);color:var(--tone)}
+.json-block-badge>span{display:inline-block;border-radius:12px;padding:3px 9px;background:color-mix(in srgb,var(--tone) 12%,transparent);color:color-mix(in srgb,var(--tone) 60%,var(--toast-text))}
 .json-block img{display:block;object-fit:contain;max-width:100%}
 /* react-only */
 .json-block svg{width:100%;height:auto}

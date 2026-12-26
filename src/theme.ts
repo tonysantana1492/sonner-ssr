@@ -1,4 +1,4 @@
-import { parseNotification, type NotificationJSON } from './json.js';
+import { composeNotification, parseNotification, type NotificationJSON } from './json.js';
 import { parseFlow } from './flow.js';
 
 type Appearance = NonNullable<NotificationJSON['appearance']>;
@@ -110,7 +110,7 @@ export function readTheme(
 
 // Resolve once for a complete flow. Re-read the current tokens on the next show.
 export function themeNotification(input: unknown, source?: ThemeSource) {
-  const doc = parseNotification(input);
+  const doc = composeNotification(input);
   const tokens = readTheme(source);
   if (!Object.keys(tokens).length) return doc;
   return parseNotification({ ...doc, appearance: { ...doc.appearance, ...tokens } });

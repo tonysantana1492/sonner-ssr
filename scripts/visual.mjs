@@ -117,7 +117,10 @@ try {
       const doc = parseNotification({ ...design, appearance: { preset, theme, position: 'top-center' } });
       await page.evaluate((doc) => {
         document.body.dataset.theme = doc.appearance.theme;
-        document.querySelector('sonner-notifications').show(doc);
+        const host = document.querySelector('sonner-notifications');
+        // An update would keep the card open.
+        host.dismiss();
+        host.show(doc);
       }, doc);
       const card = page.locator('[data-sonner-toast]');
       await card.getByLabel('Expand notification').click();

@@ -1,4 +1,5 @@
 'use client';
+import { media } from './media.js';
 import {
   createContext,
   isValidElement,
@@ -83,6 +84,8 @@ export interface ToastOptions {
   /** The toast was closed or dismissed. Its action and cancel buttons only run their own onClick. */
   onDismiss?: (toast: ToastT) => void;
   onAutoClose?: (toast: ToastT) => void;
+  /** @internal A card of toast.send, which has its own design and its own gestures. */
+  card?: boolean;
   /** @internal Where a card asks to be. The viewport decides what it leaves out. One position is always one stack. */
   place?: () => Arrangement | undefined;
 }
@@ -107,6 +110,9 @@ type Memory = {
   born: number;
   cue?: string;
   shown?: number;
+  /** The last version on screen, and the one that left it. A screen reader already said that one. */
+  said?: number | undefined;
+  quiet?: number | undefined;
   time?: { version: number; ms: number; left: number } | undefined;
   card?: { shown?: unknown };
 };
@@ -116,7 +122,22 @@ export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
   haptics?: boolean;
   ref?: Ref<HTMLElement>;
-  toastOptions?: ToastOptions;
+  /** What each toast has unless it says something else. */
+  toastOptions?: Pick<
+    ToastOptions,
+    | 'className'
+    | 'classNames'
+    | 'descriptionClassName'
+    | 'style'
+    | 'actionButtonStyle'
+    | 'cancelButtonStyle'
+    | 'closeButton'
+    | 'closeButtonAriaLabel'
+    | 'duration'
+    | 'haptics'
+    | 'invert'
+    | 'unstyled'
+  >;
   invert?: boolean;
   hotkey?: string[];
   customAriaLabel?: string;
@@ -173,8 +194,6 @@ function publish(next: Item[]) {
 export function refresh() {
   publish([...items]);
 }
-// The DOM of a test, such as jsdom, has neither this nor ResizeObserver.
-const media = (query: string) => window.matchMedia?.(query);
 const observers = new Set<(type: Kind | 'dismiss', id: ID) => void>();
 const mounts = new Map<string | undefined, number>();
 function observe(type: Kind | 'dismiss', id: ID) {
@@ -214,7 +233,7 @@ function expire(item: Item, by?: 'time' | 'button') {
   const remove = () => {
     if (items.includes(leaving)) publish(items.filter((x) => x !== leaving));
   };
-  if (typeof window === 'undefined' || media('(prefers-reduced-motion: reduce)')?.matches) remove();
+  if (typeof window === 'undefined' || media('(prefers-reduced-motion: reduce)').matches) remove();
   else setTimeout(remove, 410);
   observe('dismiss', item.id);
   if (by !== 'button') (by ? item.onAutoClose : item.onDismiss)?.(item);
@@ -398,12 +417,13 @@ function Notice({
     node.style.translate = node.style.userSelect = '';
   }
   const defaults = options.toastOptions;
-  const data = { ...defaults, ...item };
+  // Wrappers often pass an option that their caller left out.
+  const data: Record<string, unknown> & Item = { ...item };
+  for (const [name, value] of Object.entries(defaults ?? {})) data[name] ??= value;
   const slot = (name: keyof ToastClassnames) =>
     classes(defaults?.classNames?.[name], item.classNames?.[name]) || undefined;
   const dismissible = item.dismissible !== false;
-  // A card of toast.send has its own design and its own gestures.
-  const card = item.hapticKey !== undefined;
+  const { card } = item;
   const swipe = options.swipeDirections ?? (card ? ['left', 'right'] : [edge, 'left', 'right']);
   const vertical = swipe.includes('top') || swipe.includes('bottom');
   function direction(e: PointerEventOf) {
@@ -465,7 +485,7 @@ function Notice({
     if (item.removed || waiting || !node || !Number.isFinite(ms) || item.type === 'loading') return;
     // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
     const stack = node.parentElement ?? node;
-    let hover = stack.matches(':hover') && !!media('(hover:hover)')?.matches,
+    let hover = stack.matches(':hover') && media('(hover:hover)').matches,
       pressed = false;
     const { felt, version } = item;
     if (felt.time?.version !== version || felt.time.ms !== ms) felt.time = { version, ms, left: ms };
@@ -558,6 +578,7 @@ function Notice({
       data-removed={!!item.removed}
       data-waiting={waiting || undefined}
       inert={waiting || !!item.removed}
+      aria-live={item.felt.quiet === item.version ? 'off' : undefined}
       onPointerDown={(e) => {
         if (
           !dismissible ||
@@ -746,7 +767,6 @@ function useMedia(query: string | false) {
   useEffect(() => {
     if (!query) return;
     const list = media(query);
-    if (!list) return;
     const update = () => setMatches(list.matches);
     update();
     list.addEventListener('change', update);
@@ -879,12 +899,14 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           for (const item of placed)
             if (!visible.includes(item)) {
               item.felt.time = undefined;
+              item.felt.quiet = item.felt.said;
               if (item.felt.card) item.felt.card.shown = undefined;
             }
           // Following a dialog mounts every card again. Its entrance goes on from where it was.
           const now = performance.now();
           drawn.forEach((item, i) => {
             item.felt.shown ??= now;
+            if (visible.includes(item)) item.felt.said = item.version;
             if (!moved) return;
             for (const a of (el.children[i]?.getAnimations?.() ?? []) as Running[])
               if (entrance.test(a.id || a.animationName || a.transitionProperty || ''))
@@ -940,7 +962,8 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
                 '--vertical': edge(props.offset, 24, y),
                 '--mobile-y': edge(props.mobileOffset, 16, y),
                 '--offset': edge(props.offset, 24, x),
-                '--mobile': edge(props.mobileOffset, 16, x),
+                '--mobile-left': edge(props.mobileOffset, 16, 'left'),
+                '--mobile-right': edge(props.mobileOffset, 16, 'right'),
                 '--gap': (props.gap ?? 6) + 'px',
                 ...props.style,
               } as CSSProperties)
