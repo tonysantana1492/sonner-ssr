@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>8.2 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>8.8 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -166,12 +166,24 @@ npx sonner-ssr migrate
 
 It changes `sonner` to `sonner-ssr` in the whole project: components, hooks, tests and the `Toaster` of shadcn/ui. Your calls and your theme stay as they are. If a Server Action imports `toast` from `sonner`, it changes nothing and names the file, because server code needs `sonner-ssr/server`. Then `npx sonner-ssr doctor` checks the versions, the secret and that only one component receives the messages of the server. It does not see a second `Toaster` for the browser, so check that you mount one.
 
-It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, positions, class slots and keyboard shortcuts. Its theme variables work too, such as `--normal-bg`, `--border-radius` and `--success-bg`. Four things differ:
+Without the App Router, as in Vite or the Pages Router, `migrate` changes the imports and leaves your `Toaster` where it is. It also names each `toast.promise` that your code waits for, because of the first difference below.
 
-- `toast.promise` returns the result of the operation, and rejects when it fails. A newer toast with the same id wins over its result, unless it is `toast.loading`.
-- An update by id keeps what it does not mention. Pass `replace: true` to start clean.
-- `onDismiss` runs when a toast is closed or dismissed, not when someone presses its action or cancel button.
+It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, positions, class slots, swipes and keyboard shortcuts. Its theme variables work too, such as `--normal-bg`, `--border-radius` and `--success-bg`. These things differ:
+
+**In your code**
+
+- `toast.promise` returns the result of the operation, and rejects when it fails, after showing the error. Catch it where you wait for it. A newer toast with the same id wins over its result, unless it is `toast.loading`.
+- Every id is a string, so `toast('Saved', { id: 1 })` returns `'1'`.
+- A `Toaster` that leaves the page takes its toasts with it. Keep it in the layout.
+- The toasts have fewer `data-*` attributes, and the `ref` of the `Toaster` is its list. Check the CSS and the tests that select them.
 - It does not share toasts with the `sonner` package. Remove it when nothing imports it.
+
+**On the screen**
+
+- The title is bolder, and the close button sits inside the toast and shows on hover or focus.
+- `richColors` colors the background and the icon, and keeps the text neutral for contrast.
+- A toast that waits behind the visible ones keeps its whole time, so ten at once take longer to go.
+- Escape closes the toast that has the focus, and a loading toast can have a close button.
 
 ## Cards
 
@@ -188,6 +200,7 @@ await toast.send(
     description: 'It arrives on Thursday',
     icon: '/images/parcel.svg',
     actions: [{ type: 'link', label: 'Track order', url: '/orders/42' }],
+    behavior: { startExpanded: true }, // Without it, the button shows when the card opens.
   },
   { redirect: '/orders' },
 );
@@ -204,7 +217,7 @@ Draw one in the [playground](https://tonysantana1492.github.io/sonner-ssr/playgr
 
 ### The full document
 
-The short form above hides its buttons until the card is opened. Add `behavior: { startExpanded: true }` to show them at once. The full document decides everything: `content` blocks in order, optional `expanded` blocks, `appearance` and `behavior`.
+The full document decides everything: `content` blocks in order, optional `expanded` blocks, `appearance` and `behavior`.
 
 ```ts
 import type { NotificationJSON } from 'sonner-ssr';
@@ -483,7 +496,7 @@ const { toast } = createServer({ scope: JSON.stringify([tenant.id, session.id]) 
 await toast.info('Changes saved');
 ```
 
-In the layout of the destination, write the same value: `<Toaster scope={JSON.stringify([tenant.id, session.id])} />`. The server checks the signature of these messages, so the page is dynamic. Cookies are signed, not hidden: send only text that is not sensitive.
+In the layout of the destination, write the same value: `<Toaster scope={JSON.stringify([tenant.id, session.id])} />`. The server checks the signature of these messages, so the page is dynamic. That `Toaster` shows only the messages of its scope: those of the plain `toast` of `sonner-ssr/server` stay hidden, so export this one from a file of your own and use it everywhere. Cookies are signed, not hidden: send only text that is not sensitive.
 
 ### Your own UI, or another language
 
@@ -525,26 +538,26 @@ export function MessageHistory() {
 
 The list stays in memory unless you pass a `storageKey`, which keeps it in this tab. `NotificationInbox` keeps it in this browser. It needs a `scope`, an opaque name for each account, and `clearInbox(scope)` from `sonner-ssr/inbox` deletes it when the person signs out. Toasts of `toast.success()` in the browser stay out of both.
 
-`createQueue({ scope })` groups messages and waits while the person types, looks at another tab or has no connection. [More about queues](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md#optional-features)
+`createQueue({ scope })` groups messages, and holds them while the person types, looks at another tab or has no connection. [More about queues](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md#optional-features)
 
 ### Limits
 
 - A title has up to 240 characters and a description 480. A duration goes from 1 to 120,000 ms. IDs use letters, digits, underscores and hyphens, up to 64.
 - `metadata` takes up to 12 plain values, with texts of up to 160 characters. No callbacks, JSX or HTML.
 - A message waits 30 seconds for its page. Change it with `createServer({ ttl })`, from 1 to 300 seconds.
-- One message has room for 2,300 bytes, and a card for 1,760 characters of JSON. A larger one throws. Up to six wait at once, 3,200 bytes in total. When they are full, sending returns `null` and your action goes on.
+- One message has room for 2,300 bytes, and a card for 1,760 characters of JSON. A larger card throws. A description that does not fit, as a long one in Chinese, is cut with `…`. Up to six wait at once, 3,200 bytes in total. When they are full, sending returns `null` and your action goes on.
 - In production, cookies are `Secure`, only for this host and `SameSite=Lax`, so the site needs HTTPS.
 
 ## Size
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **20.5 kB** | **8.2 kB** |
+| **Sonner SSR 2.6.0** | **22.5 kB** | **8.8 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.1 kB. The first card loads another 16.2 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.3 kB, cards included. A bundler that writes a single file includes all of it from the start, about 26 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.8 kB. The first card loads another 16.2 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.3 kB, cards included. A bundler that writes a single file includes all of it from the start, about 27 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 
@@ -567,6 +580,10 @@ A strict content security policy needs no option. When `style-src` refuses the `
 The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router and React 19.3.1. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. Another check installs the package in new applications with Next.js 15.0, 15.5 and 16, under a strict content security policy. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
 
 Coming from 2.5.1 or older? The [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/main/CHANGELOG.md) has a table with the old names and their replacements. `npx sonner-ssr doctor` lists the old imports and components in your project, and the type check finds the rest.
+
+### Tests
+
+Components that use `toast` work in Vitest with jsdom without stubs. The package is ESM, so Jest needs `NODE_OPTIONS=--experimental-vm-modules`, or a mock of `sonner-ssr`.
 
 ## Run the playground
 

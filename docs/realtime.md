@@ -130,6 +130,8 @@ Optional attributes are `src` and `session-key`. Remove the element on logout. W
 | PostgreSQL | Query client, dedicated LISTEN connection and migration | 64 frames per recipient, ignored after five idle minutes |
 | Custom | Implement RealtimeBroker | Depends on adapter |
 
+The window counts frames, not cards, and each step of a progress is one. A page that was away while a job sent more than that gets a `reset`, clears its cards and shows what is still stored. Send progress when it changes something for the person, not for each byte.
+
 On Vercel, follow [its own guide](vercel.md). Memory cannot bridge isolated workers, serverless instances or restarts. Configure the same broker namespace for senders and gateways in each deployment. Give different applications and environments distinct namespaces. Use trusted stores with access controls. The library adds no database driver dependency.
 
 ```ts
