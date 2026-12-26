@@ -89,6 +89,8 @@ Realtime and delivery
 - `postgresBroker` takes a function that opens its LISTEN connection. It opens another one when it is lost, and the pages receive what was stored meanwhile. Before, a lost connection left them without live messages until the server restarted. With Redis Streams, a message sent while the subscriber reconnects no longer waits for the next one.
 - The streams of `liveRoutes` and `agentRoutes` call `resolve` every 15 seconds and end when it no longer returns the job, for example after a sign-out.
 - An action whose `handle` does not answer in 60 seconds fails, and its job goes on. Before, the job stayed frozen. Change it with `timeoutMs`.
+- When the credentials of an open stream stop being valid, the page connects again at once with its current ones instead of leaving for good. `invalidate` does the same for every page of a person, so the devices that are still signed in come back.
+- After an action runs out of time, the same button waits for its answer instead of running it again, and the other buttons are refused until it settles. The `seq` that `handle` receives stays the same while the card waits, so it works as an idempotency key.
 - A stream closes when `auth` stops answering, and a stalled reader holds 2 MiB at most. An old `invalidate` no longer closes a session that began after it, and a recipient with `tenantId: undefined` throws.
 - PostgreSQL stores texts with characters that its JSON refuses.
 - Discord shows the text of a message without its Markdown, the subject of an email is one line, and webhooks fail after 15 seconds. A webhook with an invalid address throws when you create it, without repeating the address.
@@ -98,7 +100,7 @@ Realtime and delivery
 - A guide for [realtime on Vercel](docs/vercel.md), with Redis, time limits and costs.
 - `redisPublisher` and `redisSubscriber` require a namespace, such as the environment and the tenant. Before, two applications that shared a Redis and used the same job id read each other.
 - `liveRoutes` and `agentRoutes` report what `handle` throws to `onError`, which is `console.error` by default. Before, the error was lost. A bug in the handler of an agent no longer answers 400.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.8 kB gzip, and a check keeps it under 9. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.9 kB gzip, and a check keeps it under 9. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
@@ -110,13 +112,16 @@ Next.js and security
 
 - Next.js 15 works as well as 16. The package used to refuse to install there.
 - `toast` in a Route Handler builds with Turbopack.
+- `toast` on the server cuts a title or a description that is too long with `…`, and takes `duration: Infinity`, an empty description and ids that are numbers or have characters such as `:`. Before, they threw after the action did its work.
+- `toast.promise` on the server takes a function too, as in the browser.
+- `useFlash` shows a second result that has the same id.
 - A description that does not fit in a cookie is cut, instead of failing after the action did its work.
 - Toasts, cards, `NotificationCenter`, the inbox, the agent panel and the Web Component keep their styles and their place under a strict `style-src`, without an option. Before, they lost both.
 
 Moving from Sonner
 
 - `init`, `migrate` and `doctor` follow the `Toaster` into another package of a workspace and through the `paths` of TypeScript, and stop when they cannot find it. They ignore a `</body>` or a `realtime` that is in a comment or belongs to another component.
-- `npx sonner-ssr migrate` moves the whole project: the `Toaster` of shadcn/ui, components, hooks, dynamic imports and test mocks, inside or outside `src`. Before, it stopped at `components/ui/sonner.tsx`. It changes nothing when a Server Action imports `toast` from `sonner`, and names the file.
+- `npx sonner-ssr migrate` moves the whole project: the `Toaster` of shadcn/ui, components, hooks, dynamic imports, test mocks, type declarations and Storybook, inside or outside `src`. It finds a `Toaster` loaded with `dynamic` or `lazy`, and a layout inside `[locale]`. When it cannot place the receiver, it changes the imports and prints the line to add. It lists the files that still name `sonner`. Before, it stopped at `components/ui/sonner.tsx`. It changes nothing when a Server Action imports `toast` from `sonner`, and names the file.
 - Cards follow the theme variables of Sonner: `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius`, `--width`, and `--success-bg`, `--success-text`, `--success-border` and the same for the other types. A shadcn/ui theme works without changes.
 - The receiver of Next.js no longer makes every page dynamic. The browser reads public messages by itself. A `scope`, a `secret` on the receiver or JSON `templates` still need the server.
 - Action and cancel buttons have a style. They carry `data-button`.
@@ -131,10 +136,13 @@ Moving from Sonner
 
 Keyboard, touch and dialogs
 
-- Alt+T holds the toasts while the list has the focus. When a toast closes, the focus returns to where it was.
+- Alt+T reaches the toasts of every position, one after another, and Escape closes the front one. It holds the toasts while the list has the focus. When a toast closes, the focus returns to where it was.
 - Screen readers announce the first toast too, because the live region is there before it. Buttons keep the focus while their action runs.
 - Touch screens show the close button.
-- Toasts stay in sight above the modals of React Aria.
+- Toasts stay in sight above the modals of React Aria, and below a menu that hides the page from screen readers, as those of MUI do.
+- A toast that takes the id of one that was just swiped away shows on the screen.
+- An update of a card keeps its open section and the focus, and starts without the result of the last action.
+- Half of an emoji in an SVG icon no longer breaks the page.
 - A stack with toasts of different heights no longer raises a `ResizeObserver` error in Safari.
 - React content of `toast.custom` keeps its state while newer toasts push it out. It still starts again when a modal dialog takes the toasts.
 

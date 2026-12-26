@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>8.8 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>8.9 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -164,7 +164,7 @@ npx sonner-ssr migrate --dry-run
 npx sonner-ssr migrate
 ```
 
-It changes `sonner` to `sonner-ssr` in the whole project: components, hooks, tests and the `Toaster` of shadcn/ui. Your calls and your theme stay as they are. If a Server Action imports `toast` from `sonner`, it changes nothing and names the file, because server code needs `sonner-ssr/server`. Then `npx sonner-ssr doctor` checks the versions, the secret and that only one component receives the messages of the server. It does not see a second `Toaster` for the browser, so check that you mount one.
+It changes `sonner` to `sonner-ssr` in the whole project: components, hooks, tests and the `Toaster` of shadcn/ui. Your calls and your theme stay as they are. When it cannot tell where the messages of the server go, as with one `Toaster` in each group of routes, it changes the imports and prints the line to add by hand. It also lists what still names `sonner`, such as a stylesheet. If a Server Action imports `toast` from `sonner`, it changes nothing and names the file, because server code needs `sonner-ssr/server`. Then `npx sonner-ssr doctor` checks the versions, the secret and that only one component receives the messages of the server. It does not see a second `Toaster` for the browser, so check that you mount one.
 
 Without the App Router, as in Vite or the Pages Router, `migrate` changes the imports and leaves your `Toaster` where it is. It also names each `toast.promise` that your code waits for, because of the first difference below.
 
@@ -173,7 +173,6 @@ It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, po
 **In your code**
 
 - `toast.promise` returns the result of the operation, and rejects when it fails, after showing the error. Catch it where you wait for it. A newer toast with the same id wins over its result, unless it is `toast.loading`.
-- Every id is a string, so `toast('Saved', { id: 1 })` returns `'1'`.
 - A `Toaster` that leaves the page takes its toasts with it. Keep it in the layout.
 - The toasts have fewer `data-*` attributes, and the `ref` of the `Toaster` is its list. Check the CSS and the tests that select them.
 - It does not share toasts with the `sonner` package. Remove it when nothing imports it.
@@ -183,7 +182,8 @@ It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, po
 - The title is bolder, and the close button sits inside the toast and shows on hover or focus.
 - `richColors` colors the background and the icon, and keeps the text neutral for contrast.
 - A toast that waits behind the visible ones keeps its whole time, so ten at once take longer to go.
-- Escape closes the toast that has the focus, and a loading toast can have a close button.
+- Escape closes the toast that has the focus, or the front one when the shortcut has focused the list. Each press of the shortcut goes to the next position with toasts. A loading toast can have a close button.
+- While a menu or a dialog hides the page from screen readers, the toasts stay in sight, below it.
 
 ## Cards
 
@@ -323,7 +323,7 @@ export const notify = notifications.notify;
 ```
 
 ```ts
-import { notify } from '@/sonner.config'; // In the root of the project, outside src.
+import { notify } from '../sonner.config'; // The path from this file to the root of the project.
 
 const exportJob = await notify(userId).loading('Exporting orders');
 await exportJob.progress(60);
@@ -542,7 +542,7 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 ### Limits
 
-- A title has up to 240 characters and a description 480. A duration goes from 1 to 120,000 ms. IDs use letters, digits, underscores and hyphens, up to 64.
+- From the server, a title longer than 240 characters or a description longer than 480 is cut with `…`. A duration can be `Infinity`, which stays until someone closes it. IDs have up to 64 characters, without spaces.
 - `metadata` takes up to 12 plain values, with texts of up to 160 characters. No callbacks, JSX or HTML.
 - A message waits 30 seconds for its page. Change it with `createServer({ ttl })`, from 1 to 300 seconds.
 - One message has room for 2,300 bytes, and a card for 1,760 characters of JSON. A larger card throws. A description that does not fit, as a long one in Chinese, is cut with `…`. Up to six wait at once, 3,200 bytes in total. When they are full, sending returns `null` and your action goes on.
@@ -552,12 +552,12 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **22.5 kB** | **8.8 kB** |
+| **Sonner SSR 2.6.0** | **22.8 kB** | **8.9 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.8 kB. The first card loads another 16.2 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.3 kB, cards included. A bundler that writes a single file includes all of it from the start, about 27 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.9 kB. The first card loads another 16.4 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.5 kB, cards included. A bundler that writes a single file includes all of it from the start, about 27 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 
