@@ -28,7 +28,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
 } else {
   const dry = args.includes('--dry-run');
   const realtime = args.includes('--realtime');
-  const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+  const read = (file) => (file && existsSync(file) ? readFileSync(file, 'utf8') : '');
   function stop(message) {
     console.error(message);
     process.exit(1);
@@ -66,8 +66,20 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     if (!version || !new RegExp('^[~^]?(' + String(major).replace(' or ', '|') + ')[.]').test(version))
       stop('Check compatibility: expected ' + name + ' ' + major + '.x');
   }
-  const layout = app && ['tsx', 'jsx', 'js', 'ts'].map((ext) => join(app, 'layout.' + ext)).find(existsSync);
-  if (!layout && !plainReact) stop('No shared layout found. Review route group layouts manually.');
+  // Usually app/layout. With a language in the address it can be app/[locale]/layout, the only one with a body.
+  const root = app && ['tsx', 'jsx', 'js', 'ts'].map((ext) => join(app, 'layout.' + ext)).find(existsSync);
+  const bodies =
+    !app || read(root).includes('</body>')
+      ? []
+      : scan(app).filter((file) => /[\\/]layout\.[jt]sx?$/.test(file) && read(file).includes('</body>'));
+  const layout = bodies.length === 1 ? bodies[0] : root;
+  // What migrate leaves to its author. The imports of the project change anyway.
+  let manual = '';
+  function review(message) {
+    if (command !== 'migrate') stop(message);
+    manual = message;
+  }
+  if (!layout && !plainReact) review('No shared layout found. Review route group layouts manually.');
   const managers = { pnpm: 'pnpm-lock.yaml', yarn: 'yarn.lock', bun: 'bun.lock', npm: 'package-lock.json' };
   const manager =
     pkg.packageManager?.split('@')[0] ||
@@ -80,18 +92,20 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .find(Boolean) ||
     'npm';
   if (!Object.hasOwn(managers, manager)) stop('Unsupported package manager');
-  function scan(dir, files = []) {
+  function scan(dir, files = [], names = /\.[cm]?[jt]sx?$/) {
     for (const item of readdirSync(dir, { withFileTypes: true })) {
       const file = join(dir, item.name);
       // A folder with its own package.json is another project.
       if (
         item.isDirectory() &&
-        !/^(\..*|node_modules|dist|build|out|coverage|public)$/.test(item.name) &&
+        !/^(\.(?!storybook$).*|node_modules)$/.test(item.name) &&
+        // Generated in the root of the project. Deeper, such as in app/public, it is a folder of its own code.
+        !(dir === '.' && /^(dist|build|out|coverage|public)$/.test(item.name)) &&
         !existsSync(join(file, 'package.json'))
       )
-        scan(file, files);
+        scan(file, files, names);
       // A larger one is generated.
-      if (item.isFile() && /\.[cm]?[jt]sx?$/.test(file) && lstatSync(file).size < 262144) files.push(file);
+      if (item.isFile() && names.test(file) && lstatSync(file).size < 262144) files.push(file);
     }
     return files;
   }
@@ -209,14 +223,26 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     }
     for (const file of scan('.')) {
       const code = read(file);
+      // Tests name it too, as in vi.mock<typeof import('sonner')>('sonner'), so the second pass finds the inner one.
+      const names =
+        /(\bfrom\s*|\bimport\s*\(?\s*|\bmodule\s+|\b(?:require|(?:un|do|dont|setUp)?mock|\w+(?:Actual|Mock))(?:<[^;]*?>)?\s*\(\s*)(['"])sonner\2/gi;
       const updated = code
         .replace(/^[ \t]*import\s*['"]sonner\/dist\/styles\.css['"];?[ \t]*\r?\n?/gm, '')
-        .replace(/(\bfrom\s*|\bimport\s*\(?\s*|\b(?:require|mock)\s*\(\s*)(['"])sonner\2/g, '$1$2sonner-ssr$2');
+        .replace(names, '$1$2sonner-ssr$2')
+        .replace(names, '$1$2sonner-ssr$2');
       if (updated === code) continue;
       if (server.has(file)) external.push(file);
       else migrations.set(file, updated);
     }
   }
+  // Styles and texts with code, or a way to load it that this command does not know.
+  const left = [];
+  if (command === 'migrate')
+    for (const file of scan('.', [], /\.([cm]?[jt]sx?|mdx?|s?css|vue|svelte|astro)$/)) {
+      const code = content(file);
+      for (const hit of code.matchAll(/(?:\bfrom|\bimport|\bmodule|\()\s*\(?\s*['"]sonner(?:\/[^'"]*)?['"]/g))
+        left.push(file + ':' + code.slice(0, hit.index).split('\n').length);
+    }
   if (external.length)
     stop(
       'No files changed. Server Actions send toasts with sonner-ssr/server. Change the import from sonner in ' +
@@ -224,6 +250,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     );
   if (rejecting.length)
     console.log('Review toast.promise. It returns the result, and rejects when the operation fails:', ...rejecting);
+  if (left.length) console.log('These still name sonner. Review them before you uninstall it:', ...left.sort());
   const target = 'sonner-ssr@' + JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   const needsInstall = !deps['sonner-ssr'] || !current();
   function install() {
@@ -252,15 +279,25 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     )) {
       const [, first, members = ''] = clause.match(/^([^{]*)(?:\{([^}]*)\})?/);
       const main = first.replace(/,\s*$/, '').trim();
+      const space = /^\*\s*as\s+([\w$]+)$/.exec(main)?.[1];
+      if (space) found.push({ name: 'Toaster', local: space + '.Toaster', from });
       if (/^[\w$]+$/.test(main)) found.push({ name: 'default', local: main, from });
       for (const member of members.split(',')) {
         const [name, local = name] = member.trim().split(/\s+as\s+/);
         if (name && !/^type\s/.test(name)) found.push({ name, local, from });
       }
     }
+    // const Toaster = dynamic(() => import('sonner-ssr').then((module) => module.Toaster))
+    for (const [, local, from, rest] of code.matchAll(
+      /\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:[\w$]+\.)?(?:dynamic|lazy)\b[^;]*?\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)([^;\n]*)/g,
+    ))
+      found.push({ name: /\.(?!then\b)([\w$]+)/.exec(rest)?.[1] ?? 'default', local, from });
     return found;
   }
-  const mounted = (code, local) => new RegExp('<' + local.replaceAll('$', '\\$') + '(?=[\\s/>])').test(code);
+  // <Toaster />, or createElement(Toaster).
+  const mounted = (code, local) =>
+    new RegExp('(?:<|\\bcreateElement\\s*\\(\\s*)' + local.replace(/[$.]/g, '\\$&') + '(?=[\\s/>,)])').test(code);
+  const ours = /^sonner(-ssr(\/next)?)?$/;
   /** The file that defines a name, through the index files on the way. */
   function origin(file, name, seen = new Set()) {
     if (!file || seen.has(file)) return;
@@ -269,7 +306,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     for (const [, members, from] of code.matchAll(/\bexport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g))
       for (const member of members.split(',')) {
         const [inner, outer = inner] = member.trim().split(/\s+as\s+/);
-        if (outer === name) return origin(source(file, from), inner, seen);
+        if (outer === name) return ours.test(from) ? file : origin(source(file, from), inner, seen);
       }
     if (name === 'default' || new RegExp('\\bexport\\b[^;=(]*\\b' + name.replaceAll('$', '\\$') + '\\b').test(code))
       return file;
@@ -286,6 +323,8 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     reached.add(file);
     const code = parsed(file);
     // import { Toaster } from 'x', and export { Toaster } from 'x' in a file that only passes it on.
+    const [, passed] = /\bexport\s*\{[^}]*\bToaster\b[^}]*\}\s*from\s*['"]sonner-ssr(\/next)?['"]/.exec(code) ?? [];
+    if (passed) return 'next';
     if (/\bexport\s*\{[^}]*\bToaster\b[^}]*\}\s*from\s*['"]sonner-ssr['"]/.test(code)) return 'browser';
     for (const { name, local, from } of imports(code)) {
       if (!mounted(code, local) && !new RegExp('\\bexport\\s*\\{[^}]*\\b' + local + '\\b').test(code)) continue;
@@ -333,7 +372,9 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         else if (local === 'Toaster') unknown.push(from + ' in ' + file);
       }
     }
-    for (const hit of code.matchAll(/<([A-Za-z_$][\w$]*)(?=[\s/>])|self\.__toasts\b|\bredirect\s*\(/g)) {
+    for (const hit of code.matchAll(
+      /(?:<|\bcreateElement\s*\(\s*)([A-Za-z_$][\w$.]*)(?=[\s/>,)])|self\.__toasts\b|\bredirect\s*\(/g,
+    )) {
       const bucket = hit[1] ? mounts.get(hit[1]) : hit[0].startsWith('redirect') ? redirects : legacy;
       const path = file + ':' + code.slice(0, hit.index).split('\n').length;
       if (bucket) bucket.push(path);
@@ -359,7 +400,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .find((value) => value !== undefined);
   const valid = key !== undefined && Buffer.byteLength(key.trim().replace(/^['"]|['"]$/g, '')) >= 32;
   const version = installed('sonner-ssr');
-  console.log('Next.js App Router ·', manager, '·', layout);
+  console.log('Next.js App Router ·', manager, '·', layout ?? app);
   console.log(
     'sonner-ssr',
     version ?? 'missing',
@@ -446,9 +487,13 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     )
       stop('Review v1 imports and remove legacy bootstrap before upgrading. See the migration guide.');
     if (key !== undefined && !valid) stop('Fix the existing SONNER_SSR_SECRET first (minimum 32 bytes).');
-    if (receivers.length > 1 || toasters.length > 1) stop('Review multiple notification mounts before editing.');
+    if (receivers.length > 1 || toasters.length > 1)
+      review(
+        'Add FlashReceiver from sonner-ssr/next next to the Toaster of each layout: ' +
+          toasters.concat(receivers).join(', '),
+      );
     let updated = page;
-    if (!receivers.length) {
+    if (!receivers.length && !manual) {
       const component = toasters.length ? 'FlashReceiver' : 'Toaster';
       // One more Toaster would show each toast twice. Tests and stories draw their own.
       const unplaced = toasters.length
@@ -460,36 +505,40 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
               renders(file),
           );
       if (unplaced.length)
-        stop(
-          'No files changed. Check where the Toaster of ' +
+        review(
+          'Check where the Toaster of ' +
             unplaced.join(', ') +
             ' is mounted. If it is in every page, add FlashReceiver from sonner-ssr/next to ' +
             layout,
         );
-      // The layout can have a Toaster of another library.
       const code = plain(page);
+      // The layout can have a Toaster of another library.
       const local = component === 'Toaster' && /\bToaster\b/.test(code) ? 'SonnerToaster' : component;
-      if (
+      if (manual) {
+        // Its author places the receiver.
+      } else if (
         /^\s*['"]use (?:client|cache\b)/m.test(code) ||
         code.split('</body>').length !== 2 ||
         /<body\b[^>]*\schildren\s*=/.test(code) ||
         toasters.some((path) => !path.startsWith(layout + ':')) ||
         new RegExp('\\b' + local + '\\b').test(code)
       )
-        stop(
+        review(
           'Review this layout manually. Mount Toaster from sonner-ssr/next in a shared server layout, or FlashReceiver next to the existing Toaster.',
         );
-      console.log('Add', component, 'before </body> in', layout);
-      // After the comments that open the file, such as @ts-nocheck.
-      const top = code.search(/\S/);
-      updated =
-        page.slice(0, top) +
-        `import { ${component === local ? local : component + ' as ' + local} } from 'sonner-ssr/next';\n` +
-        page.slice(top, code.indexOf('</body>')) +
-        '<' +
-        local +
-        ' />\n' +
-        page.slice(code.indexOf('</body>'));
+      else {
+        console.log('Add', component, 'before </body> in', layout);
+        // After the comments that open the file, such as @ts-nocheck.
+        const top = code.search(/\S/);
+        updated =
+          page.slice(0, top) +
+          `import { ${component === local ? local : component + ' as ' + local} } from 'sonner-ssr/next';\n` +
+          page.slice(top, code.indexOf('</body>')) +
+          '<' +
+          local +
+          ' />\n' +
+          page.slice(code.indexOf('</body>'));
+      }
     }
     const additions = new Map();
     if (realtime) {
@@ -573,8 +622,12 @@ export const GET = notifications.GET;
       if (read('.env.production').includes('SONNER_SSR_SECRET'))
         console.log('Your server keeps the one of .env.production. On this computer .env.local wins over it.');
     }
+    if (manual)
+      console.log(
+        'One step is left to do by hand, for the messages of your server. Those of the browser work already. ' + manual,
+      );
     if (!dry) {
-      for (const file of [layout, '.gitignore', '.env.local'])
+      for (const file of [layout ?? app, '.gitignore', '.env.local'])
         if (existsSync(file) && lstatSync(file).isSymbolicLink()) stop('Review symlink ' + file);
       if (key === undefined && spawnSync('git', ['ls-files', '--error-unmatch', '.env.local']).status === 0)
         stop('Untrack .env.local before generating a secret.');
