@@ -60,6 +60,7 @@
 .ssr-native [data-sonner-theme='dark'] {
   color-scheme: dark;
 }
+.ssr-native[data-sonner-theme='light'],
 .ssr-native [data-sonner-theme='light'] {
   color-scheme: light;
 }
@@ -227,12 +228,9 @@
     color: CanvasText;
   }
 }
-.ssr-native[data-close='hover'] li:not(:hover) [data-close-button]:not(:focus-visible) {
-  opacity: 0;
-  pointer-events: none;
-}
-@media (hover: none) {
-  .ssr-native[data-close='hover'] [data-close-button]:not(:focus-visible) {
+/* A finger cannot hover, so a touch screen always shows it. */
+@media (hover: hover) {
+  .ssr-native[data-close='hover'] li:not(:hover) [data-close-button]:not(:focus-visible) {
     opacity: 0;
     pointer-events: none;
   }
@@ -243,6 +241,9 @@
     animation: none;
     transition: none !important;
   }
+}
+.ssr-native > li[data-waiting] {
+  display: none;
 }
 .ssr-native li[data-removed='true'] {
   opacity: 0;

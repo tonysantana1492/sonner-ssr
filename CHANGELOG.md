@@ -90,7 +90,9 @@ Realtime and delivery
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
 - A guide for [realtime on Vercel](docs/vercel.md), with Redis, time limits and costs.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.0 kB gzip, and a check keeps it under 8.1. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- `redisPublisher` and `redisSubscriber` require a namespace, such as the environment and the tenant. Before, two applications that shared a Redis and used the same job id read each other.
+- `liveRoutes` and `agentRoutes` report what `handle` throws to `onError`, which is `console.error` by default. Before, the error was lost. A bug in the handler of an agent no longer answers 400.
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.2 kB gzip, and a check keeps it under 8.3. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
@@ -110,6 +112,18 @@ Moving from Sonner
 - The receiver of Next.js no longer makes every page dynamic. The browser reads public messages by itself. A `scope`, a `secret` on the receiver or JSON `templates` still need the server.
 - Action and cancel buttons have a style. They carry `data-button`.
 - When another package brings the original Sonner, its stylesheet no longer hides or moves our cards.
+- `toast.promise` shows its result when someone closed the loading toast, and when `toast.loading` with the same id reported the progress. `error: (error) => error.message` passes the type check.
+- An action or cancel button without `onClick` closes the toast instead of breaking the page, and `toast.dismiss(null)` closes them all.
+- `theme="light"`, the default, is light on a dark page too.
+- `init` and `doctor` no longer count a `<Toaster />` in a comment or in a text.
+
+Keyboard, touch and dialogs
+
+- Alt+T holds the toasts while the list has the focus.
+- Touch screens show the close button.
+- Toasts stay in sight above the modals of React Aria.
+- A stack with toasts of different heights no longer raises a `ResizeObserver` error in Safari.
+- React content of `toast.custom` keeps its state while newer toasts push it out. It still starts again when a modal dialog takes the toasts.
 
 **Also breaking**
 

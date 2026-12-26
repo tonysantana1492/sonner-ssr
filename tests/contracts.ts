@@ -51,6 +51,14 @@ void createFlash(flashKind, 'Low stock');
 void browserToast.loading('Saving');
 void browserToast.send({ type: 'info', title: 'New version available' });
 void browserToast.send({ type: 'success', title: 'Ready', id: 'export-7' }, { onClose: () => undefined });
+void browserToast.promise(Promise.resolve({ name: 'Ada' }), {
+  loading: 'Saving',
+  success: (saved) => saved.name,
+  error: (error) => error.message,
+});
+void browserToast.promise(Promise.resolve(1), { error: (error: Error) => error.message });
+void browserToast('Deleted', { cancel: { label: 'Close' } });
+void browserToast.dismiss(null);
 // @ts-expect-error an unknown type of card
 void browserToast.send({ type: 'unknown', title: 'Order' });
 // @ts-expect-error an unknown preset

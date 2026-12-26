@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>8.0 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>8.2 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -168,7 +168,7 @@ It changes `sonner` to `sonner-ssr` in the whole project: components, hooks, tes
 
 It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, positions, class slots and keyboard shortcuts. Its theme variables work too, such as `--normal-bg`, `--border-radius` and `--success-bg`. Four things differ:
 
-- `toast.promise` returns the result of the operation, and rejects when it fails.
+- `toast.promise` returns the result of the operation, and rejects when it fails. A newer toast with the same id wins over its result, unless it is `toast.loading`.
 - An update by id keeps what it does not mention. Pass `replace: true` to start clean.
 - `onDismiss` runs when a toast is closed or dismissed, not when someone presses its action or cancel button.
 - It does not share toasts with the `sonner` package. Remove it when nothing imports it.
@@ -539,7 +539,7 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **20.2 kB** | **8.0 kB** |
+| **Sonner SSR 2.6.0** | **20.5 kB** | **8.2 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |

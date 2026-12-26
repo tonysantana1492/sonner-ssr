@@ -69,8 +69,10 @@ test('action routes enforce owner, origin, state, sequence and exclusive handler
   const job = createJob(flowTemplate('approval'));
   const id = job.snapshot().id;
   const origin = 'https://app.test';
-  const attempts = [];
+  const attempts = [],
+    failures = [];
   const routes = liveRoutes({
+    onError: (error) => failures.push(error.message),
     resolve: async (req) => (req.headers.has('X-Test') ? job : null),
     handle: async (_req, event) => {
       attempts.push(event);
@@ -92,6 +94,8 @@ test('action routes enforce owner, origin, state, sequence and exclusive handler
   const results = await Promise.all([post('accept'), post('accept')]);
   assert.deepEqual(results.map((r) => r.status).sort(), [204, 409]);
   assert.deepEqual(attempts, ['decline', 'accept']);
+  // A click that came too late is not a failure of the server.
+  assert.deepEqual(failures, ['denied']);
   assert.equal(job.snapshot().state, 'approved');
 });
 test('channels dedupe destinations and isolate failures', async () => {

@@ -250,10 +250,13 @@ export function liveRoutes({
   resolve,
   handle,
   origin,
+  onError = console.error,
 }: {
   resolve: (request: Request) => Promise<LiveJob | null>;
   handle: (request: Request, event: string, frame: Frame) => Promise<void>;
   origin?: string;
+  /** What `handle` throws. The browser only learns that the action failed. */
+  onError?: (error: unknown) => void;
 }) {
   return {
     async GET(req: Request) {
@@ -276,27 +279,41 @@ export function liveRoutes({
         !Number.isSafeInteger(command.seq)
       )
         return new Response(null, { status: 400 });
+      // Before this, an error only means that the click came too late.
+      let handled = false;
       try {
-        await job.dispatch(command.event, command.seq, (event, frame) => handle(req, event, frame));
+        await job.dispatch(command.event, command.seq, (event, frame) => {
+          handled = true;
+          return handle(req, event, frame);
+        });
         return new Response(null, { status: 204 });
-      } catch {
+      } catch (error) {
+        if (handled) onError(error);
         return new Response(null, { status: 409 });
       }
     },
   };
 }
 
+// Applications, environments and tenants can share a Redis and repeat the ids of their jobs, so the namespace is required.
+function channelOf(namespace: string, id: string) {
+  if (typeof namespace !== 'string' || !namespace.trim() || namespace.length > 512)
+    throw TypeError('Pass a namespace, such as the environment and the tenant');
+  return 'sonner-ssr:live:' + encodeURIComponent(namespace) + ':' + id;
+}
 // One authoritative writer per job. Consumers use a dedicated node-redis subscriber.
 export function redisPublisher(
   job: ReturnType<typeof createJob>,
   client: { publish: (channel: string, value: string) => Promise<unknown> },
   onError: (error: unknown) => void,
+  namespace: string,
 ) {
+  const channel = channelOf(namespace, job.snapshot().id);
   let tail = Promise.resolve();
   const stop = job.subscribe((frame) => {
     tail = tail
       .then(async () => {
-        await client.publish('sonner-ssr:live:' + frame.id, JSON.stringify(frame));
+        await client.publish(channel, JSON.stringify(frame));
       })
       .catch(onError);
   });
@@ -313,9 +330,10 @@ export async function redisSubscriber(
   },
   receive: (frame: Frame) => void,
   onError: (error: unknown) => void,
+  namespace: string,
 ) {
   if (!validId(id)) throw TypeError('Invalid job id');
-  const channel = 'sonner-ssr:live:' + id;
+  const channel = channelOf(namespace, id);
   let latest = 0;
   function listen(value: string) {
     try {

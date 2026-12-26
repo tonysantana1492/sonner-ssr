@@ -169,6 +169,28 @@ test('the setup accepts Next.js 15 and 16, as the package does', (t) => {
     assert.equal(run.status, status, version + ' ' + run.stderr + run.stdout);
   }
 });
+test('a Toaster in a comment or in a text is not mounted', (t) => {
+  const body = (inside) => `export default function Layout(){return <html><body>${inside}</body></html>}`;
+  for (const layout of [
+    body('{/* TODO: <Toaster /> */}'),
+    '// <Toaster /> goes here\n' + body(''),
+    "// import { Toaster } from 'sonner-ssr/next';\n" + body('{/* <Toaster /> */}'),
+    body("<a href='https://example.test/*'>Don't</a><code>{'<Toaster />'}</code>"),
+  ]) {
+    const app = project(t, layout);
+    assert.equal(app.run('doctor').status, 1, layout);
+    const { status, stdout, stderr } = app.run('init');
+    assert.equal(status, 0, stderr + stdout);
+    assert.match(app.layout(), /import \{ Toaster(?: as SonnerToaster)? \} from 'sonner-ssr\/next';/, layout);
+    assert.doesNotMatch(app.layout(), /FlashReceiver/);
+    assert.equal(app.run('doctor').status, 0, layout);
+  }
+  // An address is not a comment: the Toaster after it counts.
+  const mounted = "import { Toaster } from 'sonner-ssr/next';\n" + body('<a>https://example.test</a><Toaster />');
+  const app = project(t, mounted);
+  assert.equal(app.run('init').status, 0);
+  assert.equal(app.layout(), mounted);
+});
 test('init gives messages a viewport next to the Toaster of another library', (t) => {
   const app = project(t, page('react-hot-toast'));
   assert.equal(app.run('init').status, 0);

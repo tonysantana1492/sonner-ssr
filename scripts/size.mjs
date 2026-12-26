@@ -34,16 +34,16 @@ for (const [file, name] of entries) {
     assert(!sources.includes('dist/cards.js'), name + ' has the code of the cards in its first download');
   if (lazy.gzip) console.log(name, 'on demand', lazy.gzip, 'gzip');
   // JSON cards with their styles, and the realtime connection.
-  assert(lazy.gzip <= 18300, 'code on demand exceeded budget');
+  assert(lazy.gzip <= 18350, 'code on demand exceeded budget');
   const { bytes, gzip } = initial;
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
-      renderer: 8150,
+      renderer: 8350,
       web: 16300,
-      next: 10100,
-      client: 4300,
-      toaster: 8100,
+      next: 10300,
+      client: 4350,
+      toaster: 8300,
       server: 4890,
       'realtime-server': 7900,
       'channels-aws': 1250,

@@ -48,12 +48,16 @@ function Form() {
   useFlash(flash, { durations: { success: 60000 } });
   return h(Toaster);
 }
+function Reply() {
+  useState(() => window.mounts++);
+  return h('input', { 'aria-label': 'Reply' });
+}
 function Themed() {
   const [theme, setTheme] = useState('light');
   window.change = setTheme;
   return h(Toaster, { theme });
 }
-Object.assign(window, { h, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
+Object.assign(window, { h, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, NotificationInbox, defaultInbox, flowTemplate,
   deliver, createFlash, FlashReceiver, NotificationCenter,
   // What a browser keeps after the server answers.
@@ -358,7 +362,12 @@ const tests = {
       toast.success('Plain', { duration: Infinity });
       await sleep(700);
       cards()[0].querySelector('button')?.focus();
-      await sleep(700);
+      // A WebKit that has just started can stop painting for a second, so wait for the open stack.
+      const boxes = () => cards().map((el) => el.getBoundingClientRect());
+      await until(() => {
+        const sorted = boxes().sort((a, b) => a.top - b.top);
+        return sorted.slice(1).every((box, i) => box.top >= sorted[i].bottom);
+      });
       return {
         stacks: document.querySelectorAll('ol').length,
         cards: cards().map((el) => {
@@ -1761,6 +1770,147 @@ const tests = {
       }
       assert.deepEqual(left, ['true', 'false', ''], web ? 'web' : 'react');
     }
+  },
+  async 'an action without onClick closes its toast and does not break the page'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Deleted', { duration: Infinity, cancel: { label: 'Cancel' }, action: h('b', null, 'Own') });
+      await sleep(100);
+      const text = cards().map((el) => el.textContent);
+      cards()[0]?.querySelector('[data-cancel]').click();
+      await sleep(50);
+      return { text, left: cards().length };
+    });
+    assert.deepEqual(state, { text: ['DeletedCancelOwn'], left: 0 });
+  },
+  async 'the hotkey holds the toasts until focus leaves them'(page) {
+    await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Plain', { duration: 900 });
+      showCard(card('Card', { behavior: { duration: 900 } }));
+      await until(() => cards().length === 2);
+    });
+    await page.keyboard.press('Alt+t');
+    await page.waitForTimeout(1800);
+    const count = () => page.evaluate(() => cards().length);
+    const out = [await count()];
+    await page.evaluate(() => document.activeElement.blur());
+    await page.waitForTimeout(1500);
+    out.push(await count());
+    // A click also leaves focus on the list. That is not reading with the keyboard.
+    await page.evaluate(async () => {
+      toast('Again', { duration: 900 });
+      await sleep(500);
+    });
+    await page.getByText('Again').click();
+    await page.mouse.move(10, 10);
+    await page.waitForTimeout(1600);
+    out.push(await count());
+    assert.deepEqual(out, [2, 0, 0]);
+  },
+  async 'a touch screen shows the close button'(page) {
+    if (name === 'firefox') return;
+    const look = (target) =>
+      target.evaluate(async () => {
+        render(h(Toaster, { closeButton: true }));
+        await sleep(50);
+        toast('Saved', { duration: Infinity });
+        await sleep(600);
+        const { opacity, pointerEvents } = getComputedStyle(document.querySelector('[data-close-button]'));
+        return [opacity, pointerEvents];
+      });
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
+    const phone = await context.newPage();
+    await phone.goto(origin);
+    await phone.evaluate(outputFiles[0].text);
+    const out = [await look(phone)];
+    await phone.getByRole('button', { name: 'Dismiss notification' }).tap();
+    await phone.waitForTimeout(600);
+    out.push(await phone.evaluate(() => cards().length));
+    await context.close();
+    // With a mouse it still waits for the pointer.
+    out.push(await look(page));
+    assert.deepEqual(out, [['1', 'auto'], 0, ['0', 'none']]);
+  },
+  async 'a modal of React Aria leaves the toasts in sight'(page) {
+    const state = await page.evaluate(async () => {
+      render(h('div', { id: 'providers' }, h(Toaster), h('p', null, 'Page')));
+      await sleep(50);
+      const modal = document.createElement('div');
+      modal.innerHTML = '<div role="dialog">Edit</div>';
+      document.body.append(modal);
+      // What its ariaHideOutside does: hide all but the dialog and what says it is on top.
+      const hide = (el) => {
+        if (el === modal || el.matches('[data-react-aria-top-layer=true]')) return;
+        if (el.querySelector('[data-react-aria-top-layer=true]')) for (const child of el.children) hide(child);
+        else el.inert = true;
+      };
+      for (const el of document.body.children) hide(el);
+      toast.error('Not saved', { duration: Infinity });
+      await sleep(600);
+      const page = document.querySelector('#providers p');
+      return [cards()[0].checkVisibility({ visibilityProperty: true }), !!cards()[0].closest('[inert]'), page.inert];
+    });
+    assert.deepEqual(state, [true, false, true]);
+  },
+  async 'a form in a toast keeps its text while newer toasts pass'(page) {
+    const state = await page.evaluate(async () => {
+      window.mounts = 0;
+      window.box = () => document.querySelector('[aria-label=Reply]');
+      render(h(Toaster));
+      await sleep(50);
+      toast.custom(() => h(Reply), { duration: 1500 });
+      await until(box);
+      box().value = 'On my way';
+      for (const text of ['One', 'Two', 'Three']) toast(text, { duration: 600 });
+      await sleep(300);
+      const waiting = [cards().length, box()?.checkVisibility()];
+      // It gets its whole time again, as every toast that waits for its turn.
+      await sleep(1000);
+      const back = [cards().length, box()?.checkVisibility(), box()?.value];
+      await sleep(1700);
+      return { waiting, back, left: document.querySelectorAll('[data-sonner-toast]').length, mounts };
+    });
+    assert.deepEqual(state, {
+      waiting: [3, false],
+      back: [1, true, 'On my way'],
+      left: 0,
+      mounts: 1,
+    });
+  },
+  async 'toasts of different heights raise no error in the page'(page) {
+    // Safari reports a card that changes its size while the stack is measured. The runner fails on any page error.
+    const heights = await page.evaluate(async () => {
+      render(h(Toaster, { closeButton: true }));
+      await sleep(100);
+      for (let round = 0; round < 4; round++) {
+        toast('Tall', { duration: Infinity, description: 'With a second line' });
+        await sleep(100);
+        for (const text of ['One', 'Two', 'Three']) toast(text, { duration: Infinity });
+        await sleep(700);
+      }
+      return new Set(cards().map((el) => el.offsetHeight)).size;
+    });
+    assert.equal(heights, 1);
+  },
+  async 'a light Toaster is light on a dark page'(page) {
+    const colors = await page.evaluate(async () => {
+      document.documentElement.style.colorScheme = 'dark';
+      const out = [];
+      const unmount = mount([h(Toaster, { key: 1 }), h(Toaster, { key: 2, id: 'dark', theme: 'dark' })]);
+      await sleep(50);
+      toast('Light', { duration: Infinity });
+      toast('Dark', { duration: Infinity, toasterId: 'dark' });
+      toast('Inverted', { duration: Infinity, invert: true });
+      await sleep(600);
+      for (const text of ['Light', 'Dark', 'Inverted'])
+        out.push(getComputedStyle(cards().find((el) => el.textContent === text)).colorScheme);
+      unmount();
+      return out;
+    });
+    assert.deepEqual(colors, ['light', 'dark', 'dark']);
   },
   async 'a very long duration does not close at once'(page) {
     const left = await page.evaluate(async () => {

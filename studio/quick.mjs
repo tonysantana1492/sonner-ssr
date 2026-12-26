@@ -28,14 +28,15 @@ export function Quick({ event, instance, quick, close, simulate, preview = false
   const [holding, hold] = useState(false);
   const [hover, setHover] = useState(false),
     [focus, setFocus] = useState(false);
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState(false),
+    [listed, setListed] = useState(false);
   const root = useRef(null),
     gesture = useRef({});
   // An update gets its own reading time, even inside the same state.
   const time = event.duration ?? 4000;
   if (memory.shown?.event !== event) memory.shown = { event, left: time, count: (memory.shown?.count ?? 0) + 1 };
   const fold = (quick.layout ?? 'expandable') === 'expandable',
-    paused = away || holding || hover || focus || busy || (fold && expanded && quick.pause !== false);
+    paused = away || holding || hover || focus || listed || busy || (fold && expanded && quick.pause !== false);
   useEffect(() => {
     if (preview || paused || quick.sticky) return;
     const card = memory.shown,
@@ -62,6 +63,11 @@ export function Quick({ event, instance, quick, close, simulate, preview = false
     if (stack?.matches(':hover') && matchMedia('(hover:hover)').matches) setHover(true);
     on(stack, 'pointerenter', (e) => setHover(e.pointerType === 'mouse'));
     on(stack, 'pointerleave', () => setHover(false));
+    // The hotkey moves the focus to the list itself.
+    const listed = (e) => e.target === stack && setListed(e.type === 'focusin' && stack.matches(':focus-visible'));
+    on(stack, 'focusin', listed);
+    on(stack, 'focusout', listed);
+    if (stack?.matches(':focus-visible')) setListed(true);
     return () => stop.abort();
   }, []);
   useEffect(() => () => clearTimeout(gesture.current.timer), []);
