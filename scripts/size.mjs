@@ -25,7 +25,7 @@ for (const [file, name] of entries) {
     write: false,
     format: 'esm',
     minify: true,
-    external: ['react', 'react-dom', 'next'],
+    external: ['react', 'react-dom', 'next', '#next/navigation'],
     outdir: 'out',
     metafile: true,
   });
@@ -39,11 +39,11 @@ for (const [file, name] of entries) {
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
-      renderer: 8350,
+      renderer: 9000,
       web: 16300,
-      next: 10300,
-      client: 4350,
-      toaster: 8300,
+      next: 11000,
+      client: 4450,
+      toaster: 9000,
       server: 4890,
       'realtime-server': 7900,
       'channels-aws': 1250,

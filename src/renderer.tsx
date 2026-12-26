@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
   type CSSProperties,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -170,6 +171,8 @@ function publish(next: Item[]) {
 export function refresh() {
   publish([...items]);
 }
+// The DOM of a test, such as jsdom, has neither this nor ResizeObserver.
+const media = (query: string) => window.matchMedia?.(query);
 const observers = new Set<(type: Kind | 'dismiss', id: ID) => void>();
 const mounts = new Map<string | undefined, number>();
 function observe(type: Kind | 'dismiss', id: ID) {
@@ -180,23 +183,28 @@ const history = new Map<ID, ToastT>();
 const scalar = (value: Content) => (typeof value === 'string' || typeof value === 'number' ? value : undefined);
 // Cards of toast.send whose code is still on its way. A later toast or dismiss with the same id takes them out.
 const pending = new Map<ID, unknown>();
-const send =
-  (type: Kind) =>
-  (title: Content, opts: ToastOptions = {}, jsx?: ReactNode) => {
-    const version = ++serial,
-      id = opts.id ?? 'auto-' + version;
-    // An update keeps its place and whatever it does not mention.
-    const old = items.find((x) => x.id === id && !x.removed);
-    const kept = !opts.replace && !old?.replace && old;
-    const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? {} };
-    pending.delete(id);
-    history.delete(id);
-    history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
-    if (history.size > 100) history.delete(history.keys().next().value ?? id);
-    publish(old ? items.map((x) => (x === old ? next : x)) : [next, ...items.filter((x) => x.id !== id)].slice(0, 64));
-    observe(type, id);
-    return id;
-  };
+const send = (type: Kind) => (title: Content, options?: ToastOptions | null, jsx?: ReactNode) => {
+  const opts = options ?? {};
+  const version = ++serial,
+    id = opts.id ?? 'auto-' + version;
+  // An update keeps its place and whatever it does not mention.
+  const old = items.find((x) => x.id === id && !x.removed);
+  const kept = !opts.replace && !old?.replace && old;
+  const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? {} };
+  pending.delete(id);
+  history.delete(id);
+  history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
+  if (history.size > 100) history.delete(history.keys().next().value ?? id);
+  const all = old ? items.map((x) => (x === old ? next : x)) : [next, ...items.filter((x) => x.id !== id)];
+  publish(all.slice(0, 64));
+  observe(type, id);
+  for (const item of all.slice(64))
+    if (!item.removed) {
+      observe('dismiss', item.id);
+      item.onAutoClose?.(item);
+    }
+  return id;
+};
 function expire(item: Item, by?: 'time' | 'button') {
   if (item.removed || !items.includes(item)) return;
   const leaving = { ...item, removed: true };
@@ -204,7 +212,7 @@ function expire(item: Item, by?: 'time' | 'button') {
   const remove = () => {
     if (items.includes(leaving)) publish(items.filter((x) => x !== leaving));
   };
-  if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) remove();
+  if (typeof window === 'undefined' || media('(prefers-reduced-motion: reduce)')?.matches) remove();
   else setTimeout(remove, 410);
   observe('dismiss', item.id);
   if (by !== 'button') (by ? item.onAutoClose : item.onDismiss)?.(item);
@@ -252,19 +260,18 @@ function promise<T>(
     if (result == null) return abort();
     const detail = typeof description === 'function' ? await description(value) : description;
     if (stale()) return;
+    // Any other object is a set of options without a title. React would throw on it, and the page would go.
     const { message: title, ...extra } =
-      typeof result === 'object' && 'message' in result ? result : { message: result };
+      typeof result === 'object' && !isValidElement(result) && !(Symbol.iterator in result)
+        ? (result as { message?: ReactNode })
+        : { message: result };
     send(kind)(title, { ...opts, description: detail, ...extra, id });
   }
   const task = (async () => {
+    let settled = false;
     try {
-      let value: T;
-      try {
-        value = await (typeof operation === 'function' ? operation() : operation);
-      } catch (reason) {
-        await finish('error', error, reason);
-        throw reason;
-      }
+      const value = await (typeof operation === 'function' ? operation() : operation);
+      settled = true;
       if (isValidElement(value)) await finish('success', value, value);
       else if (value instanceof Error) await finish('error', error, value);
       else if (value && typeof value === 'object' && 'ok' in value && !value.ok && 'status' in value)
@@ -272,7 +279,14 @@ function promise<T>(
       else await finish('success', success, value);
       return value;
     } catch (reason) {
-      abort();
+      // The operation went well and the function that writes its message did not. Nobody else reports it.
+      if (settled) console.error(reason);
+      try {
+        await finish('error', error, reason);
+      } catch (failure) {
+        console.error(failure);
+        abort();
+      }
       throw reason;
     } finally {
       signal?.removeEventListener('abort', abort);
@@ -305,6 +319,7 @@ export const toast = Object.assign(send('message'), {
       failure = error;
     });
     if (pending.get(id) !== turn) return id;
+    pending.delete(id);
     if (cards) return cards.sendCard(card, options);
     if (!('title' in card)) throw failure;
     return send(card.type)(card.title, { id, description: card.description });
@@ -338,7 +353,7 @@ export function useSonner() {
 const icons = {
   message: null,
   success: '✓',
-  error: '×',
+  error: <span data-cross="">×</span>,
   warning: '!',
   info: 'i',
   loading: <span data-loading="">◌</span>,
@@ -352,6 +367,7 @@ function classes(...names: (string | undefined)[]) {
 // The names of our own entrances. Other animations on a card belong to the application.
 const entrance = /^(ssr-|transform$|opacity$)/;
 type Running = Animation & Partial<CSSAnimation & CSSTransition>;
+type PointerEventOf = { clientX: number; clientY: number };
 const interactive = 'button,a,input,textarea,select,summary,[contenteditable]';
 function Notice({
   item,
@@ -359,7 +375,13 @@ function Notice({
   index,
   theme,
   waiting,
+  edge,
+  back,
 }: {
+  /** The edge of the screen that the stack holds on to. */
+  edge: Side;
+  /** What had the focus before it came to the toasts. */
+  back: RefObject<HTMLElement | null>;
   index: number;
   waiting: boolean;
   item: Item;
@@ -367,18 +389,42 @@ function Notice({
   theme: string | undefined;
 }) {
   const ref = useRef<HTMLLIElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; at: number } | null>(null);
   const resume = useRef<(() => void) | undefined>(undefined);
   function reset(node: HTMLElement) {
     drag.current = null;
-    node.style.translate = '';
+    node.style.translate = node.style.userSelect = '';
   }
   const defaults = options.toastOptions;
   const data = { ...defaults, ...item };
-  const names = { ...defaults?.classNames, ...item.classNames };
+  const slot = (name: keyof ToastClassnames) =>
+    classes(defaults?.classNames?.[name], item.classNames?.[name]) || undefined;
   const dismissible = item.dismissible !== false;
-  const swipe = options.swipeDirections;
-  const vertical = swipe?.some((side) => side === 'top' || side === 'bottom');
+  // A card of toast.send has its own design and its own gestures.
+  const card = item.hapticKey !== undefined;
+  const swipe = options.swipeDirections ?? (card ? ['left', 'right'] : [edge, 'left', 'right']);
+  const vertical = swipe.includes('top') || swipe.includes('bottom');
+  function direction(e: PointerEventOf) {
+    const x = e.clientX - (drag.current?.x ?? 0),
+      y = e.clientY - (drag.current?.y ?? 0);
+    const flat = Math.abs(x) > Math.abs(y);
+    const side = flat ? (x < 0 ? 'left' : 'right') : y < 0 ? 'top' : 'bottom';
+    return { flat, by: swipe.includes(side) ? (flat ? x : y) : 0 };
+  }
+  // The browser takes the focus from a toast that leaves. Without this it would end on the page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it leaves.
+  useLayoutEffect(() => {
+    const node = ref.current,
+      stack = node?.parentElement;
+    const leave = () => {
+      const active = document.activeElement;
+      if (active && (active === stack || node?.contains(active))) back.current?.focus({ preventScroll: true });
+    };
+    if (item.removed) leave();
+    return () => {
+      if (!items.some((x) => x.id === item.id)) leave();
+    };
+  }, [item.removed]);
   function button(kind: 'action' | 'cancel') {
     const value = data[kind];
     if (!value || typeof value !== 'object' || !('label' in value)) return value;
@@ -389,7 +435,7 @@ function Notice({
         data-button=""
         data-action={cancel ? undefined : ''}
         data-cancel={cancel ? '' : undefined}
-        className={cancel ? names.cancelButton : names.actionButton}
+        className={slot(cancel ? 'cancelButton' : 'actionButton')}
         style={value.actionButtonStyle ?? (cancel ? data.cancelButtonStyle : data.actionButtonStyle)}
         onClick={(e) => {
           value.onClick?.(e);
@@ -408,13 +454,14 @@ function Notice({
     item.felt.cue = cue;
     if (data.haptics ?? options.haptics) buzz(item.type);
   }, [cue, item.felt]);
-  const ms = item.duration ?? defaults?.duration ?? options.durations?.[item.type] ?? options.duration ?? 4000;
+  // As in Sonner, 0 is the same as nothing.
+  const ms = item.duration || defaults?.duration || options.durations?.[item.type] || options.duration || 4000;
   useEffect(() => {
     const node = ref.current;
     if (item.removed || waiting || !node || !Number.isFinite(ms) || item.type === 'loading') return;
     // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
     const stack = node.parentElement ?? node;
-    let hover = stack.matches(':hover') && matchMedia('(hover:hover)').matches,
+    let hover = stack.matches(':hover') && !!media('(hover:hover)')?.matches,
       pressed = false;
     const { felt, version } = item;
     if (felt.time?.version !== version || felt.time.ms !== ms) felt.time = { version, ms, left: ms };
@@ -490,15 +537,16 @@ function Notice({
   useEffect(() => resume.current?.());
   const icon =
     item.icon === undefined
-      ? options.icons && item.type in options.icons
-        ? options.icons[item.type]
-        : icons[item.type]
+      ? options.icons?.[item.type] === undefined
+        ? icons[item.type]
+        : options.icons[item.type]
       : item.icon;
   return (
     <li
       ref={ref}
       data-sonner-toast=""
       data-styled={!(item.jsx || data.unstyled)}
+      data-own={(!card && !!(item.jsx || data.unstyled)) || undefined}
       data-sonner-theme={theme}
       data-testid={item.testId}
       data-invert={data.invert ?? options.invert}
@@ -509,36 +557,36 @@ function Notice({
       onPointerDown={(e) => {
         if (
           !dismissible ||
-          swipe?.length === 0 ||
-          e.pointerType === 'mouse' ||
+          !swipe.length ||
+          (item.type === 'loading' && !item.jsx) ||
+          (e.pointerType === 'mouse' && (card || e.button)) ||
           !e.isPrimary ||
           !(e.target instanceof Element) ||
           e.target.closest(interactive) ||
           !e.currentTarget.contains(e.target)
         )
           return;
-        drag.current = { x: e.clientX, y: e.clientY };
+        drag.current = { x: e.clientX, y: e.clientY, at: e.timeStamp };
         e.target.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
-        if (drag.current) {
-          const x = e.clientX - drag.current.x,
-            y = e.clientY - drag.current.y;
-          e.currentTarget.style.translate = vertical && Math.abs(y) > Math.abs(x) ? '0 ' + y + 'px' : x + 'px';
-        }
+        if (!drag.current) return;
+        // The page already has a selection that this movement extends.
+        if (e.pointerType === 'mouse' && getSelection()?.toString()) return reset(e.currentTarget);
+        const { flat, by } = direction(e);
+        e.currentTarget.style.userSelect = 'none';
+        e.currentTarget.style.translate = flat ? by + 'px' : '0 ' + by + 'px';
       }}
       onPointerUp={(e) => {
         const start = drag.current;
+        if (!start) return;
+        const { flat, by } = direction(e);
         reset(e.currentTarget);
-        if (start) {
-          const x = e.clientX - start.x,
-            y = e.clientY - start.y;
-          const horizontal = Math.abs(x) > Math.abs(y);
-          const side = horizontal ? (x < 0 ? 'left' : 'right') : y < 0 ? 'top' : 'bottom';
-          if ((swipe ? swipe.includes(side) : horizontal) && Math.max(Math.abs(x), Math.abs(y)) > 70) {
-            if (horizontal) e.currentTarget.style.translate = x < 0 ? '-120%' : '120%';
-            expire(item);
-          }
+        const far = Math.abs(by);
+        // A quick flick is enough. The distances are those of Sonner, but a tap that slips is not a swipe.
+        if (far >= 45 || (far > 15 && far / (e.timeStamp - start.at) > 0.11)) {
+          if (flat) e.currentTarget.style.translate = by < 0 ? '-120%' : '120%';
+          expire(item);
         }
       }}
       onPointerCancel={(e) => reset(e.currentTarget)}
@@ -549,8 +597,8 @@ function Notice({
       className={classes(
         defaults?.className,
         item.className,
-        names.toast,
-        names[item.type === 'message' ? 'default' : item.type],
+        slot('toast'),
+        slot(item.type === 'message' ? 'default' : item.type),
       )}
       style={
         {
@@ -573,17 +621,20 @@ function Notice({
                 key={item.type}
                 data-icon=""
                 aria-hidden="true"
-                className={classes(names.icon, item.type === 'loading' ? names.loader : undefined)}
+                className={classes(slot('icon'), item.type === 'loading' ? slot('loader') : undefined)}
               >
                 {icon}
               </span>
             )}
-            <div data-content="" className={names.content}>
-              <div data-title="" className={names.title}>
+            <div data-content="" className={slot('content')}>
+              <div data-title="" className={slot('title')}>
                 {renderContent(item.title)}
               </div>
               {item.description != null && (
-                <div data-description="" className={classes(names.description, data.descriptionClassName)}>
+                <div
+                  data-description=""
+                  className={classes(slot('description'), defaults?.descriptionClassName, item.descriptionClassName)}
+                >
                   {renderContent(item.description)}
                 </div>
               )}
@@ -594,7 +645,7 @@ function Notice({
               <button
                 type="button"
                 data-close-button=""
-                className={names.closeButton}
+                className={slot('closeButton')}
                 aria-label={data.closeButtonAriaLabel ?? 'Dismiss notification'}
                 onClick={() => expire(item)}
               >
@@ -628,7 +679,7 @@ function scan() {
   modal = next;
   // CSS alone can close it. Its box then goes away without a DOM change.
   size?.disconnect();
-  if (next) {
+  if (next && window.ResizeObserver) {
     size = new ResizeObserver(scan);
     size.observe(next);
   }
@@ -690,17 +741,19 @@ function useMedia(query: string | false) {
   const [matches, setMatches] = useState(false);
   useEffect(() => {
     if (!query) return;
-    const media = matchMedia(query);
-    const update = () => setMatches(media.matches);
+    const list = media(query);
+    if (!list) return;
+    const update = () => setMatches(list.matches);
     update();
-    media.addEventListener('change', update);
+    list.addEventListener('change', update);
     return () => {
-      media.removeEventListener('change', update);
+      list.removeEventListener('change', update);
       setMatches(false);
     };
   }, [query]);
   return matches;
 }
+const hotkey = ['altKey', 'KeyT'];
 export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, ...rest }: ToasterProps) {
   const compact = useMedia(!!mobile && '(max-width: ' + mobileBreakpoint + 'px)');
   const props = { ...rest, ...(compact && mobile) };
@@ -727,6 +780,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     placed.current = host;
   }, [host]);
   const list = useRef<HTMLOListElement>(null);
+  const back = useRef<HTMLElement>(null);
   useEffect(() => {
     const id = props.id;
     mounts.set(id, (mounts.get(id) ?? 0) + 1);
@@ -744,7 +798,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     };
   }, [props.id]);
   useEffect(() => {
-    const keys = props.hotkey ?? ['altKey', 'KeyT'];
+    const keys = props.hotkey ?? hotkey;
     if (!keys.length) return;
     const focus = (e: KeyboardEvent) => {
       if (
@@ -778,7 +832,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
   const places = new Map(scoped.map((item) => [item, item.place?.()]));
   const where = (item: Item) => places.get(item)?.position ?? item.position ?? position;
   const positions = new Set([position, ...scoped.map(where)]);
-  const view = Array.from(positions, (place) => {
+  const lists = Array.from(positions, (place) => {
     const [y = 'bottom', x = 'right'] = place.split('-');
     let depth = 0;
     const placed = scoped.filter((item) => where(item) === place);
@@ -829,14 +883,14 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           drawn.forEach((item, i) => {
             item.felt.shown ??= now;
             if (!moved) return;
-            for (const a of (el.children[i]?.getAnimations() ?? []) as Running[])
+            for (const a of (el.children[i]?.getAnimations?.() ?? []) as Running[])
               if (entrance.test(a.id || a.animationName || a.transitionProperty || ''))
                 a.currentTime = now - item.felt.shown;
           });
-          const observer = new ResizeObserver(() => layout(true));
-          for (const card of el.children) observer.observe(card);
+          const observer = window.ResizeObserver && new ResizeObserver(() => layout(true));
+          for (const card of el.children) observer?.observe(card);
           return () => {
-            observer.disconnect();
+            observer?.disconnect();
             if (list.current === el) list.current = null;
           };
         }}
@@ -860,9 +914,6 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
         }}
         data-close={props.closeOnHover === false ? 'always' : 'hover'}
         data-toaster-id={props.id}
-        aria-label={props.customAriaLabel ?? props.containerAriaLabel ?? 'Notifications'}
-        aria-live="polite"
-        aria-relevant="additions text"
         data-sonner-toaster=""
         // React Aria hides the page behind its modals, except what says this.
         data-react-aria-top-layer="true"
@@ -877,9 +928,9 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
                 '--close-order': props.closeButtonPosition === 'left' ? -1 : 1,
                 '--entry': (props.direction ?? y) === 'top' ? '-100%' : '100%',
                 '--vertical': edge(props.offset, 24, y),
-                '--mobile-y': edge(props.mobileOffset, 14, y),
+                '--mobile-y': edge(props.mobileOffset, 16, y),
                 '--offset': edge(props.offset, 24, x),
-                '--mobile': edge(props.mobileOffset, 14, x),
+                '--mobile': edge(props.mobileOffset, 16, x),
                 '--gap': (props.gap ?? 6) + 'px',
                 ...props.style,
               } as CSSProperties)
@@ -894,11 +945,28 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
             item={item}
             options={props}
             theme={places.get(item)?.theme}
+            edge={y as Side}
+            back={back}
           />
         ))}
       </ol>
     );
   });
+  const keys = (props.hotkey ?? hotkey).join('+').replace(/Key|Digit/g, '');
+  // It is there before the first toast, or a screen reader would miss the first one of a new position.
+  const view = (
+    <section
+      className="ssr-live"
+      aria-label={props.customAriaLabel ?? (props.containerAriaLabel ?? 'Notifications') + (keys && ' ' + keys)}
+      aria-live="polite"
+      aria-relevant="additions text"
+      onFocus={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) back.current = e.relatedTarget as HTMLElement | null;
+      }}
+    >
+      {lists}
+    </section>
+  );
   return (
     <>
       <style href="sonner-ssr-2.2" precedence="low" ref={(el) => adopt(el, css)}>

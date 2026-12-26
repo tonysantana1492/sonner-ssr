@@ -1,4 +1,5 @@
-import { redirect, unstable_rethrow } from 'next/navigation.js';
+// Turbopack replaces next/navigation in a Route Handler, but not with the extension that Node.js needs.
+import { redirect, unstable_rethrow } from '#next/navigation';
 import { cookies } from 'next/headers.js';
 import type { Kind, Options } from './core.js';
 import {

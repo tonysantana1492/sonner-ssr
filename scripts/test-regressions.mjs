@@ -11,7 +11,7 @@ const jar =
 const next = {
   name: 'next',
   setup(b) {
-    b.onResolve({ filter: /^next\// }, ({ path }) => ({ path, namespace: 'next' }));
+    b.onResolve({ filter: /^#?next\// }, ({ path }) => ({ path, namespace: 'next' }));
     b.onLoad({ filter: /.*/, namespace: 'next' }, () => ({
       contents: jar + 'export const redirect=()=>{};export const unstable_rethrow=()=>{};',
     }));
@@ -1339,7 +1339,7 @@ const tests = {
       press('Approve');
       await until(() => finish);
       await close();
-      out.push([...document.querySelectorAll('.qa-buttons button')].every((b) => b.disabled));
+      out.push([...document.querySelectorAll('.qa-buttons button')].every((b) => b.matches('[aria-disabled=true]')));
       finish();
       await sleep(600);
       return [...out, cards().length];
@@ -1894,6 +1894,170 @@ const tests = {
       return new Set(cards().map((el) => el.offsetHeight)).size;
     });
     assert.equal(heights, 1);
+  },
+  async 'unstyled toasts and your own JSX keep their look and their place'(page) {
+    const state = await page.evaluate(async () => {
+      const style = document.createElement('style');
+      style.textContent = '.plain{font-weight:400;opacity:1}';
+      document.head.append(style);
+      render(h(Toaster, { toastOptions: { classNames: { title: 'plain', toast: 'all' } }, position: 'bottom-right' }));
+      await sleep(100);
+      const seen = {};
+      toast('T', {
+        unstyled: true,
+        description: 'D',
+        classNames: { toast: 'one' },
+        icon: h('svg', { width: 16, height: 16 }),
+      });
+      await sleep(500);
+      const [plain] = cards();
+      seen.title = getComputedStyle(plain.querySelector('[data-title]')).fontWeight;
+      seen.description = getComputedStyle(plain.querySelector('[data-description]')).opacity;
+      seen.icon = plain.querySelector('svg').getBoundingClientRect().width;
+      seen.classes = [plain.classList.contains('all'), plain.classList.contains('one')];
+      const gap = async (width) => {
+        toast.custom(() => h('div', { id: 'own', style: { width, height: 30 } }), { id: 'own' });
+        await sleep(500);
+        const box = document.querySelector('#own').getBoundingClientRect();
+        return [box.width, innerWidth - box.right];
+      };
+      seen.narrow = await gap(200);
+      seen.wide = await gap(480);
+      return seen;
+    });
+    assert.deepEqual(state, {
+      title: '400',
+      description: '1',
+      icon: 16,
+      classes: [true, true],
+      narrow: [200, 24],
+      wide: [480, 24],
+    });
+  },
+  async 'a flick or a short drag towards the edge closes a toast, with a finger or a mouse'(page) {
+    const drag = async (position, x, y, wait = 0) => {
+      await page.evaluate(async (position) => {
+        render(h(Toaster, { position }));
+        await sleep(50);
+        toast('Drag me', { duration: Infinity });
+        await sleep(600);
+      }, position);
+      const box = await page.locator('[data-sonner-toast]').boundingBox();
+      await page.mouse.move(box.x + 120, box.y + box.height / 2);
+      await page.mouse.down();
+      for (let i = 1; i <= 5; i++) {
+        await page.mouse.move(box.x + 120 + (x * i) / 5, box.y + box.height / 2 + (y * i) / 5);
+        if (wait) await page.waitForTimeout(wait);
+      }
+      await page.mouse.up();
+      const left = await page.evaluate(() => cards().length);
+      await page.evaluate(() => toast.dismiss());
+      await page.reload();
+      await page.evaluate(outputFiles[0].text);
+      return left;
+    };
+    assert.equal(await drag('bottom-right', 0, 50), 0, 'down at the bottom');
+    assert.equal(await drag('top-center', 0, -50), 0, 'up at the top');
+    assert.equal(await drag('bottom-right', 25, 0), 0, 'a flick');
+    assert.equal(await drag('bottom-right', 25, 0, 100), 1, 'a slow slip');
+    assert.equal(await drag('bottom-right', 0, -60), 1, 'away from the edge');
+  },
+  async 'the focus goes back to where it was when a toast closes'(page) {
+    await page.evaluate(async () => {
+      render(h('div', null, h('input', { id: 'before' }), h(Toaster, { closeButton: true })));
+      await sleep(100);
+      document.querySelector('#before').focus();
+      toast('One', { duration: Infinity, action: { label: 'Undo' } });
+      await sleep(500);
+    });
+    const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+    await page.evaluate(() => document.querySelector('[data-action]').focus());
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    assert.equal(await at(), 'before');
+    // Also without an animation, and by the close button.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(async () => {
+      toast('Two', { duration: Infinity });
+      await sleep(100);
+      document.querySelector('[data-close-button]').focus();
+    });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    assert.equal(await at(), 'before');
+  },
+  async 'a strange result or a failing message of a promise never takes the page down'(page) {
+    const state = await page.evaluate(async () => {
+      render(h('div', null, h('p', { id: 'app' }), h(Toaster, { duration: 60000 })));
+      await sleep(100);
+      const logged = [];
+      console.error = (error) => logged.push(error.message);
+      const texts = () => cards().map((el) => el.querySelector('[data-title]').textContent);
+      toast.promise(Promise.resolve({ id: 7, name: 'Ada' }), { loading: 'Wait', success: (user) => user });
+      await sleep(600);
+      const app = !!document.querySelector('#app');
+      toast.dismiss();
+      await sleep(600);
+      const failing = () => {
+        throw Error('broken message');
+      };
+      toast.promise(Promise.resolve(1), { loading: 'Wait', success: failing, error: 'Not saved' });
+      await sleep(600);
+      return { app, texts: texts(), logged };
+    });
+    assert.deepEqual(state, { app: true, texts: ['Not saved'], logged: ['broken message'] });
+  },
+  async 'zero is the duration by default, and a toast that does not fit tells its owner'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Zero', { duration: 0 });
+      await sleep(900);
+      const left = cards().length;
+      const gone = [];
+      for (let i = 0; i < 66; i++) toast('n' + i, { duration: Infinity, onAutoClose: () => gone.push(i) });
+      toast('Null', null);
+      return { left, gone };
+    });
+    assert.deepEqual(state, { left: 1, gone: [0, 1, 2] });
+  },
+  async 'a phone fills its width and leaves room for the words'(page) {
+    await page.setViewportSize({ width: 360, height: 700 });
+    const [left, right, words] = await page.evaluate(async () => {
+      render(h(Toaster, { closeButton: true }));
+      await sleep(50);
+      toast('Your changes are saved', { duration: Infinity, action: { label: 'Undo' }, cancel: { label: 'Cancel' } });
+      await sleep(500);
+      const box = cards()[0].getBoundingClientRect();
+      return [box.left, innerWidth - box.right, document.querySelector('[data-content]').getBoundingClientRect().width];
+    });
+    assert.deepEqual([left, right], [16, 16]);
+    assert.ok(words > 130, words + 'px');
+  },
+  async 'a test page without ResizeObserver or matchMedia still shows toasts'(page) {
+    const count = await page.evaluate(async () => {
+      window.ResizeObserver = window.matchMedia = undefined;
+      render(h(Toaster, { theme: 'system' }));
+      await sleep(50);
+      toast('Saved', { duration: Infinity });
+      await sleep(100);
+      const before = cards().length;
+      toast.dismiss();
+      await sleep(600);
+      return [before, cards().length];
+    });
+    assert.deepEqual(count, [1, 0]);
+  },
+  async 'the live region is there before the first toast of a position'(page) {
+    const same = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(100);
+      const region = document.querySelector('section[aria-live=polite]');
+      toast('Elsewhere', { position: 'top-left', duration: Infinity });
+      await sleep(200);
+      return [region?.getAttribute('aria-label'), region === cards()[0].closest('section')];
+    });
+    assert.deepEqual(same, ['Notifications alt+T', true]);
   },
   async 'a light Toaster is light on a dark page'(page) {
     const colors = await page.evaluate(async () => {
