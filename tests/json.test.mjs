@@ -6,6 +6,8 @@ import {
   composeNotification,
   encodeNotification,
   decodeNotification,
+  flowTemplate,
+  parseFlow,
   resolveTemplate,
 } from 'sonner-ssr/json';
 import { createTransport } from 'sonner-ssr/transport';
@@ -74,4 +76,42 @@ test('the arrival light and the line above the actions are plain switches', () =
   assert.equal(parseNotification(doc(true, true)).content[0].divider, true);
   assert.throws(() => parseNotification(doc('yes', true)), /glow/);
   assert.throws(() => parseNotification(doc(true, 'thin')), /divider/);
+});
+
+test('the schema for editors and the validator accept the same texts', () => {
+  const schema = JSON.parse(readFileSync('dist/notification.schema.json', 'utf8'));
+  const { text } = schema.$defs.block.oneOf[0].properties;
+  const fits = (value) =>
+    [...value].length >= text.minLength &&
+    [...value].length <= text.maxLength &&
+    new RegExp(text.pattern, 'u').test(value);
+  const accepts = (value) => {
+    try {
+      return !!parseNotification({ version: 1, type: 'info', content: [{ kind: 'title', text: value }] });
+    } catch {
+      return false;
+    }
+  };
+  for (const [value, valid] of [
+    ['Saved', true],
+    [' ', false],
+    ['\n\t', false],
+    ['👍'.repeat(480), true],
+    ['👍'.repeat(481), false],
+    ['x'.repeat(481), false],
+  ])
+    assert.deepEqual([fits(value), accepts(value)], [valid, valid], value.slice(0, 8));
+});
+test('a title that is cut never ends in half of an emoji', async () => {
+  const { notificationTitle } = await import('../dist/json.js');
+  const doc = (text) => ({ version: 1, type: 'info', content: [{ kind: 'title', text }] });
+  const title = notificationTitle(doc('x' + '👍'.repeat(300)));
+  assert.ok(title.isWellFormed() && title.length <= 240 && title.endsWith('…'), title.slice(-4));
+});
+test('a flow can name its schema, as a notification can', () => {
+  const $schema = 'https://unpkg.com/sonner-ssr/dist/flow.schema.json';
+  const flow = { $schema, ...flowTemplate('rating') };
+  assert.equal(parseFlow(flow).$schema, $schema);
+  assert.throws(() => parseFlow({ ...flow, $schema: 1 }), TypeError);
+  assert.ok(JSON.parse(readFileSync('dist/flow.schema.json', 'utf8')).properties.$schema);
 });

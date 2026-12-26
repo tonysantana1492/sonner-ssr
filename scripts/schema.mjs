@@ -1,6 +1,8 @@
 import { writeFileSync } from 'node:fs';
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
-const string = (maxLength = 480, pattern) => ({ type: 'string', minLength: 1, maxLength, ...(pattern && { pattern }) });
+// The validator refuses blank text by itself, so its compact rules leave this pattern out.
+const written = '\\S';
+const string = (maxLength = 480, pattern = written) => ({ type: 'string', minLength: 1, maxLength, pattern });
 const choice = (s) => ({ type: 'string', enum: s.split(' ') });
 const number = (maximum, minimum = 0) => ({ type: 'integer', minimum, maximum });
 const array = (items, maxItems = 48) => ({ type: 'array', items, minItems: 1, maxItems });
@@ -98,7 +100,7 @@ const schema = {
         border: bool,
         still: bool,
         glow: bool,
-        noIcon: bool,
+        noIcon: { ...bool, description: 'A mark of the Studio. To show no icon, leave its block out of content.' },
         limit: number(10, 1),
         motion: choice('slide fade pop'),
         motionMs: number(3000),
@@ -144,7 +146,11 @@ function rule(r) {
     case 'integer':
       return ['int', r.minimum, r.maximum];
     case 'string':
-      return r.enum ? ['enum', r.enum] : r.pattern ? ['text', r.maxLength, r.pattern] : ['text', r.maxLength];
+      return r.enum
+        ? ['enum', r.enum]
+        : r.pattern !== written
+          ? ['text', r.maxLength, r.pattern]
+          : ['text', r.maxLength];
     case 'boolean':
       return ['bool'];
     default:
@@ -158,6 +164,7 @@ const flowSchema = {
   title: 'Sonner SSR flow v1',
   ...object(
     {
+      $schema: string(1024),
       version: { const: 1 },
       initial: stateName,
       states: {

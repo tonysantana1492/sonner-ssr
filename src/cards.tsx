@@ -21,11 +21,23 @@ import {
   type NotificationJSON,
 } from './json.js';
 
-import { view, mediaURL } from './json-view.js';
+import { view, mediaURL, tint } from './json-view.js';
 import { glow } from './glow.js';
+import { media } from './media.js';
 import { morph, shoot, type Shot } from './motion.js';
-function media(source: IconSource, alt = '', size = 20, kind = 'icon') {
-  const url = mediaURL(source);
+function picture(source: IconSource, alt = '', size = 20, kind = 'icon') {
+  const url = mediaURL(source),
+    style = tint(source);
+  if (style)
+    return (
+      <span
+        className={'json-' + kind}
+        role="img"
+        aria-label={alt || undefined}
+        aria-hidden={!alt || undefined}
+        style={{ ...style, width: size, height: size }}
+      />
+    );
   // biome-ignore lint/performance/noImgElement: static SVG data images must work outside Next.js.
   return <img className={'json-' + kind} alt={alt} width={size} height={size} referrerPolicy="no-referrer" src={url} />;
 }
@@ -55,11 +67,11 @@ function blocks(contents: Block[], buttons: Buttons): ReactNode {
               {statusIcon(block.name)}
             </span>
           ) : (
-            media(block, block.alt, block.size)
+            picture(block, block.alt, block.size)
           );
         case 'avatar':
         case 'image':
-          return media(block, block.alt, block.size ?? (block.kind === 'avatar' ? 40 : 124), block.kind);
+          return picture(block, block.alt, block.size ?? (block.kind === 'avatar' ? 40 : 124), block.kind);
         case 'divider':
           return <hr />;
         case 'spacer':
@@ -152,7 +164,7 @@ function Body({
           gestures: b.gestures ?? true,
           progress: b.progress ?? doc.appearance?.preset === 'progress',
         }}
-        renderIcon={(icon) => (icon && typeof icon === 'object' ? media(icon) : null)}
+        renderIcon={(icon) => (icon && typeof icon === 'object' ? picture(icon) : null)}
         renderBody={(buttons) => (
           <div ref={anchor} className="qa-text json-body">
             {blocks(doc.content, buttons)}
@@ -222,14 +234,14 @@ let watching = false;
 function watch() {
   if (watching) return;
   watching = true;
-  for (const query of [narrow, night]) matchMedia(query).addEventListener('change', refresh);
+  for (const query of [narrow, night]) media(query).addEventListener('change', refresh);
 }
 /** Only what the card asks for. Its Toaster decides the rest. */
 function place({ position, mobile, theme, limit }: Appearance) {
   watch();
   return {
-    position: (matchMedia(narrow).matches && mobile) || position,
-    theme: theme !== 'system' ? theme : matchMedia(night).matches ? ('dark' as const) : ('light' as const),
+    position: (media(narrow).matches && mobile) || position,
+    theme: theme !== 'system' ? theme : media(night).matches ? ('dark' as const) : ('light' as const),
     limit,
   };
 }
@@ -246,11 +258,12 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       duration:
         doc.behavior?.duration ??
         base.duration ??
-        options.durations?.[doc.type] ??
-        defaults.toastOptions?.duration ??
-        defaults.durations?.[doc.type] ??
-        defaults.duration ??
-        4000,
+        // As in the renderer, 0 is the same as nothing.
+        (options.durations?.[doc.type] ||
+          defaults.toastOptions?.duration ||
+          defaults.durations?.[doc.type] ||
+          defaults.duration ||
+          4000),
     },
     // An update keeps the focus and the open section, unless it asks for another start.
     instance = options.instanceKey ?? event.id + ':' + !!doc.behavior?.startExpanded;
@@ -278,6 +291,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       id: event.id,
       ...(event.toasterId && { toasterId: event.toasterId }),
       replace: true,
+      card: true,
       hapticKey: notificationTitle(doc),
       ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
       onDismiss: () => expired || options.onClose?.(),

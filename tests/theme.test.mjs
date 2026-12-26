@@ -48,3 +48,13 @@ test('unsupported tokens fall through to usable aliases and an empty theme leave
   assert.deepEqual(themeNotification(notification, {}), notification);
   assert.deepEqual(themeFlow(flow, {}), flow);
 });
+
+test('the theme also applies to the short form of a card', () => {
+  const card = themeNotification({ type: 'success', title: 'Saved' }, { accent: '#f03' });
+  assert.deepEqual(card, {
+    version: 1,
+    type: 'success',
+    content: [{ kind: 'title', text: 'Saved' }],
+    appearance: { accent: '#ff0033' },
+  });
+});

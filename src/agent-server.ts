@@ -1,6 +1,6 @@
 import { parseAgent, agentFlow, validateAnswers, type Answers } from './agent.js';
 import { parseNotification } from './json.js';
-import { createJob, openStream } from './live-server.js';
+import { createJob, logged, openStream } from './live-server.js';
 import { readCommand } from './body.js';
 import { type Frame, validName } from './flow.js';
 
@@ -85,14 +85,15 @@ export function agentRoutes(options: {
       if (body instanceof Response) return body;
       // Before this, an error means a bad request or a click that came too late.
       let handled = false;
+      const run = logged((event: string, answers: Answers, frame: Frame) => {
+        handled = true;
+        return options.handle(request, event, answers, frame);
+      }, onError);
       try {
-        const run = (event: string, answers: Answers, frame: Frame) => {
-          handled = true;
-          return options.handle(request, event, answers, frame);
-        };
         await job.respond(body.command as Command, run, options.timeoutMs);
         return new Response(null, { status: 204 });
       } catch (error) {
+        run.late = true;
         if (handled) {
           onError(error);
           return new Response(null, { status: 409 });

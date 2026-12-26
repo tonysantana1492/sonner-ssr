@@ -22,9 +22,11 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     old: EventSource | undefined,
     cursor = '',
     closed = false,
-    renew = false;
+    renew = false,
+    pace = 0;
   let timer: ReturnType<typeof setTimeout> | undefined,
     retire: ReturnType<typeof setTimeout> | undefined,
+    silence: ReturnType<typeof setTimeout> | undefined,
     release: (() => void) | undefined;
   const abort = new AbortController();
   // An address that never worked gets four more tries. One that did is tried until the page closes.
@@ -35,12 +37,13 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     closed = true;
     clearTimeout(timer);
     clearTimeout(retire);
+    clearTimeout(silence);
     for (const stream of [source, next, old]) stream?.close();
     channel?.close();
     abort.abort();
     release?.();
     window.removeEventListener('sonner-ssr:logout', logout);
-    window.removeEventListener('online', wake);
+    window.removeEventListener('online', online);
     document.removeEventListener('visibilitychange', wake);
   }
   function logout() {
@@ -55,8 +58,13 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     clearTimeout(timer);
     connect();
   }
+  // What was open before the network went away can wait minutes to fail.
+  function online() {
+    if (source?.readyState === 1) again(source);
+    else wake();
+  }
   window.addEventListener('sonner-ssr:logout', logout);
-  window.addEventListener('online', wake);
+  window.addEventListener('online', online);
   document.addEventListener('visibilitychange', wake);
   function accept(type: string, data: string, id: string) {
     if (closed) return;
@@ -79,6 +87,14 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     next = undefined;
     retire = setTimeout(() => old?.close(), 1000);
   }
+  // Replace a stream that is of no use any more.
+  function again(current: EventSource) {
+    if (closed || (current !== source && current !== next)) return;
+    current.close();
+    if (current === next) next = undefined;
+    else if (next) promote();
+    else connect();
+  }
   function connect() {
     timer = undefined;
     if (closed) return;
@@ -90,9 +106,18 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     // Says that this page had a session, so the answer can be that it is over.
     if (renew) target.searchParams.set('renew', '1');
     const current = new EventSource(target);
+    // A connection can die without a sign. The server says how often it speaks, in milliseconds.
+    function alive(e: MessageEvent<string>) {
+      if (e.type !== 'message') pace = Number(e.data);
+      if (current !== source || !(pace >= 1000)) return;
+      clearTimeout(silence);
+      silence = setTimeout(() => again(current), pace * 2.5);
+    }
+    current.addEventListener('ping', alive);
     function receive(e: MessageEvent<string>) {
       if (closed) return;
       if (current === next) promote();
+      if (e.type !== 'revoked') alive(e);
       channel?.postMessage([e.type, e.data, e.lastEventId]);
       accept(e.type, e.data, e.lastEventId);
     }
@@ -102,14 +127,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       if (!closed && current === source && !next) next = open();
     });
     current.addEventListener('recheck', () => {
-      if (closed || current === old) return;
-      current.close();
-      if (current === next) next = undefined;
-      else if (next) promote();
-      else {
-        renew = true;
-        connect();
-      }
+      renew ||= current === source && !next;
+      again(current);
     });
     current.onopen = () => {
       retries = 0;
@@ -126,6 +145,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       }
       if (current.readyState === 2 && retries < limit) {
         source = undefined;
+        // A page that had a session has to learn that it is over, also without a cursor.
+        renew ||= limit > 4;
         // Spread the pages of everyone, or they all return in the same instant.
         timer = setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++) * (1 + Math.random() / 4));
       }

@@ -261,7 +261,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
           try {
             const current = await authorize(request);
             if (!current || address(current) !== key || session(current) !== version) return doubt();
-            if ((controller.desiredSize ?? 0) > 0) emit(': keepalive');
+            if ((controller.desiredSize ?? 0) > 0) emit('event: ping\ndata: ' + revalidateMs);
           } catch (e) {
             error(e);
           } finally {
@@ -302,7 +302,14 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
                   ready(cursor, reset) {
                     if (!cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     ready = true;
-                    emit('retry: 3000\nid: ' + cursor + '\nevent: ' + (reset ? 'reset' : 'ready') + '\ndata: 1');
+                    emit(
+                      'retry: 3000\nid: ' +
+                        cursor +
+                        '\nevent: ' +
+                        (reset ? 'reset' : 'ready') +
+                        '\ndata: ' +
+                        revalidateMs,
+                    );
                   },
                 },
               );
@@ -310,7 +317,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
               cleanup = unsubscribe;
               live = true;
               if (doubted) void verify();
-              if (!ready) emit('retry: 3000\nevent: ready\ndata: 1');
+              if (!ready) emit('retry: 3000\nevent: ready\ndata: ' + revalidateMs);
               timer = setInterval(verify, revalidateMs);
             } catch (e) {
               error(e);

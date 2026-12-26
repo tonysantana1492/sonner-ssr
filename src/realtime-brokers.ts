@@ -18,8 +18,13 @@ export function recipientKey(value: string) {
   if (typeof value !== 'string' || !value.trim() || value.length > 512) throw TypeError('Invalid recipient');
   return value;
 }
+// Applications, environments and tenants can share a Redis and repeat the ids of their users, so it is required.
+function named(namespace: string) {
+  if (typeof namespace !== 'string' || !namespace.trim() || namespace.length > 512)
+    throw TypeError('Pass a namespace, such as the application and the environment');
+}
 function topic(namespace: string, recipient: string) {
-  return 'sonner-ssr:realtime:' + encodeURIComponent(recipientKey(namespace)) + ':' + encodeURIComponent(recipient);
+  return 'sonner-ssr:realtime:' + encodeURIComponent(namespace) + ':' + encodeURIComponent(recipient);
 }
 
 // What a journal still holds. base is the cursor right before the first row, or '0' when nothing is known.
@@ -130,8 +135,9 @@ export function redisBroker(
   publisher: { publish(channel: string, value: string): Promise<unknown> },
   subscriber: Subscriber,
   onError: (error: unknown) => void,
-  namespace = 'default',
+  namespace: string,
 ): RealtimeBroker {
+  named(namespace);
   return {
     async publish(recipient, frame) {
       await publisher.publish(topic(namespace, recipient), JSON.stringify(frame));
@@ -216,8 +222,9 @@ function journalBroker(
 export function redisStreamsBroker(
   client: { sendCommand(args: string[]): Promise<unknown> },
   subscriber: Subscriber,
-  namespace = 'default',
+  namespace: string,
 ): RealtimeBroker {
+  named(namespace);
   // A wake-up sent while the subscriber was away is lost, but its frame is stored. node-redis emits
   // 'ready' once it has subscribed again.
   const wakes = new Set<() => void>();
@@ -344,10 +351,11 @@ type PostgresListener = {
 export async function postgresBroker(
   db: { query(sql: string, params: string[]): Promise<{ rows: { events: Stored[]; tail?: string | null }[] }> },
   connect: () => Promise<PostgresListener>,
-  namespace = 'default',
+  namespace: string,
   onError: (error: unknown) => void = console.error,
 ) {
   if (typeof connect !== 'function') throw TypeError('Pass a function that opens the LISTEN connection');
+  named(namespace);
   const handlers = new Map<string, Set<() => void>>();
   let current: PostgresListener | undefined,
     timer: ReturnType<typeof setTimeout> | undefined,

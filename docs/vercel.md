@@ -113,11 +113,11 @@ export async function createReport() {
   after(async () => {
     try {
       await createPdf(user.id);
-      await job.success('Your report is ready');
     } catch (error) {
       await job.error('Could not create your report');
       throw error;
     }
+    await job.success('Your report is ready');
   });
 }
 ```

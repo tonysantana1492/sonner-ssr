@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createRealtime, defineConfig, memoryBroker, redisStreamsBroker, postgresBroker } from 'sonner-ssr/realtime';
+import {
+  createRealtime,
+  defineConfig,
+  memoryBroker,
+  redisBroker,
+  redisStreamsBroker,
+  postgresBroker,
+} from 'sonner-ssr/realtime';
 import { createDelivery, ChannelError } from 'sonner-ssr/channels';
 import { connectRealtime } from '../dist/realtime-connect.js';
 import { toast } from 'sonner-ssr';
@@ -107,7 +114,7 @@ function redis() {
 }
 test('Redis Streams delivers the first notification after the stream expired', async () => {
   const store = redis();
-  const api = createRealtime(redisStreamsBroker(store.client, store.subscriber));
+  const api = createRealtime(redisStreamsBroker(store.client, store.subscriber, 'test'));
   const open = await connect(api);
   await api.notify('u').info('First');
   await sleep(5);
@@ -151,6 +158,7 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
       },
       async end() {},
     }),
+    'test',
   );
   const api = createRealtime(broker);
   const open = await connect(api);
@@ -180,6 +188,7 @@ async function writes(query) {
       },
     },
     connection,
+    'test',
   );
   return { broker, batches };
 }
@@ -617,7 +626,7 @@ test('PostgreSQL listens again after it loses the connection, and delivers what 
 test('Redis Streams delivers what was stored while the subscriber was away', async () => {
   const store = redis();
   const subscriber = Object.assign(new EventEmitter(), store.subscriber);
-  const api = createRealtime(redisStreamsBroker(store.client, subscriber));
+  const api = createRealtime(redisStreamsBroker(store.client, subscriber, 'test'));
   const open = await connect(api);
   store.away = true;
   await api.notify('u').info('Sent during the cut');
@@ -772,4 +781,72 @@ test('a broker that is down gets the normal delay, also after a rotation', async
   const { GET } = api.routes({ authorize: () => 'u', onError() {} });
   const text = await (await GET(new Request('https://app.test/s'))).text();
   assert.ok(Number(/^retry: (\d+)$/m.exec(text)?.[1]) >= 2000);
+});
+
+test('two applications cannot share the keys of a broker by mistake', async () => {
+  const store = redis();
+  assert.throws(() => redisStreamsBroker(store.client, store.subscriber), /namespace/);
+  assert.throws(() => redisBroker(store.client, store.subscriber, assert.fail), /namespace/);
+  await assert.rejects(
+    postgresBroker({}, () => assert.fail()),
+    /namespace/,
+  );
+});
+test('a page without a journal learns that its session is over', (t) => {
+  const { sources } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stop = connectRealtime();
+  sources[0].open();
+  sources[0].say('ready');
+  // The browser comes back by itself with the first address, and gets 401.
+  sources[0].fail();
+  t.mock.timers.tick(45_000);
+  assert.equal(new URL(sources[1].url).searchParams.get('renew'), '1');
+  sources[1].open();
+  sources[1].say('revoked');
+  t.mock.timers.tick(45_000);
+  assert.equal(sources.length, 2);
+  stop();
+});
+test('the server says how often it speaks, and does it', async () => {
+  const api = createRealtime();
+  const { GET } = api.routes({ authorize: () => 'u', revalidateMs: 1000 });
+  const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+  const read = async () => new TextDecoder().decode((await reader.read()).value);
+  assert.match(await read(), /event: ready\ndata: 1000\n/);
+  assert.match(await read(), /event: ping\ndata: 1000\n/);
+  await reader.cancel();
+});
+test('a connection that goes silent is replaced', (t) => {
+  const { sources, frames, stop } = rotating(t);
+  sources[1].fail();
+  sources[0].say('ping', '15000');
+  t.mock.timers.tick(20_000);
+  sources[0].say('ping', '15000');
+  t.mock.timers.tick(20_000);
+  // A message is a sign of life too.
+  sources[0].say('message', card('a', 'Here'), '1-7');
+  t.mock.timers.tick(30_000);
+  assert.equal(sources.length, 2);
+  t.mock.timers.tick(15_000);
+  assert.equal(sources[0].readyState, 2);
+  assert.equal(sources.length, 3);
+  assert.equal(new URL(sources[2].url).searchParams.get('after'), '1-7');
+  sources[2].open();
+  sources[2].say('ready', '15000');
+  sources[2].say('message', card('b', 'Back'));
+  assert.deepEqual(frames, ['a', 'b']);
+  stop();
+  t.mock.timers.tick(120_000);
+  assert.equal(sources.length, 3);
+});
+test('a page that gets its network back does not trust the old connection', (t) => {
+  const { sources, window } = browser(t);
+  const stop = connectRealtime();
+  sources[0].open();
+  sources[0].say('ready');
+  window.dispatchEvent(new Event('online'));
+  assert.equal(sources[0].readyState, 2);
+  assert.equal(sources.length, 2);
+  stop();
 });

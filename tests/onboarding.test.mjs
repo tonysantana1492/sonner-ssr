@@ -1,9 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, symlinkSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { toast } from 'sonner-ssr/server';
 
 test('rejects unsafe redirect destinations before accessing cookies', async () => {
@@ -718,4 +727,43 @@ test('migrate works with one layout for each group of routes and none in the roo
   assert.doesNotMatch(stdout, /undefined/);
   assert.match(stdout, /by hand.*FlashReceiver/is);
   for (const path of paths) assert.match(file(app, path), /from 'sonner-ssr'/);
+});
+
+test('init and doctor find the package in a project of Yarn without node_modules', (t) => {
+  // What .pnp.cjs of Yarn 4 answers, from the versions that yarn add writes.
+  const plugAndPlay = `
+    const { readFileSync, existsSync } = require('node:fs');
+    const versions = existsSync('versions.json') ? JSON.parse(readFileSync('versions.json')) : {};
+    module.exports = {
+      findPackageLocator: () => ({ name: 'app', reference: 'workspace:.' }),
+      getPackageInformation: () => ({
+        packageDependencies: new Map([
+          ['next', 'virtual:abc#npm:16.5.3'],
+          ['react', 'npm:19.3.1'],
+          ['react-dom', ['react-dom', 'virtual:abc#npm:19.3.1']],
+          ...Object.entries(versions),
+        ]),
+      }),
+    };`;
+  const yarn = `#!${process.execPath}
+    require('node:fs').writeFileSync('versions.json', JSON.stringify({ 'sonner-ssr': 'virtual:abc#npm:' + (process.env.OLD ?? '2.6.0') }));`;
+  const plain = 'export default function Layout(){return <html><body></body></html>}';
+  const app = project(t, plain, { 'yarn.lock': '', '.pnp.cjs': plugAndPlay, 'bin/yarn': yarn });
+  rmSync(join(app.cwd, 'node_modules'), { recursive: true });
+  chmodSync(join(app.cwd, 'bin/yarn'), 0o755);
+  const run = (command, env) =>
+    spawnSync(process.execPath, [resolve('dist/cli.mjs'), command], {
+      cwd: app.cwd,
+      encoding: 'utf8',
+      env: { PATH: join(app.cwd, 'bin') + delimiter + process.env.PATH, ...env },
+    });
+  const old = run('init', { OLD: '2.5.1' });
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /does not have the entries/);
+  const { status, stderr } = run('init');
+  assert.equal(status, 0, stderr);
+  assert.match(app.layout(), /<Toaster /);
+  const report = run('doctor');
+  assert.equal(report.status, 0, report.stderr);
+  assert.match(report.stdout, /sonner-ssr 2\.6\.0/);
 });

@@ -34,7 +34,8 @@ const tools = [
   { name: 'validate_flow', description: 'Check a complete flow and all transitions.', inputSchema: flow },
   {
     name: 'preview_flow',
-    description: 'Create a local Flow Studio link. Start the local demo before opening it.',
+    description:
+      'Create a link that opens the flow in the public Studio. The design travels after the # of the address.',
     inputSchema: flow,
   },
   {
@@ -51,7 +52,10 @@ function call(name, args) {
   const valid = parseFlow(args.flow);
   if (name === 'validate_flow') return valid;
   if (name === 'preview_flow')
-    return 'http://127.0.0.1:3181/#playground?flow=' + encodeURIComponent(JSON.stringify(valid));
+    return (
+      'https://tonysantana1492.github.io/sonner-ssr/studio.html#playground?flow=' +
+      encodeURIComponent(JSON.stringify(valid))
+    );
   if (name === 'implement_flow') return flowPrompt(valid);
   throw Error('Unknown tool');
 }

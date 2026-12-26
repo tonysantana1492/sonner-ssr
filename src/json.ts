@@ -1,5 +1,6 @@
 import schema from './schema.js';
 import { documentText, type Kind, type Flash, type Metadata } from './core.js';
+import { descriptionLength, shorten, titleLength } from './shorten.js';
 import type { QuickAction, Design } from './design-types.js';
 export type IconSource = { url: string } | { svg: string };
 export type JsonAction = Omit<QuickAction, 'icon'> & { url?: string; icon?: 'none' | IconSource | QuickAction['icon'] };
@@ -107,7 +108,7 @@ function check(r: Rule, v: unknown, path: string, depth: number) {
   } else if (r[0] === 'enum') {
     if (typeof v !== 'string' || !r[1].includes(v)) fail(path);
   } else if (r[0] === 'text') {
-    if (typeof v !== 'string' || !v.trim() || v.length > r[1] || (r[2] && !new RegExp(r[2]).test(v))) fail(path);
+    if (typeof v !== 'string' || !v.trim() || [...v].length > r[1] || (r[2] && !new RegExp(r[2]).test(v))) fail(path);
     if (path.endsWith('.url')) {
       let url: URL;
       try {
@@ -195,11 +196,11 @@ function firstText(blocks: Block[], kinds: string[]): string | undefined {
   }
 }
 export function notificationTitle(doc: NotificationJSON) {
-  return (firstText(doc.content, ['title']) || doc.id || doc.type).slice(0, 240);
+  return shorten(firstText(doc.content, ['title']) || doc.id || doc.type, titleLength);
 }
 /** @internal */
 export const notificationDescription = (doc: NotificationJSON) =>
-  firstText(doc.content, ['description', 'text'])?.slice(0, 480);
+  shorten(firstText(doc.content, ['description', 'text']) ?? '', descriptionLength) || undefined;
 export function encodeNotification(input: unknown): Metadata {
   const data = JSON.stringify(input);
   if (data.length > 1760)

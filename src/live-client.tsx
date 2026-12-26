@@ -37,6 +37,8 @@ export function connectLive(url: string, options: LiveOptions = {}) {
 export async function postAction(url: string, command: Command) {
   const response = await fetch(url, {
     method: 'POST',
+    // A sign-in page is not an answer.
+    redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(command),
   });

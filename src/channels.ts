@@ -2,6 +2,7 @@ import type { Recipient } from './realtime-server.js';
 import { ChannelError, pool, publishAll } from './fanout.js';
 import { parseNotification, notificationTitle, type NotificationJSON } from './json.js';
 import { actions, walk } from './flow.js';
+import { shorten } from './shorten.js';
 export type Channel = 'toast' | 'inbox' | 'push' | 'sms' | 'sns' | 'email' | 'slack' | 'discord';
 /** Relative links only work on your site. Pass its address as base to resolve them for other channels. */
 export function payload(input: unknown, base?: string) {
@@ -42,15 +43,31 @@ export function createNotifier(adapters: Partial<Record<Channel, Adapter>>, { ba
 }
 // Slack reads these three as markup, including links and mentions of a whole channel.
 const literal = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-// Discord reads Markdown, where a text could hide the address of a link.
-const escaped = (text: string) => text.replace(/[\\`*_~|<>[\]()#-]/g, '\\$&');
+// Discord reads Markdown, where a text could hide the address of a link. A bare address stays as it is.
+const escaped = (text: string) =>
+  text.replace(/https?:\/\/[^\s\\`*~|<>[\]()]+|[\\`*_~|<>[\]()#-]/g, (part) => (part[1] ? part : '\\' + part));
+const discordLength = 2000;
+// The 4096 bytes of a push service, without the header and the seal of its encryption.
+const pushBytes = 3993;
 export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter {
   // The address is a secret, so no error repeats it.
   if (!/^https?:$/.test(URL.canParse(endpoint) ? new URL(endpoint).protocol : ''))
     throw TypeError('Expected the address of a webhook of ' + channel);
   return async ({ title, body, links }) => {
     const safe = channel === 'slack' ? (text: string) => text : escaped;
-    const text = [safe(title), safe(body), ...links.map((l) => safe(l.label) + ' ' + l.url)].filter(Boolean).join('\n');
+    const end = links.map((l) => safe(l.label) + ' ' + l.url);
+    let middle = safe(body);
+    if (channel === 'discord') {
+      // The title and the links matter most. Half of an escape would show its bar.
+      let room = discordLength - safe(title).length - 1;
+      for (let i = 0; i < end.length; i++) {
+        const { length } = end[i] as string;
+        if (length < room) room -= length + 1;
+        else end.splice(i--, 1);
+      }
+      middle = room > 1 ? shorten(middle, room).replace(/\\+…$/, '…') : '';
+    }
+    const text = [safe(title), middle, ...end].filter(Boolean).join('\n');
     const data =
       channel === 'slack'
         ? { text: literal(text), mrkdwn: false, unfurl_links: false, unfurl_media: false }
@@ -59,6 +76,8 @@ export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
+      // Another address did not get the message, and must not get it either.
+      redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw Error(channel + ' delivery failed (' + response.status + ')');
@@ -100,20 +119,24 @@ export function webPush<T>(
 ): Adapter {
   if (page !== undefined && !['http:', 'https:'].includes(new URL(page).protocol))
     throw TypeError('Expected an HTTP(S) page');
-  return push(({ title, body, url }) =>
-    client.sendNotification(
-      subscription,
+  return push(({ title, body, url }) => {
+    const write = (text: string) =>
       JSON.stringify({
         ...(page && {
           web_push: 8030,
-          notification: { title, body, navigate: new URL(url ?? page, page).href },
+          notification: { title, body: text, navigate: new URL(url ?? page, page).href },
         }),
         title,
-        body,
+        body: text,
         url,
-      }),
-    ),
-  );
+      });
+    let data = write(body);
+    for (let max = body.length; max > 1 && new TextEncoder().encode(data).length > pushBytes;) {
+      max = Math.floor(max * 0.9);
+      data = write(shorten(body, max));
+    }
+    return client.sendNotification(subscription, data);
+  });
 }
 
 type External = Exclude<Channel, 'toast' | 'inbox'>;

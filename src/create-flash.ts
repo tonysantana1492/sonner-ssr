@@ -1,8 +1,6 @@
-import { descriptionLength, invalidField, longest, titleLength, type Flash, type Kind, type Options } from './core.js';
+import { invalidField, longest, type Flash, type Kind, type Options } from './core.js';
+import { descriptionLength, shorten, titleLength } from './shorten.js';
 import { uid } from './uid.js';
-// Never half of an emoji.
-const shorten = (text: string, max: number) =>
-  text.length > max ? text.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '') + '…' : text;
 /**
  * Return this as action state for forms that stay on the current page.
  * The work is done by now, so a text that is too long or empty must not turn it into a failure.

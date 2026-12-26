@@ -115,6 +115,8 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     if (!url) throw Error('Missing endpoint');
     const res = await fetch(url.href, {
       method: 'POST',
+      // A sign-in page is not an answer.
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cmd),
     });

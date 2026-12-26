@@ -127,3 +127,8 @@ void configured.notify('1').via();
 void configured.notify('1').via('typo');
 // @ts-expect-error a publish request must have exactly one destination
 void sns(clients, { phoneNumber: '+12025550123', topicArn: 'topic' });
+
+// What a toast says by itself is no option for all of them.
+export const every: ToasterProps['toastOptions'] = { closeButton: true, duration: 6000, unstyled: true };
+// @ts-expect-error an id belongs to one toast
+export const single: ToasterProps['toastOptions'] = { id: 'one' };

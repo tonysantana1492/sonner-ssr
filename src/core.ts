@@ -1,3 +1,5 @@
+import { descriptionLength, titleLength } from './shorten.js';
+
 export type Kind = 'success' | 'info' | 'warning' | 'error';
 export type Metadata = Readonly<Record<string, string | boolean | number | null>>;
 export interface Options {
@@ -21,8 +23,6 @@ const text = (v: unknown, max: number) => typeof v === 'string' && v.length <= m
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 const identifier = (v: unknown) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v);
-export const titleLength = 240,
-  descriptionLength = 480;
 /** The longest wait of a timer in a browser, 24 days. */
 export const longest = 2 ** 31 - 1;
 

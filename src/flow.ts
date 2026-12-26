@@ -5,6 +5,7 @@ export interface State {
   on: Record<string, string>;
 }
 export interface Flow {
+  $schema?: string;
   version: 1;
   initial: string;
   states: Record<string, State>;
@@ -59,10 +60,11 @@ export function parseFlow(input: unknown): Flow {
   if (!raw || new TextEncoder().encode(raw).length > 262144)
     invalid(typeof __SONNER_WEB__ === 'undefined' ? 'Maximum flow size is 256 KiB' : undefined);
   const f: Flow = JSON.parse(raw);
-  record(f, ['version', 'initial', 'states']);
+  record(f, ['$schema', 'version', 'initial', 'states']);
   record(f.states);
   if (
     f.version !== 1 ||
+    typeof (f.$schema ?? '') !== 'string' ||
     !validName(f.initial) ||
     !Object.hasOwn(f.states, f.initial) ||
     Object.keys(f.states).length > 32

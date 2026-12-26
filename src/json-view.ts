@@ -13,6 +13,20 @@ export function mediaURL(source: IconSource) {
   } else url = source.url;
   return url;
 }
+// Any color of its own makes it a picture. This only finds the usual attributes, because style is not allowed.
+const colored = /\b(?:fill|stroke|color)\s*=\s*["']\s*(?!currentcolor|none)/i;
+/** How an icon that is all currentColor takes the color of the words, which an image cannot do. */
+export const tint = (source: IconSource) =>
+  'svg' in source &&
+  /currentcolor/i.test(source.svg) &&
+  !colored.test(source.svg) && {
+    display: 'block',
+    flex: 'none',
+    maxWidth: '100%',
+    background: 'currentColor',
+    forcedColorAdjust: 'none' as const,
+    WebkitMask: 'url("' + mediaURL(source) + '") center/contain no-repeat',
+  };
 export function view(doc: NotificationJSON) {
   const a = doc.appearance ?? {};
   return {
