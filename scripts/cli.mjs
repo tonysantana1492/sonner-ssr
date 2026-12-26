@@ -44,6 +44,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     process.exit(command === '--help' ? 0 : 1);
   }
   const pkg = JSON.parse(read('package.json') || '{}');
+  const own = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const deps = { ...pkg.devDependencies, ...pkg.dependencies };
   const app = ['app', 'src/app'].find(existsSync);
   // Without the App Router there is no message of the server to receive, and migrate only changes the imports.
@@ -53,9 +54,22 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   const parents = ['.'];
   for (let dir = process.cwd(); dir !== dirname(dir); dir = dirname(dir)) parents.push(dirname(dir));
   const find = (path) => parents.map((dir) => join(dir, path)).find(existsSync) ?? path;
-  const installed = (name) => JSON.parse(read(find('node_modules/' + name + '/package.json')) || '{}').version;
+  // Yarn can work without node_modules. This file then knows the version of each package, and yarn add rewrites it.
+  function plugged(name) {
+    const file = resolve(find('.pnp.cjs'));
+    if (!existsSync(file)) return;
+    const load = createRequire(import.meta.url);
+    delete load.cache[file];
+    const project = load(file);
+    const { packageDependencies } = project.getPackageInformation(project.findPackageLocator(process.cwd() + '/'));
+    return /npm:(\d[\w.-]*)/.exec([packageDependencies.get(name)].flat().at(-1))?.[1];
+  }
+  const installed = (name) =>
+    JSON.parse(read(find('node_modules/' + name + '/package.json')) || '{}').version ?? plugged(name);
   // Only a package with the entries of this version has this file.
-  const current = () => existsSync(find('node_modules/sonner-ssr/dist/index.server.js'));
+  const current = () =>
+    existsSync(find('node_modules/sonner-ssr/dist/index.server.js')) ||
+    /^(2\.([6-9]|\d\d)|[3-9])\b/.test(plugged('sonner-ssr'));
   for (const [name, major] of [
     ['next', '15 or 16'],
     ['react', 19],
@@ -251,7 +265,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   if (rejecting.length)
     console.log('Review toast.promise. It returns the result, and rejects when the operation fails:', ...rejecting);
   if (left.length) console.log('These still name sonner. Review them before you uninstall it:', ...left.sort());
-  const target = 'sonner-ssr@' + JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  const target = 'sonner-ssr@' + own.version;
   const needsInstall = !deps['sonner-ssr'] || !current();
   function install() {
     const result = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', target], {

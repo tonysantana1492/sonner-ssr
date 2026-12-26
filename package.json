@@ -80,6 +80,43 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "next": [
+        "./dist/next.d.ts"
+      ],
+      "server": [
+        "./dist/server.d.ts"
+      ],
+      "realtime": [
+        "./dist/entry-realtime.d.ts"
+      ],
+      "channels": [
+        "./dist/entry-channels.d.ts"
+      ],
+      "json": [
+        "./dist/entry-json.d.ts"
+      ],
+      "transport": [
+        "./dist/entry-transport.d.ts"
+      ],
+      "web": [
+        "./dist/web.d.ts"
+      ],
+      "inbox": [
+        "./dist/inbox.d.ts"
+      ],
+      "agent": [
+        "./dist/entry-agent.d.ts"
+      ],
+      "agent/client": [
+        "./dist/agent-client.d.ts"
+      ],
+      "devtools": [
+        "./dist/entry-devtools.d.ts"
+      ]
+    }
+  },
   "files": [
     "dist",
     "skills"
