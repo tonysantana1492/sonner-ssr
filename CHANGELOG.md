@@ -89,13 +89,18 @@ Realtime and delivery
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 7.9 kB gzip, and a check keeps it under 8. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.0 kB gzip, and a check keeps it under 8.1. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
 - The code of JSON cards, about 16 kB gzip with its styles, loads with the first card. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
 - Cards and `NotificationCenter` bring their own styles.
 - The `arrange` prop of the renderer is gone. Each card carries its place.
+
+Next.js and security
+
+- Next.js 15 works as well as 16. The package used to refuse to install there.
+- Toasts, cards, `NotificationCenter`, the inbox, the agent panel and the Web Component keep their styles and their place under a strict `style-src`, without an option. Before, they lost both.
 
 Moving from Sonner
 

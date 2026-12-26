@@ -34,7 +34,7 @@
   <a href="https://github.com/tonysantana1492/sonner-ssr/releases"><img src="https://img.shields.io/github/v/release/tonysantana1492/sonner-ssr?label=release&color=1f7cf2" alt="Latest release"></a>
   <a href="https://www.npmjs.com/package/sonner-ssr"><img src="https://img.shields.io/npm/dm/sonner-ssr?logo=npm&label=downloads&color=cb3837" alt="npm downloads per month"></a>
   <br>
-  <img src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white" alt="Next.js 16">
+  <img src="https://img.shields.io/badge/Next.js-15%20%7C%2016-000000?logo=nextdotjs&logoColor=white" alt="Next.js 15 and 16">
   <img src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/Web_Component-any_framework-29abe2?logo=webcomponentsdotorg&logoColor=white" alt="Web Component for any framework">
   <img src="https://img.shields.io/badge/TypeScript-types_included-3178c6?logo=typescript&logoColor=white" alt="TypeScript types included">
@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>7.9 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>8.0 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -77,7 +77,7 @@ A Server Action saves something and redirects, and the toast is lost. Sonner SSR
 
 ## Quick start
 
-You need the App Router of Next.js 16 with React 19.
+You need the App Router of Next.js 15 or 16 with React 19.
 
 ```sh
 npx sonner-ssr init
@@ -539,12 +539,12 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **19.9 kB** | **7.9 kB** |
+| **Sonner SSR 2.6.0** | **20.2 kB** | **8.0 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.0 kB. The first card loads another 16.1 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.2 kB, cards included. A bundler that writes a single file includes all of it from the start, about 26 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.1 kB. The first card loads another 16.2 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.3 kB, cards included. A bundler that writes a single file includes all of it from the start, about 26 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 
@@ -560,11 +560,11 @@ Delivery is best effort. Tabs share cookies, so usually the first one that is ac
 | The title and the description show without the design | The code of the cards did not load in five seconds. The page sends a `sonner-ssr:diagnostic` event. In the browser, `toast.send` does this for the short form, and that message stays out of the history. With a full document it rejects |
 | A page became dynamic | `scope`, `secret` and `templates` read cookies on the server. Without them the page stays static |
 
-A strict content security policy needs nothing special for scripts. The styles of toasts and cards are `<style>` elements, and an SVG icon is a `data:` image.
+A strict content security policy needs no option. When `style-src` refuses the `<style>` elements, the library adds the same styles from its code, which a policy allows. The browser still reports the refused element in the console. There the styles come after yours, so your own classes need a higher specificity or `!important`. An SVG icon is a `data:` image, and needs `img-src data:`.
 
 ## Compatibility
 
-The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router and React 19.3.1. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
+The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router and React 19.3.1. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. Another check installs the package in new applications with Next.js 15.0, 15.5 and 16, under a strict content security policy. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
 
 Coming from 2.5.1 or older? The [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/main/CHANGELOG.md) has a table with the old names and their replacements. `npx sonner-ssr doctor` lists the old imports and components in your project, and the type check finds the rest.
 

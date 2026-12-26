@@ -1,5 +1,6 @@
 'use client';
 import { Component, createRef, type ReactNode, type Ref } from 'react';
+import { adopt } from './adopt.js';
 import { emit } from './emit.js';
 import { defaultsFor, type Appearance } from './card-loader.js';
 import { refresh, toast } from './renderer.js';
@@ -127,7 +128,7 @@ function Body({
   const b = doc.behavior ?? {};
   return (
     <>
-      <style href="sonner-ssr-cards" precedence="low">
+      <style href="sonner-ssr-cards" precedence="low" ref={(el) => adopt(el, css)}>
         {css}
       </style>
       <Quick

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
 import { loadCards, type Appearance } from './card-loader.js';
@@ -86,7 +87,7 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
   const unread = entries.filter((x) => !x.read).length;
   return (
     <details className="ssr-center">
-      <style href="sonner-ssr-center" precedence="low">
+      <style href="sonner-ssr-center" precedence="low" ref={(el) => adopt(el, css)}>
         {css}
       </style>
       <summary>

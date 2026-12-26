@@ -54,12 +54,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   // Only a package with the entries of this version has this file.
   const current = () => existsSync(find('node_modules/sonner-ssr/dist/index.server.js'));
   for (const [name, major] of [
-    ['next', 16],
+    ['next', '15 or 16'],
     ['react', 19],
     ['react-dom', 19],
   ]) {
     const version = installed(name) || deps[name];
-    if (!version || !new RegExp('^[~^]?' + major + '[.]').test(version))
+    if (!version || !new RegExp('^[~^]?(' + String(major).replace(' or ', '|') + ')[.]').test(version))
       stop('Check compatibility: expected ' + name + ' ' + major + '.x');
   }
   const layout = ['tsx', 'jsx', 'js', 'ts'].map((ext) => join(app, 'layout.' + ext)).find(existsSync);

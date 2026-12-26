@@ -788,7 +788,10 @@ const tests = {
     assert.deepEqual(await place(), ['top-right', 'light']);
     await page.setViewportSize({ width: 390, height: 700 });
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.waitForTimeout(100);
+    // WebKit reports the new width and scheme late. A fixed wait is not enough on a busy machine.
+    await page.evaluate(() =>
+      until(() => cards()[0]?.closest('[data-place=bottom-center]') && cards()[0].dataset.sonnerTheme === 'dark'),
+    );
     assert.deepEqual(await place(), ['bottom-center', 'dark']);
   },
   async 'a phone uses the mobile position'(page) {
@@ -1906,6 +1909,49 @@ const tests = {
       return [isSecureContext, cards().length, cards()[1].textContent];
     });
     assert.deepEqual(state, [false, 2, 'HiCopyCopying needs HTTPS']);
+  },
+  async 'without a policy the styles are added once'(page) {
+    const sheets = await page.evaluate(async () => {
+      render([h(GlassToaster, { key: 1 }), h(NotificationCenter, { key: 2 })]);
+      const element = host();
+      element.show(card('Web', { behavior: { sticky: true } }));
+      showCard(card('Card', { behavior: { sticky: true } }));
+      mountInbox(document.querySelector('#x'), { ...defaultInbox }, { scope: 'once' });
+      await until(() => cards().length === 1);
+      return [document, element.shadowRoot, document.querySelector('#x').shadowRoot].map(
+        (root) => root.adoptedStyleSheets.length,
+      );
+    });
+    assert.deepEqual(sheets, [0, 0, 0]);
+  },
+  async 'everything keeps its styles under a strict content security policy'(page) {
+    const policy = "default-src 'self'; script-src 'self'; style-src 'self'";
+    const body = '<!doctype html><main></main><div id="x"></div>';
+    await page.route('http://strict.test/', (route) =>
+      route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': policy }, body }),
+    );
+    await page.goto('http://strict.test/');
+    await page.evaluate(outputFiles[0].text);
+    const look = await page.evaluate(async () => {
+      render([h(GlassToaster, { key: 1 }), h(NotificationCenter, { key: 2 })]);
+      await sleep(100);
+      toast('Plain', { duration: Infinity });
+      showCard(card('Card', { behavior: { sticky: true } }));
+      host().show(card('Web', { behavior: { sticky: true } }));
+      mountInbox(document.querySelector('#x'), { ...defaultInbox }, { scope: 'strict' });
+      await until(() => cards().length === 2 && getComputedStyle(cards()[0].parentElement).position === 'fixed');
+      await sleep(300);
+      const style = (el) => getComputedStyle(el);
+      const web = document.querySelector('sonner-notifications').shadowRoot;
+      return {
+        list: style(cards()[0].parentElement).position,
+        row: style(document.querySelector('.json-body')).display,
+        center: style(document.querySelector('.ssr-center')).maxWidth,
+        web: style(web.querySelector('.demo-toast') ?? web.lastElementChild).position,
+        inbox: style(document.querySelector('#x').shadowRoot.querySelector('section')).padding,
+      };
+    });
+    assert.deepEqual(look, { list: 'fixed', row: 'flex', center: '360px', web: 'relative', inbox: '18px' });
   },
 };
 const name = process.env.BROWSER ?? 'chromium';
