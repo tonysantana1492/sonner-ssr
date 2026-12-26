@@ -36,6 +36,44 @@ test('one server toast sends plain messages, cards and templates', async (t) => 
     assert.equal(event.title, '标'.repeat(240));
     assert.match(event.description, /^文{100,}…$/);
   });
+  await t.test('values that a finished action cannot lose its result for', async () => {
+    const sent = async (title, options) => {
+      jar.splice(0);
+      await toast.error(title, options);
+      return received();
+    };
+    const long = await sent('T'.repeat(300), { description: 'Invalid invocation '.repeat(40) });
+    assert.match(long.title, /^T{239}…$/);
+    assert.equal(long.description.length, 480);
+    assert.match(long.description, /…$/);
+    // A cut never leaves half an emoji.
+    assert.equal((await sent('a' + '😀'.repeat(150))).title.isWellFormed(), true);
+    for (const description of ['', '  ', null, undefined])
+      assert.equal('description' in (await sent('Failed', { description })), false);
+    assert.equal((await sent('Failed', { duration: Infinity })).duration, 2 ** 31 - 1);
+    assert.equal((await sent('Failed', { duration: 2500.5 })).duration, 2501);
+    assert.equal('duration' in (await sent('Failed', { duration: 0 })), false);
+    assert.equal((await sent('Failed', { id: 1 })).id, '1');
+    assert.equal((await sent('Failed', { id: 'user:1' })).id, 'user:1');
+    assert.equal((await sent(404)).title, '404');
+  });
+  await t.test('an error names the field', async () => {
+    await assert.rejects(toast.error(''), /title/);
+    await assert.rejects(toast.error('Failed', { action: { label: 'Undo' } }), /action/);
+    await assert.rejects(toast.error('Failed', { metadata: { a: {} } }), /metadata/);
+  });
+  await t.test('promise runs a function, as in the browser', async () => {
+    let runs = 0;
+    const work = async () => ++runs;
+    assert.equal(await toast.promise(work, { success: 'Done', error: 'Failed' }), 1);
+    assert.equal((await received()).title, 'Done');
+    jar.splice(0);
+    const broken = () => {
+      throw Error('no disk');
+    };
+    await assert.rejects(toast.promise(broken, { success: 'Done', error: 'Failed' }), /no disk/);
+    assert.equal((await received()).title, 'Failed');
+  });
   await t.test('card', async () => {
     await toast.send({ type: 'success', title: 'Order shipped', behavior: { duration: 6000 } });
     const event = await received();

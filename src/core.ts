@@ -21,7 +21,10 @@ const text = (v: unknown, max: number) => typeof v === 'string' && v.length <= m
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 const identifier = (v: unknown) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v);
-const fields = ['id', 'title', 'description', 'type', 'duration', 'metadata', 'issuedAt', 'expiresAt', 'toasterId'];
+export const titleLength = 240,
+  descriptionLength = 480;
+/** The longest wait of a timer in a browser, 24 days. */
+export const longest = 2 ** 31 - 1;
 
 function validMetadata(value: unknown) {
   return (
@@ -36,26 +39,28 @@ function validMetadata(value: unknown) {
   );
 }
 
-export function isFlash(value: unknown, now = Date.now()): value is Flash {
-  if (!record(value) || !Object.keys(value).every((k) => fields.includes(k))) return false;
-  const { id, type, title, description, duration, expiresAt, metadata, toasterId } = value;
-  return (
-    identifier(id) &&
-    (type === 'success' || type === 'info' || type === 'warning' || type === 'error') &&
-    text(title, 240) &&
-    (description === undefined || text(description, 480)) &&
-    (toasterId === undefined || identifier(toasterId)) &&
-    (duration === undefined ||
-      (typeof duration === 'number' && Number.isInteger(duration) && duration >= 1 && duration <= 120000)) &&
-    typeof value.issuedAt === 'number' &&
-    Number.isSafeInteger(value.issuedAt) &&
-    typeof expiresAt === 'number' &&
-    expiresAt > value.issuedAt &&
-    expiresAt - value.issuedAt <= 300000 &&
-    Number.isSafeInteger(expiresAt) &&
-    expiresAt > now &&
-    (metadata === undefined || validMetadata(metadata))
+const optional = (valid: (v: unknown) => boolean) => (v: unknown) => v === undefined || valid(v);
+const checks: Record<keyof Flash, (v: unknown) => boolean> = {
+  id: (v) => typeof v === 'string' && /^[^\s\p{C}]{1,64}$/u.test(v),
+  type: (v) => v === 'success' || v === 'info' || v === 'warning' || v === 'error',
+  title: (v) => text(v, titleLength),
+  description: optional((v) => text(v, descriptionLength)),
+  toasterId: optional(identifier),
+  duration: optional((v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= longest),
+  metadata: optional(validMetadata),
+  issuedAt: Number.isSafeInteger,
+  expiresAt: Number.isSafeInteger,
+};
+/** The first field of a message that is not valid, or that no message has. */
+export function invalidField(value: Record<string, unknown>) {
+  return [...new Set([...Object.keys(checks), ...Object.keys(value)])].find(
+    (key) => !Object.hasOwn(checks, key) || !checks[key as keyof Flash](value[key]),
   );
+}
+export function isFlash(value: unknown, now = Date.now()): value is Flash {
+  if (!record(value) || invalidField(value)) return false;
+  const { issuedAt, expiresAt } = value as unknown as Flash;
+  return expiresAt > issuedAt && expiresAt - issuedAt <= 300000 && expiresAt > now;
 }
 
 /** The JSON of the document that a message carries, or undefined for a plain message. */

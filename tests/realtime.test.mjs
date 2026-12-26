@@ -219,7 +219,7 @@ test('an expired cursor clears stale UI and custom tenant and session scopes sta
   assert.match(await read(next), /Third/);
   assert.match(await read(next), /Fourth/);
   await api.invalidate(who);
-  assert.match(await read(next), /event: revoked/);
+  assert.match(await read(next), /event: recheck/);
   assert.equal((await next.read()).done, true);
 });
 test('authorized group and organization lookup, progress and rechecking a revoked session', async () => {
@@ -242,7 +242,8 @@ test('authorized group and organization lookup, progress and rechecking a revoke
   await job.error('Failed');
   assert.equal((await frame(stream)).notification.type, 'error');
   user = null;
-  assert.match(await read(stream), /event: revoked/);
+  // This request is over. The page asks again, with the cookies that it has now.
+  assert.match(await read(stream), /event: recheck/);
   assert.equal((await stream.read()).done, true);
 });
 

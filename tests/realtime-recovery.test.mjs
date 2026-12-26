@@ -665,7 +665,7 @@ test('an old invalidation does not close a session that began after it', async (
   const live = await connect(api);
   await api.invalidate('u');
   await sleep(5);
-  assert.deepEqual(names(live.events).slice(-1), ['revoked']);
+  assert.deepEqual(names(live.events).slice(-1), ['recheck']);
   signedIn = false;
 });
 test('a stream ends when auth stops answering, and a recipient cannot lose its tenant by mistake', async () => {
@@ -711,4 +711,65 @@ test('a reader that stalls does not pile up large cards in memory', async () => 
   let bytes = 0;
   for await (const chunk of response.body) bytes += chunk.length;
   assert.ok(bytes > 2 ** 21 && bytes < 2 ** 21 + 40_000, bytes + ' bytes');
+});
+
+test('a page whose first token expired comes back with the one that it has now', async () => {
+  const api = createRealtime();
+  const tokens = new Set(['old']);
+  const { GET } = api.routes({
+    authorize: (request) => tokens.has(request.headers.get('cookie')) && 'u',
+    revalidateMs: 1000,
+  });
+  const open = async (cookie, query = '') =>
+    (await GET(new Request('https://app.test/s' + query, { headers: { cookie } }))).body?.getReader();
+  const read = async (reader) => new TextDecoder().decode((await reader.read()).value);
+  const reader = await open('old');
+  const after = cursor(await read(reader));
+  tokens.clear();
+  tokens.add('new');
+  let last = '';
+  for (let next = await reader.read(); !next.done; next = await reader.read())
+    last += new TextDecoder().decode(next.value);
+  assert.match(last, /event: recheck/);
+  assert.doesNotMatch(last, /revoked/);
+  await api.notify('u').info('Meanwhile');
+  const back = await open('new', '?renew=1&after=' + after);
+  assert.match(await read(back), /event: ready/);
+  assert.match(await read(back), /Meanwhile/);
+  await back.cancel();
+  // Without a journal there is no cursor, and a page without a session has to know it too.
+  assert.match(await read(await open('none', '?renew=1')), /event: revoked/);
+});
+test('the page asks again at once when the server doubts its session', (t) => {
+  const { sources, frames, stop } = rotating(t);
+  sources[1].fail();
+  sources[0].say('message', card('a', 'Before'), '1-7');
+  sources[0].say('recheck');
+  assert.equal(sources[0].readyState, 2);
+  assert.equal(sources.length, 3);
+  const { searchParams } = new URL(sources[2].url);
+  assert.equal(searchParams.get('renew'), '1');
+  assert.equal(searchParams.get('after'), '1-7');
+  // The network can fail in between. The question stays until there is an answer.
+  sources[2].fail();
+  t.mock.timers.tick(45_000);
+  assert.equal(new URL(sources[3].url).searchParams.get('renew'), '1');
+  sources[3].open();
+  sources[3].say('ready');
+  sources[3].say('message', card('b', 'After'));
+  assert.deepEqual(frames, ['a', 'b']);
+  sources[3].say('rotate');
+  assert.equal(new URL(sources[4].url).searchParams.has('renew'), false);
+  stop();
+});
+test('a broker that is down gets the normal delay, also after a rotation', async () => {
+  const api = createRealtime({
+    publish() {},
+    subscribe() {
+      throw Error('ECONNREFUSED');
+    },
+  });
+  const { GET } = api.routes({ authorize: () => 'u', onError() {} });
+  const text = await (await GET(new Request('https://app.test/s'))).text();
+  assert.ok(Number(/^retry: (\d+)$/m.exec(text)?.[1]) >= 2000);
 });

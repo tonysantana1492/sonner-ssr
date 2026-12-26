@@ -21,7 +21,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     next: EventSource | undefined,
     old: EventSource | undefined,
     cursor = '',
-    closed = false;
+    closed = false,
+    renew = false;
   let timer: ReturnType<typeof setTimeout> | undefined,
     retire: ReturnType<typeof setTimeout> | undefined,
     release: (() => void) | undefined;
@@ -64,6 +65,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       handlers.reset();
       return;
     }
+    renew = false;
     if (type === 'reset') handlers.reset();
     if (type === 'message') handlers.message(data);
     if (id) cursor = id;
@@ -85,6 +87,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   function open() {
     const target = new URL(endpoint);
     if (cursor) target.searchParams.set('after', cursor);
+    // Says that this page had a session, so the answer can be that it is over.
+    if (renew) target.searchParams.set('renew', '1');
     const current = new EventSource(target);
     function receive(e: MessageEvent<string>) {
       if (closed) return;
@@ -96,6 +100,16 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     for (const type of ['ready', 'reset', 'revoked']) current.addEventListener(type, receive as EventListener);
     current.addEventListener('rotate', () => {
       if (!closed && current === source && !next) next = open();
+    });
+    current.addEventListener('recheck', () => {
+      if (closed || current === old) return;
+      current.close();
+      if (current === next) next = undefined;
+      else if (next) promote();
+      else {
+        renew = true;
+        connect();
+      }
     });
     current.onopen = () => {
       retries = 0;
