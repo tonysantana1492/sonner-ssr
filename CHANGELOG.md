@@ -86,6 +86,8 @@ Realtime and delivery
 - `webPush(client, subscription, page)` also sends a declarative push message. Browsers that support it show the notification without a service worker, and the others keep working.
 - Add an `sms` adapter for AWS End User Messaging with a maximum price, a lifetime and a trial run. SNS keeps working.
 - The PostgreSQL adapter groups recipients in one transaction, because `NOTIFY` commits them one at a time.
+- `postgresBroker` takes a function that opens its LISTEN connection. It opens another one when it is lost, and the pages receive what was stored meanwhile. Before, a lost connection left them without live messages until the server restarted. With Redis Streams, a message sent while the subscriber reconnects no longer waits for the next one.
+- The streams of `liveRoutes` and `agentRoutes` call `resolve` every 15 seconds and end when it no longer returns the job, for example after a sign-out.
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
@@ -107,6 +109,7 @@ Next.js and security
 
 Moving from Sonner
 
+- `init`, `migrate` and `doctor` follow the `Toaster` into another package of a workspace and through the `paths` of TypeScript, and stop when they cannot find it. They ignore a `</body>` or a `realtime` that is in a comment or belongs to another component.
 - `npx sonner-ssr migrate` moves the whole project: the `Toaster` of shadcn/ui, components, hooks, dynamic imports and test mocks, inside or outside `src`. Before, it stopped at `components/ui/sonner.tsx`. It changes nothing when a Server Action imports `toast` from `sonner`, and names the file.
 - Cards follow the theme variables of Sonner: `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius`, `--width`, and `--success-bg`, `--success-text`, `--success-border` and the same for the other types. A shadcn/ui theme works without changes.
 - The receiver of Next.js no longer makes every page dynamic. The browser reads public messages by itself. A `scope`, a `secret` on the receiver or JSON `templates` still need the server.

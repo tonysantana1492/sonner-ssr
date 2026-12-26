@@ -97,7 +97,8 @@ export function createJob(
       listeners.delete(fn);
     };
   }
-  function stream(signal?: AbortSignal) {
+  /** `allowed` runs every 15 seconds. The stream ends when it is not true, or has no answer by the next time. */
+  function stream(signal?: AbortSignal, allowed?: () => Promise<boolean>) {
     let stop = () => {};
     let flush = () => {};
     const body = new ReadableStream<Uint8Array>({
@@ -138,7 +139,16 @@ export function createJob(
           return;
         }
         signal?.addEventListener('abort', close, { once: true });
+        let checking = false;
         timer = setInterval(() => {
+          if (checking) return close();
+          if (allowed) {
+            checking = true;
+            void allowed().then((ok) => {
+              checking = false;
+              if (!ok) close();
+            }, close);
+          }
           if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode(': keepalive\n\n'));
         }, 15000);
         subscribe(emit);
@@ -245,6 +255,24 @@ export function live(title: string) {
 }
 
 export type LiveJob = ReturnType<typeof createJob>;
+/** The stream of the job that `resolve` finds, for as long as it finds the same one. */
+export async function openStream(
+  request: Request,
+  resolve: (request: Request) => Promise<Pick<LiveJob, 'stream' | 'snapshot'> | null>,
+  onError: (error: unknown) => void,
+) {
+  const job = await resolve(request);
+  if (!job) return new Response(null, { status: 404 });
+  const { id } = job.snapshot();
+  return job.stream(request.signal, async () => {
+    try {
+      return (await resolve(request))?.snapshot().id === id;
+    } catch (error) {
+      onError(error);
+      return false;
+    }
+  });
+}
 // The application resolves ownership, not a browser-supplied account identifier.
 export function liveRoutes({
   resolve,
@@ -259,10 +287,7 @@ export function liveRoutes({
   onError?: (error: unknown) => void;
 }) {
   return {
-    async GET(req: Request) {
-      const job = await resolve(req);
-      return job?.stream(req.signal) ?? new Response(null, { status: 404 });
-    },
+    GET: (req: Request) => openStream(req, resolve, onError),
     async POST(req: Request) {
       if (req.headers.get('origin') !== (origin ?? new URL(req.url).origin)) return new Response(null, { status: 403 });
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/json')

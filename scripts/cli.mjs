@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync, lstatSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { join, dirname, resolve, relative } from 'node:path';
 
 const [command, ...args] = process.argv.slice(2);
@@ -169,19 +170,41 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       'No files changed. Server Actions send toasts with sonner-ssr/server. Change the import from sonner in ' +
         external.join(', '),
     );
-  // Follow './x', '../x' and the usual '@/x' to a file of this project.
+  // The paths of TypeScript, such as { '@acme/ui/*': ['../../packages/ui/src/*'] }.
+  const aliases = [];
+  for (const file of ['tsconfig.json', 'jsconfig.json'].filter(existsSync)) {
+    try {
+      const { baseUrl = '.', paths = {} } = JSON.parse(plain(read(file)).replace(/,(\s*[}\]])/g, '$1')).compilerOptions;
+      for (const [name, targets] of Object.entries(paths))
+        aliases.push([name.split('*'), targets.map((target) => resolve(baseUrl, target))]);
+    } catch {
+      // A file that extends another one, or that we cannot read, adds no paths.
+    }
+  }
+  const ends = ['.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js', ''];
+  // Follow './x', the usual '@/x', a path of TypeScript or another package of the workspace to its file.
   function source(file, from) {
     const bases = from.startsWith('.')
       ? [resolve(dirname(file), from)]
       : /^[@~]\//.test(from)
         ? ['', 'src'].map((dir) => resolve(dir, from.slice(2)))
         : [];
-    return bases
-      .flatMap((base) =>
-        ['.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js'].map((end) => base + end),
-      )
+    for (const [[head, tail], targets] of aliases)
+      if (tail === undefined ? from === head : from.startsWith(head) && from.endsWith(tail))
+        for (const target of targets)
+          bases.push(target.replace('*', () => from.slice(head.length, from.length - (tail?.length ?? 0))));
+    const found = bases
+      .flatMap((base) => ends.map((end) => base + end))
       .map((path) => relative('', path))
-      .find(existsSync);
+      .find((path) => existsSync(path) && !lstatSync(path).isDirectory());
+    if (found || from.startsWith('.')) return found;
+    try {
+      const path = createRequire(resolve(file)).resolve(from);
+      // What the project installs is not its own code.
+      if (/\.[cm]?[jt]sx?$/.test(path) && !/[\\/]node_modules[\\/]/.test(path)) return relative('', path);
+    } catch {
+      // Not a package that this project can load.
+    }
   }
   /** The local names of a file, and where each one comes from. */
   function imports(code) {
@@ -240,6 +263,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     toasters = [],
     legacy = [],
     redirects = [],
+    unknown = [],
     bare = new Set();
   for (const file of files) {
     const code = parsed(file);
@@ -268,8 +292,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         if (kind) mounts.set(local, kind === 'next' ? receivers : toasters);
         // A Toaster of another library does not show our messages.
         else if (local === 'Toaster' && (inner || !/^[@~#.]/.test(from))) mounts.delete(local);
-        else if (local === 'Toaster')
-          console.warn('Check that Toaster from', from, 'renders the one of sonner-ssr:', file);
+        else if (local === 'Toaster') unknown.push(from + ' in ' + file);
       }
     }
     for (const hit of code.matchAll(/<([A-Za-z_$][\w$]*)(?=[\s/>])|self\.__toasts\b|\bredirect\s*\(/g)) {
@@ -315,6 +338,18 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       'FlashReceiver shows nothing alone. Mount Toaster from sonner-ssr too, or only the one from sonner-ssr/next.',
     );
   if (receivers.length > 1) console.warn('Possible duplicate receivers:', ...receivers);
+  if (unknown.length)
+    stop(
+      'Cannot find the file behind the Toaster of ' +
+        unknown.join(', ') +
+        '. Check that it renders the Toaster of sonner-ssr, and import it by a path that this project resolves.',
+    );
+  // The rest of the project is already moved at this point.
+  if (command === 'migrate' && external.length)
+    stop(
+      'No files changed. Outside this project, change the import of sonner to sonner-ssr first in ' +
+        [...new Set(external)].join(', '),
+    );
   if (external.length)
     stop(
       'Run npx sonner-ssr migrate to move this project from Sonner. It is still used in ' +
@@ -331,7 +366,21 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     read(config).includes('defineConfig') &&
     !/auth\s*\([^)]*\)\s*\{\s*(?:\/\/[^\n]*\n\s*)?return null;?\s*\}/.test(read(config));
   const hasRoute = read(route).includes('GET');
-  const hasReceiver = /<[\w$]+\b[^>]*\srealtime(?=[\s=/>])/.test(page);
+  /** Whether the Toaster of a file has `realtime`, there or in the wrapper that it mounts. */
+  function connected(file, seen = new Set()) {
+    if (!file || seen.has(file)) return false;
+    seen.add(file);
+    const code = parsed(file);
+    return imports(code).some(({ name, local, from }) => {
+      if (!mounted(code, local)) return false;
+      const ours = name === 'Toaster' && /^sonner-ssr(\/next)?$/.test(from);
+      const inner = ours ? undefined : origin(source(file, from), name);
+      if (!ours && !renders(inner)) return false;
+      const tag = '<' + local.replaceAll('$', '\\$') + '(?=\\s)(?:=>|[^>])*?\\srealtime(?=[\\s=/>])';
+      return new RegExp(tag).test(code) || connected(inner, seen);
+    });
+  }
+  const hasReceiver = connected(layout);
   const checkRealtime = realtime || hasReceiver || existsSync(route);
   if (command === 'doctor' && checkRealtime) {
     console.log('Realtime package:', current() ? 'available' : 'missing');
@@ -386,7 +435,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       const local = component === 'Toaster' && /\bToaster\b/.test(code) ? 'SonnerToaster' : component;
       if (
         /^\s*['"]use (?:client|cache\b)/m.test(code) ||
-        page.split('</body>').length !== 2 ||
+        code.split('</body>').length !== 2 ||
         toasters.some((path) => !path.startsWith(layout + ':')) ||
         new RegExp('\\b' + local + '\\b').test(code)
       )
@@ -396,14 +445,19 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       console.log('Add', component, 'before </body> in', layout);
       updated =
         `import { ${component === local ? local : component + ' as ' + local} } from 'sonner-ssr/next';\n` +
-        page.replace('</body>', '<' + local + ' />\n</body>');
+        page.slice(0, code.indexOf('</body>')) +
+        '<' +
+        local +
+        ' />\n' +
+        page.slice(code.indexOf('</body>'));
     }
     const additions = new Map();
     if (realtime) {
       if (!hasReceiver) {
         const candidates = [];
-        for (const { name, local, from } of imports(updated)) {
-          if (!mounted(updated, local)) continue;
+        const visible = plain(updated);
+        for (const { name, local, from } of imports(visible)) {
+          if (!mounted(visible, local)) continue;
           if (name !== 'Toaster' || !/^sonner-ssr(\/next)?$/.test(from)) {
             const wrapper = origin(source(layout, from), name);
             if (!renders(wrapper)) continue;
@@ -417,7 +471,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
             );
             if (!passes) stop('No files changed. Pass the props of Toaster on, or add realtime to it, in ' + wrapper);
           }
-          for (const match of updated.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g'))) candidates.push(match);
+          for (const match of visible.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g'))) candidates.push(match);
         }
         if (candidates.length !== 1)
           stop('Enable realtime on one Toaster of sonner-ssr in the shared layout. No files changed.');

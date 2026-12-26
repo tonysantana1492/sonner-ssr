@@ -303,7 +303,7 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
   await end();
 });
 
-test('PostgreSQL replays the latest snapshot per card and releases LISTEN on close', async () => {
+test('PostgreSQL replays the latest snapshot per card and ends its connection on close', async () => {
   const calls = [],
     events = [];
   let listener;
@@ -319,20 +319,17 @@ test('PostgreSQL replays the latest snapshot per card and releases LISTEN on clo
         return { rows: [{ events: events.slice() }] };
       },
     },
-    {
+    async () => ({
       async query(sql) {
         calls.push(sql);
       },
       on(event, fn) {
-        assert.equal(event, 'notification');
-        listener = fn;
+        if (event === 'notification') listener = fn;
       },
-      removeListener(event, fn) {
-        assert.equal(event, 'notification');
-        assert.equal(listener, fn);
-        listener = undefined;
+      async end() {
+        calls.push('end');
       },
-    },
+    }),
   );
   await broker.publish('a', { id: 'report', seq: 1 });
   await broker.publish('a', { id: 'report', seq: 2 });
@@ -349,6 +346,5 @@ test('PostgreSQL replays the latest snapshot per card and releases LISTEN on clo
   await broker.publish('a', { id: 'report', seq: 5 });
   assert.deepEqual(seen, [3, 4]);
   await broker.close();
-  assert.equal(listener, undefined);
-  assert.deepEqual(calls, ['LISTEN sonner_realtime', 'UNLISTEN sonner_realtime']);
+  assert.deepEqual(calls, ['LISTEN sonner_realtime', 'end']);
 });

@@ -1,6 +1,6 @@
 import { parseAgent, agentFlow, validateAnswers, type Answers } from './agent.js';
 import { parseNotification } from './json.js';
-import { createJob } from './live-server.js';
+import { createJob, openStream } from './live-server.js';
 import { readCommand } from './body.js';
 import { type Frame, validName } from './flow.js';
 
@@ -68,10 +68,7 @@ export function agentRoutes(options: {
 }) {
   const { onError = console.error } = options;
   return {
-    async GET(request: Request) {
-      const job = await options.resolve(request);
-      return job?.stream(request.signal) ?? new Response(null, { status: 404 });
-    },
+    GET: (request: Request) => openStream(request, options.resolve, onError),
     async POST(request: Request) {
       if (request.headers.get('origin') !== options.origin) return new Response(null, { status: 403 });
       if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')

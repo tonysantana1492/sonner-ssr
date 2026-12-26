@@ -143,7 +143,30 @@ export const notifications = defineConfig({
 export const notify = notifications.notify;
 ```
 
-The Streams adapter uses node-redis string replies and an atomic Lua append, TTL and wake-up. For ephemeral delivery, use `redisBroker(publisher, subscriber, console.error, namespace)`. For PostgreSQL, apply the exported `postgresSchema` in a migration, then use `await postgresBroker(pool, listener, namespace)` with a dedicated connected node-postgres listener. Keep the listener connected and recreate the adapter on connection loss. Call `await broker.close()` at shutdown. Schedule deletion of expired rows according to your retention policy, and keep them longer than your longest quiet job. Idle expiry only limits replay. Never place secrets in frames or identifiers.
+The Streams adapter uses node-redis string replies and an atomic Lua append, TTL and wake-up. For ephemeral delivery, use `redisBroker(publisher, subscriber, console.error, namespace)`. After a lost connection, the subscriber of node-redis subscribes again and the open pages receive what was stored meanwhile.
+
+For PostgreSQL, apply the exported `postgresSchema` in a migration. The second argument is a function that opens the connection for LISTEN:
+
+```ts
+import pg from 'pg';
+import { postgresBroker } from 'sonner-ssr/realtime';
+
+const connectionString = process.env.DATABASE_URL;
+const pool = new pg.Pool({ connectionString, query_timeout: 10_000 });
+pool.on('error', console.error);
+
+export const broker = await postgresBroker(
+  pool,
+  async () => {
+    const listener = new pg.Client({ connectionString, keepAlive: true });
+    await listener.connect();
+    return listener;
+  },
+  'app-production',
+);
+```
+
+The broker owns that connection. When it is lost, the broker reports it to its fourth argument, `console.error` by default, opens another one and delivers what was stored meanwhile. LISTEN needs a direct connection or a pooler in session mode. Call `await broker.close()` at shutdown. Schedule deletion of expired rows according to your retention policy, and keep them longer than your longest quiet job. Idle expiry only limits replay. Never place secrets in frames or identifiers.
 
 PostgreSQL commits transactions that use `NOTIFY` one at a time, for the whole server. The adapter therefore writes one batch at a time and groups what arrives meanwhile, up to 500 recipients per transaction. A lone notification does not wait for others. Because a stalled query holds back the next batch, set `query_timeout` on the node-postgres pool. A custom broker that groups its writes can set `concurrency` to receive more than 64 recipients of a group at once.
 
