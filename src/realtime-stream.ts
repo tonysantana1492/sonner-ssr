@@ -21,6 +21,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     next: EventSource | undefined,
     old: EventSource | undefined,
     cursor = '',
+    owner = '',
     closed = false,
     renew = false,
     pace = 0;
@@ -54,7 +55,8 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   }
   // The network or the person came back, so do not sit out the rest of a delay.
   function wake() {
-    if (timer === undefined || document.visibilityState === 'hidden') return;
+    // After the last try the stream stays closed. A person who looks again is worth another one.
+    if ((timer === undefined && source?.readyState !== 2) || document.visibilityState === 'hidden') return;
     clearTimeout(timer);
     connect();
   }
@@ -115,7 +117,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     if (renew) target.searchParams.set('renew', '1');
     const current = new EventSource(target);
     function alive(e: MessageEvent<string>) {
-      if (e.type !== 'message') pace = Number(e.data);
+      if (e.type !== 'message') pace = parseInt(e.data);
       if (current === source) watch();
     }
     current.addEventListener('ping', alive);
@@ -123,6 +125,13 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       if (closed) return;
       if (current === next) promote();
       if (e.type !== 'revoked') alive(e);
+      // Someone else signed in without a new page. What is on screen is not theirs.
+      const now = (e.type !== 'message' && e.data.split('\n')[1]) || owner;
+      if (owner && now !== owner) {
+        old?.close();
+        accept('reset', '', '');
+      }
+      owner = now;
       channel?.postMessage([e.type, e.data, e.lastEventId]);
       accept(e.type, e.data, e.lastEventId);
     }

@@ -178,7 +178,7 @@ export function createJob(
               if (!ok) close();
             }, close);
           }
-          if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode(': keepalive\n\n'));
+          if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode('event: ping\ndata: 15000\n\n'));
         }, 15000);
         subscribe(emit);
       },

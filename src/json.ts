@@ -158,7 +158,8 @@ export interface MessageInput {
   behavior?: NotificationJSON['behavior'];
 }
 // A result is often the message of an error. An empty or very long one must not leave its card loading.
-export const titled = (text: string, name: string) => shorten(String(text ?? ''), 480).trim() || name;
+export const titled = (text: string, name: string) =>
+  shorten(String(text ?? '').replaceAll('\0', ''), 480).trim() || name;
 export function composeNotification(input: unknown): NotificationJSON {
   if (!input || typeof input !== 'object' || !('title' in input)) return parseNotification(input);
   const { title, description, icon, actions, ...props } = input as MessageInput;

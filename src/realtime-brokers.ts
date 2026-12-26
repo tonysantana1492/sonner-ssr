@@ -175,41 +175,43 @@ function journalBroker(
         busy = true,
         dirty = false,
         stopped = false;
+      async function pass() {
+        dirty = false;
+        const stored = await read(key, cursor);
+        if (stopped) return;
+        cursor = replay(stored, listener, {
+          ...(cursor && { after: cursor }),
+          ready(id, reset) {
+            if (cursor === undefined || reset || initial) resume?.ready(id, reset);
+          },
+          error(e) {
+            resume?.error(e);
+          },
+        });
+        initial = false;
+      }
       async function drain() {
-        do {
-          dirty = false;
-          const stored = await read(key, cursor);
-          if (stopped) return;
-          cursor = replay(stored, listener, {
-            ...(cursor && { after: cursor }),
-            ready(id, reset) {
-              if (cursor === undefined || reset || initial) resume?.ready(id, reset);
-            },
-            error(e) {
-              resume?.error(e);
-            },
-          });
-          initial = false;
-        } while (dirty && !stopped);
+        while (dirty && !stopped) await pass();
         busy = false;
       }
+      const go = () => void drain().catch((e) => resume?.error(e));
       let initial = true;
       const off = await watch(key, () => {
         if (stopped) return;
-        if (busy) {
-          dirty = true;
-          return;
-        }
+        dirty = true;
+        if (busy) return;
         busy = true;
-        void drain().catch((e) => resume?.error(e));
+        go();
       });
       try {
-        await drain();
+        await pass();
       } catch (e) {
         stopped = true;
         await off();
         throw e;
       }
+      // The rest goes on alone. Updates that never stop must not hold back the checks of the session.
+      go();
       return () => {
         stopped = true;
         return off();
@@ -280,8 +282,8 @@ export const postgresSchema = `CREATE TABLE IF NOT EXISTS sonner_realtime (
 )`;
 type Stored = Entry & { prev?: string | null };
 const batchSize = 500;
-// jsonb refuses a zero character and half of a surrogate pair.
-const storable = (_: string, value: unknown) =>
+/** A replacer for JSON. PostgreSQL refuses a zero character and half of a surrogate pair. */
+export const storable = (_: string, value: unknown) =>
   typeof value === 'string' ? value.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\uFFFD') : value;
 // NOTIFY holds a database-wide lock until its transaction is on disk, so one transaction per recipient
 // queues the whole server. Updates that arrive during a write leave together in the next one.

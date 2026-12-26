@@ -12,6 +12,8 @@ import {
 } from 'sonner-ssr/realtime';
 import { createDelivery, ChannelError } from 'sonner-ssr/channels';
 import { connectRealtime } from '../dist/realtime-connect.js';
+import { createLiveReceiver } from '../dist/live-receiver.js';
+import { openStream } from '../dist/stream.js';
 import { toast } from 'sonner-ssr';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -913,4 +915,201 @@ test('a next connection that never speaks is replaced too', (t) => {
   stop();
   t.mock.timers.tick(120_000);
   assert.equal(sources.length, 4);
+});
+test('one update that nobody can read is refused, and never cuts a person off', async () => {
+  const api = createRealtime(memoryBroker());
+  const page = await connect(api);
+  const job = await api.notify('u').loading('Exporting');
+  for (const percent of [undefined, null, '', Number.NaN, 200]) await assert.rejects(job.progress(percent), TypeError);
+  await job.progress(40);
+  await assert.rejects(api.notify('u').send({ type: 'info', title: '\0\0' }), TypeError);
+  await api.notify('u').success('\0');
+  await page.close();
+  // One that another program wrote, or another version of this one.
+  const stored = memoryBroker();
+  const errors = [];
+  const reader = createRealtime(stored).routes({ authorize: () => 'u', onError: (e) => errors.push(e) });
+  const response = await reader.GET(new Request('https://app.test/s'));
+  const events = [];
+  const stream = response.body.getReader();
+  void (async () => {
+    for (;;) {
+      const { value, done } = await stream.read();
+      if (done) return;
+      events.push(...new TextDecoder().decode(value).split('\n\n').filter(Boolean));
+    }
+  })();
+  stored.publish('u:u', { id: 'x', seq: 1, state: 'message', sentAt: 1, done: false });
+  await createRealtime(stored).notify('u').success('Still here');
+  await sleep(5);
+  assert.equal(names(events).at(-1), 'Still here');
+  assert.equal(errors.length, 1);
+  await stream.cancel();
+});
+test('the next person on the same page does not see the cards of the one before', async (t) => {
+  let owner = 'ana';
+  const api = createRealtime({ publish() {}, subscribe: () => () => {} });
+  const ready = async () => {
+    const { GET } = api.routes({ authorize: () => owner });
+    const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+    const text = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    return Array.from(text.matchAll(/^data: (.*)$/gm), (line) => line[1]).join('\n');
+  };
+  const ana = await ready();
+  assert.equal(await ready(), ana);
+  owner = { tenantId: 'a', userId: 'ana' };
+  assert.notEqual(await ready(), ana);
+  owner = 'bob';
+  const bob = await ready();
+  assert.notEqual(bob, ana);
+  assert.ok(!ana.includes('ana'));
+  const { sources } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stop = connectRealtime();
+  const next = (data) => {
+    sources.at(-1).open();
+    sources.at(-1).say('ready', data);
+  };
+  next(ana);
+  sources[0].say('message', card('salary', 'Salary of Ana'));
+  const shown = () => toast.getToasts().filter((item) => item.id === 'salary').length;
+  assert.equal(shown(), 1);
+  sources[0].say('recheck');
+  next(ana);
+  assert.equal(shown(), 1);
+  sources[1].say('recheck');
+  next(bob);
+  assert.equal(shown(), 0);
+  stop();
+});
+test('a rotation that finds another person drops the old stream at once', (t) => {
+  const { sources, frames, stop } = rotating(t);
+  sources[0].say('ready', '15000\nana');
+  sources[1].open();
+  sources[1].say('ready', '15000\nbob');
+  sources[0].say('message', card('late', 'Late for Ana'));
+  assert.deepEqual(frames, []);
+  stop();
+});
+test('a stream checks its session while updates never stop', async () => {
+  let wake,
+    n = 0,
+    signedIn = true;
+  const rows = [];
+  const add = () => {
+    const cursor = 'c' + ++n;
+    const frame = { ...JSON.parse(card('job', 'Step ' + n)), seq: n, done: false };
+    rows.push({ cursor, prev: rows.at(-1)?.cursor ?? null, frame });
+    if (rows.length > 64) rows.shift();
+    wake?.({ channel: 'sonner_realtime', payload: topic });
+  };
+  let topic;
+  const broker = await postgresBroker(
+    {
+      async query(_, [key]) {
+        topic = key;
+        const events = [...rows];
+        await sleep(20);
+        return { rows: [{ events, tail: events.at(-1)?.cursor }] };
+      },
+    },
+    async () => ({
+      query: async () => {},
+      end: async () => {},
+      on: (type, fn) => type === 'notification' && (wake = fn),
+    }),
+    'test',
+  );
+  add();
+  const busy = setInterval(add, 5);
+  const { GET } = createRealtime(broker).routes({ authorize: () => signedIn && 'u', revalidateMs: 1000 });
+  const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+  signedIn = false;
+  const started = Date.now();
+  let text = '';
+  while (!text.includes('recheck') && Date.now() - started < 3000)
+    text += new TextDecoder().decode((await reader.read()).value);
+  clearInterval(busy);
+  await reader.cancel();
+  await broker.close();
+  assert.match(text, /recheck/);
+});
+test('a page opened during an outage connects when the person comes back to it', (t) => {
+  const { sources, document } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stop = connectRealtime();
+  for (let i = 0; i < 10; i++) {
+    sources.at(-1).fail();
+    t.mock.timers.tick(45_000);
+  }
+  assert.equal(sources.length, 5);
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(sources.length, 6);
+  // It still does not work, and nothing insists.
+  sources.at(-1).fail();
+  t.mock.timers.tick(45_000);
+  assert.equal(sources.length, 6);
+  document.dispatchEvent(new Event('visibilitychange'));
+  sources.at(-1).open();
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(sources.length, 7);
+  stop();
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(sources.length, 7);
+});
+test('the stream of a job recovers from a silent connection and from an outage at its start', async (t) => {
+  const { sources, window } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const job = live('Exporting');
+  const reader = job.stream().body.getReader();
+  await reader.read();
+  t.mock.timers.tick(15_000);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /event: ping\ndata: 15000\n/);
+  await reader.cancel();
+  const stop = openStream('/job', { message() {}, error() {} });
+  for (let i = 0; i < 10; i++) {
+    sources.at(-1).fail();
+    t.mock.timers.tick(45_000);
+  }
+  assert.equal(sources.length, 5);
+  window.dispatchEvent(new Event('online'));
+  assert.equal(sources.length, 6);
+  sources[5].open();
+  // A server that says nothing about its pace is left alone.
+  t.mock.timers.tick(600_000);
+  assert.equal(sources.length, 6);
+  sources[5].say('ping', '15000');
+  t.mock.timers.tick(30_000);
+  assert.equal(sources.length, 6);
+  t.mock.timers.tick(15_000);
+  assert.equal(sources.length, 7);
+  assert.equal(sources[5].readyState, 2);
+  stop();
+  window.dispatchEvent(new Event('online'));
+  t.mock.timers.tick(600_000);
+  assert.equal(sources.length, 7);
+});
+test('a card that someone closed stays closed however many others arrive', (t) => {
+  browser(t);
+  const receive = createLiveReceiver();
+  const tick = (id, seq) => receive({ ...JSON.parse(card(id, 'Step')), seq, done: false });
+  tick('job', 1);
+  toast.dismiss('job');
+  for (let i = 0; i < 600; i++) {
+    tick('other' + i, 1);
+    if (i % 100 === 0) tick('job', 2 + i);
+  }
+  tick('job', 1000);
+  assert.equal(toast.getToasts().filter((item) => item.id === 'job').length, 0);
+  toast.dismiss();
+});
+test('a broker with an impossible concurrency still delivers', async () => {
+  for (const concurrency of [0, -1, 0.5, Number.NaN, Infinity]) {
+    const seen = [];
+    await createRealtime({ concurrency, publish: (key) => void seen.push(key), subscribe: () => () => {} })
+      .notify(['a', 'b', 'c'])
+      .success('Hi');
+    assert.equal(seen.length, 3, String(concurrency));
+  }
 });
