@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { designFlow, flowPrompt, flowTemplate, parseFlow, parseFrame } from 'sonner-ssr/json';
 import { agentRoutes, agentTemplate, createAgentJob } from 'sonner-ssr/agent';
-import { createJob, live, liveRoutes } from 'sonner-ssr/realtime';
+import { createJob, live, liveRoutes, redisPublisher } from 'sonner-ssr/realtime';
 import { createNotifier, email, push } from 'sonner-ssr/channels';
 import { toast } from 'sonner-ssr';
 import { createLiveReceiver } from '../dist/live-receiver.js';
@@ -370,4 +370,57 @@ test('repeating an action keeps its key while the job reports progress', async (
   job.progress(50);
   await assert.rejects(job.dispatch('pause', job.snapshot().seq, refuse), /busy/);
   assert.deepEqual(keys, [1, 1]);
+});
+
+test('an action that ran but could not be saved after its limit is reported once', async () => {
+  let saves = 0;
+  const store = {
+    load: () => undefined,
+    save() {
+      if (++saves > 1) throw Error('disk full');
+    },
+  };
+  const job = createAgentJob({ ...agentTemplate(), fields: [] }, 'deploy', store);
+  const errors = [];
+  const { POST } = agentRoutes({
+    origin: 'https://app.test',
+    resolve: async () => job,
+    handle: () => new Promise((resolve) => setTimeout(resolve, 40)),
+    onError: (error) => errors.push(error.message),
+    timeoutMs: 10,
+  });
+  const press = () =>
+    POST(
+      new Request('https://app.test', {
+        method: 'POST',
+        headers: { origin: 'https://app.test', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'deploy', event: 'approve', seq: 1 }),
+      }),
+    );
+  assert.equal((await press()).status, 409);
+  assert.equal((await press()).status, 409);
+  await new Promise((done) => setTimeout(done, 60));
+  assert.deepEqual(errors, ['The action timed out', 'disk full']);
+});
+test('a Redis client that throws once does not end the updates of a job', async () => {
+  const job = live('Working');
+  const sent = [],
+    errors = [];
+  let calls = 0;
+  const stop = redisPublisher(
+    job,
+    {
+      publish(_, value) {
+        if (++calls === 1) throw Error('not connected');
+        sent.push(JSON.parse(value).done);
+        return Promise.resolve();
+      },
+    },
+    (error) => errors.push(error.message),
+    'test',
+  );
+  await new Promise((done) => setImmediate(done));
+  job.success('Done');
+  await stop();
+  assert.deepEqual([errors, sent], [['not connected'], [true]]);
 });

@@ -85,7 +85,14 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     old = source;
     source = next;
     next = undefined;
+    watch();
     retire = setTimeout(() => old?.close(), 1000);
+  }
+  // A connection can die without a sign, or never give one. The server says how often it speaks, in milliseconds.
+  function watch() {
+    const current = source;
+    clearTimeout(silence);
+    if (current && pace >= 1000) silence = setTimeout(() => again(current), pace * 2.5);
   }
   // Replace a stream that is of no use any more.
   function again(current: EventSource) {
@@ -99,6 +106,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     timer = undefined;
     if (closed) return;
     source = open();
+    watch();
   }
   function open() {
     const target = new URL(endpoint);
@@ -106,12 +114,9 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     // Says that this page had a session, so the answer can be that it is over.
     if (renew) target.searchParams.set('renew', '1');
     const current = new EventSource(target);
-    // A connection can die without a sign. The server says how often it speaks, in milliseconds.
     function alive(e: MessageEvent<string>) {
       if (e.type !== 'message') pace = Number(e.data);
-      if (current !== source || !(pace >= 1000)) return;
-      clearTimeout(silence);
-      silence = setTimeout(() => again(current), pace * 2.5);
+      if (current === source) watch();
     }
     current.addEventListener('ping', alive);
     function receive(e: MessageEvent<string>) {

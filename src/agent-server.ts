@@ -1,6 +1,6 @@
 import { parseAgent, agentFlow, validateAnswers, type Answers } from './agent.js';
 import { parseNotification } from './json.js';
-import { createJob, logged, openStream } from './live-server.js';
+import { createJob, openStream } from './live-server.js';
 import { readCommand } from './body.js';
 import { type Frame, validName } from './flow.js';
 
@@ -26,12 +26,19 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
       command: Command,
       handle: (event: string, answers: Answers, frame: Frame) => Promise<void>,
       timeoutMs?: number,
+      onLate?: (error: unknown) => void,
     ) {
       if (!command || command.id !== id || !validName(command.event) || !Number.isSafeInteger(command.seq))
         throw TypeError('Invalid action');
       const fields = ['submit', 'approve'].includes(command.event) ? design.fields : [];
       const answers = validateAnswers(fields, command.answers === undefined ? {} : command.answers);
-      return job.dispatch(command.event, command.seq, (event, frame) => handle(event, answers, frame), timeoutMs);
+      return job.dispatch(
+        command.event,
+        command.seq,
+        (event, frame) => handle(event, answers, frame),
+        timeoutMs,
+        onLate,
+      );
     },
     progress(value: number) {
       if (job.snapshot().state !== 'running') throw Error('Not running');
@@ -85,15 +92,14 @@ export function agentRoutes(options: {
       if (body instanceof Response) return body;
       // Before this, an error means a bad request or a click that came too late.
       let handled = false;
-      const run = logged((event: string, answers: Answers, frame: Frame) => {
+      const run = (event: string, answers: Answers, frame: Frame) => {
         handled = true;
         return options.handle(request, event, answers, frame);
-      }, onError);
+      };
       try {
-        await job.respond(body.command as Command, run, options.timeoutMs);
+        await job.respond(body.command as Command, run, options.timeoutMs, onError);
         return new Response(null, { status: 204 });
       } catch (error) {
-        run.late = true;
         if (handled) {
           onError(error);
           return new Response(null, { status: 409 });

@@ -8,6 +8,7 @@ import {
   redisBroker,
   redisStreamsBroker,
   postgresBroker,
+  live,
 } from 'sonner-ssr/realtime';
 import { createDelivery, ChannelError } from 'sonner-ssr/channels';
 import { connectRealtime } from '../dist/realtime-connect.js';
@@ -850,4 +851,66 @@ test('a page that gets its network back does not trust the old connection', (t) 
   assert.equal(sources[0].readyState, 2);
   assert.equal(sources.length, 2);
   stop();
+});
+
+test('an invalidation does not take the cards of a device that is still signed in', async () => {
+  const api = createRealtime(memoryBroker({ ttlMs: 60 }));
+  const first = await connect(api);
+  await api.notify('u').loading('Exporting');
+  await sleep(5);
+  const seen = cursor(first.events.at(-1));
+  await api.invalidate('u');
+  await sleep(5);
+  // The page asks again, and is told where it stands now.
+  const second = await connect(api, seen);
+  assert.deepEqual(names(second.events).slice(0, 2), ['ready', 'ready']);
+  const now = cursor(second.events[1]);
+  assert.notEqual(now, seen);
+  await second.close();
+  await sleep(80);
+  const third = await connect(api, now);
+  assert.deepEqual(names(third.events), ['ready']);
+  await third.close();
+});
+test('the text of an error can be empty or very long', async () => {
+  const api = createRealtime();
+  const page = await connect(api);
+  const { notify } = api;
+  const job = await notify('u').loading('');
+  await job.error('x'.repeat(5000));
+  await (await notify('u').loading('Exporting')).error('');
+  for (const kind of ['success', 'info', 'warning', 'error']) await notify('u')[kind]('  ');
+  await sleep(5);
+  const titles = names(page.events).slice(1);
+  assert.deepEqual(titles, [
+    'Loading',
+    'x'.repeat(479) + '…',
+    'Exporting',
+    'Error',
+    'Success',
+    'Info',
+    'Warning',
+    'Error',
+  ]);
+  await page.close();
+  for (const text of ['', 'x'.repeat(5000)]) {
+    const job = live(text);
+    job.error(text);
+    assert.equal(job.snapshot().done, true);
+  }
+  // A document that the application writes itself is still checked.
+  await assert.rejects(notify('u').send({ type: 'info', title: '' }), /text/);
+});
+test('a next connection that never speaks is replaced too', (t) => {
+  const { sources, stop } = rotating(t);
+  sources[1].fail();
+  sources[0].say('ping', '15000');
+  sources[0].say('recheck');
+  assert.equal(sources.length, 3);
+  t.mock.timers.tick(45_000);
+  assert.equal(sources[2].readyState, 2);
+  assert.equal(sources.length, 4);
+  stop();
+  t.mock.timers.tick(120_000);
+  assert.equal(sources.length, 4);
 });

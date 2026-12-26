@@ -1,7 +1,7 @@
 import type { Delivery, DeliveryChannel } from './channels.js';
 import { type ChannelError, publishAll } from './fanout.js';
 import { actions, parseFrame, progress } from './flow.js';
-import { composeNotification, type NotificationJSON, type MessageInput } from './json.js';
+import { composeNotification, titled, type NotificationJSON, type MessageInput } from './json.js';
 import { memoryBroker, recipientKey, type RealtimeBroker } from './realtime-brokers.js';
 export {
   memoryBroker,
@@ -138,8 +138,8 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
       progress: (percent: number) => change(percent, false),
       finish,
       dismiss: () => change(null, true),
-      success: (title: string) => finish({ type: 'success', title }),
-      error: (title: string) => finish({ type: 'error', title }),
+      success: (title: string) => finish({ type: 'success', title: titled(title, 'Success') }),
+      error: (title: string) => finish({ type: 'error', title: titled(title, 'Error') }),
     };
   }
   function select(resolve: () => MaybePromise<Targets>) {
@@ -148,12 +148,12 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
       const message = async (input: DocumentInput) => sendTo(await audience(), input);
       return {
         send: message,
-        success: (title: string) => message({ type: 'success', title }),
-        info: (title: string) => message({ type: 'info', title }),
-        error: (title: string) => message({ type: 'error', title }),
-        warning: (title: string) => message({ type: 'warning', title }),
+        success: (title: string) => message({ type: 'success', title: titled(title, 'Success') }),
+        info: (title: string) => message({ type: 'info', title: titled(title, 'Info') }),
+        error: (title: string) => message({ type: 'error', title: titled(title, 'Error') }),
+        warning: (title: string) => message({ type: 'warning', title: titled(title, 'Warning') }),
         loading: async (title: string) =>
-          startFor(await audience(), { type: 'info', title, behavior: { sticky: true } }),
+          startFor(await audience(), { type: 'info', title: titled(title, 'Loading'), behavior: { sticky: true } }),
       };
     }
     return { ...methods(), via: (...channels: [DeliveryChannel, ...DeliveryChannel[]]) => methods(channels) };
@@ -281,6 +281,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
                 (input, cursor) => {
                   if (closed) return;
                   try {
+                    if (cursor && !cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     if ((controller.desiredSize ?? 0) < -maxWaitingBytes) return stop();
                     const frame = parseFrame(input);
                     check(frame.notification);
@@ -288,9 +289,10 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
                       if (live) return doubt();
                       // A stored one can be older than this session. Its own check decides.
                       doubted = true;
+                      // The page moves past it, or its old position looks like a gap when this one expires.
+                      if (cursor) emit('id: ' + cursor + '\nevent: ready\ndata: ' + revalidateMs);
                       return;
                     }
-                    if (cursor && !cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     emit((cursor ? 'id: ' + cursor + '\n' : '') + 'data: ' + JSON.stringify(frame));
                   } catch (e) {
                     error(e);
