@@ -66,6 +66,30 @@ test('approval blocks unsafe transitions, prevents duplicate execution, allows e
   assert.equal(job.snapshot().state, 'cancelled');
   assert.throws(() => job.complete());
 });
+test('a bug in the handler of an agent is reported and is not a bad request', async (t) => {
+  const job = createAgentJob(agentTemplate('feedback'), id);
+  const origin = 'https://example.test';
+  const logged = t.mock.method(console, 'error', () => {});
+  const routes = agentRoutes({
+    origin,
+    resolve: async () => job,
+    handle: async () => undefined.missing,
+  });
+  const post = (answers) =>
+    routes
+      .POST(
+        new Request(origin, {
+          method: 'POST',
+          headers: { origin, 'content-type': 'application/json' },
+          body: JSON.stringify({ id, seq: 1, event: 'submit', answers }),
+        }),
+      )
+      .then((response) => response.status);
+  assert.equal(await post({ stars: 42 }), 400);
+  assert.equal(logged.mock.callCount(), 0);
+  assert.equal(await post({ stars: 5 }), 409);
+  assert.ok(logged.mock.calls[0].arguments[0] instanceof TypeError);
+});
 test('SSE and POST enforce ownership, origin, id, version and validated form data', async () => {
   const job = createAgentJob(agentTemplate('feedback'), id);
   const origin = 'https://example.test';

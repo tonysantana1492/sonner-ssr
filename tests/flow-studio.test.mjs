@@ -60,11 +60,11 @@ test('Redis forwarding keeps order and rejects cross-job and stale updates', asy
   let listener;
   const client = {
     async subscribe(channel, fn) {
-      assert.equal(channel, 'sonner-ssr:live:invoice');
+      assert.equal(channel, 'sonner-ssr:live:production:invoice');
       listener = fn;
     },
     async publish(channel, data) {
-      assert.equal(channel, 'sonner-ssr:live:invoice');
+      assert.equal(channel, 'sonner-ssr:live:production:invoice');
       listener(data);
       listener(data);
     },
@@ -74,8 +74,8 @@ test('Redis forwarding keeps order and rejects cross-job and stale updates', asy
     },
   };
   const error = (e) => errors.push(e.message);
-  const close = await redisSubscriber('invoice', client, (f) => received.push(f.seq), error);
-  const stop = redisPublisher(job, client, error);
+  const close = await redisSubscriber('invoice', client, (f) => received.push(f.seq), error, 'production');
+  const stop = redisPublisher(job, client, error, 'production');
   job.progress(25);
   job.send('complete');
   await stop();
@@ -84,6 +84,26 @@ test('Redis forwarding keeps order and rejects cross-job and stale updates', asy
   assert.deepEqual(received, [1, 2, 3]);
   await close();
   assert.equal(listener, null);
+});
+test('jobs with the same id in two namespaces never meet in Redis', async () => {
+  const listeners = new Map();
+  const client = {
+    subscribe: async (channel, listener) => listeners.set(channel, listener),
+    unsubscribe: async (channel) => listeners.delete(channel),
+    publish: async (channel, data) => listeners.get(channel)?.(data),
+  };
+  const received = [];
+  const close = await redisSubscriber('42', client, (frame) => received.push(frame.seq), assert.fail, 'tenant-a');
+  for (const namespace of ['tenant-b', 'tenant-a'])
+    await redisPublisher(createJob(flowTemplate(), '42'), client, assert.fail, namespace)();
+  assert.deepEqual(received, [1]);
+  await close();
+  // Without one, two applications that share a Redis would read each other.
+  await assert.rejects(
+    redisSubscriber('42', client, () => {}, assert.fail),
+    /namespace/,
+  );
+  assert.throws(() => redisPublisher(createJob(flowTemplate(), '42'), client, assert.fail), /namespace/);
 });
 test('configured mail and web push adapters send through bound clients', async () => {
   const sent = [];

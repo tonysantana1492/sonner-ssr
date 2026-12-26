@@ -118,6 +118,73 @@ test('an async formatter cannot overwrite a new notification', async () => {
   toast.dismiss();
 });
 
+test('a promise shows its result after someone closed the loading toast', async () => {
+  toast.dismiss();
+  const shown = () => toast.getToasts().map((item) => [item.type, item.title]);
+  let refuse;
+  const failing = toast.promise(new Promise((_, reject) => (refuse = reject)), {
+    loading: 'Saving',
+    error: (error) => error.message,
+  });
+  toast.dismiss(failing.id);
+  refuse(Error('No space left'));
+  await assert.rejects(failing, /No space/);
+  assert.deepEqual(shown(), [['error', 'No space left']]);
+  toast.dismiss();
+});
+
+test('progress by id does not hold back the result of a promise', async () => {
+  for (const settings of [{}, { replace: true }]) {
+    toast.dismiss();
+    let done;
+    const upload = toast.promise(new Promise((resolve) => (done = resolve)), {
+      id: 'upload',
+      loading: 'Uploading',
+      success: 'Uploaded',
+    });
+    toast.loading('Uploading 50%', { id: 'upload', ...settings });
+    done();
+    await upload;
+    assert.deepEqual(
+      toast.getToasts().map((item) => [item.type, item.title]),
+      [['success', 'Uploaded']],
+    );
+  }
+  // Without a text for the result, the last progress leaves too.
+  const quiet = toast.promise(Promise.resolve(), { id: 'upload', loading: 'Uploading' });
+  toast.loading('Uploading 90%', { id: 'upload' });
+  await quiet;
+  assert.equal(toast.getToasts().length, 0);
+});
+
+test('of two promises with one id, the last one decides', async () => {
+  toast.dismiss();
+  let first, second;
+  const older = toast.promise(new Promise((resolve) => (first = resolve)), {
+    id: 'save',
+    loading: 'Saving 1',
+    success: 'Saved 1',
+  });
+  const newer = toast.promise(new Promise((resolve) => (second = resolve)), {
+    id: 'save',
+    loading: 'Saving 2',
+    success: 'Saved 2',
+  });
+  first();
+  await older;
+  assert.equal(toast.getToasts()[0].title, 'Saving 2');
+  second();
+  await newer;
+  assert.equal(toast.getToasts()[0].title, 'Saved 2');
+  toast.dismiss();
+});
+
+test('dismiss without a toast closes them all, as in Sonner', () => {
+  toast('One');
+  assert.equal(toast.dismiss(null), 'all');
+  assert.equal(toast.getToasts().length, 0);
+});
+
 test('an update keeps what it does not mention, and its place', () => {
   toast.dismiss();
   const action = { label: 'Undo', onClick() {} };

@@ -47,7 +47,8 @@ export type ToastClassnames = Partial<
 >;
 export interface Action {
   label: ReactNode;
-  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Without it the button only closes the toast. */
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   actionButtonStyle?: CSSProperties;
 }
 export interface ToastOptions {
@@ -213,26 +214,38 @@ type Message<T> = Result | ((value: T) => Result | Promise<Result>);
 type PromiseOptions<T> = Omit<ToastOptions, 'description'> & {
   loading?: ReactNode;
   success?: Message<T>;
-  error?: Message<unknown>;
-  description?: ReactNode | ((value: unknown) => ReactNode | Promise<ReactNode>);
+  // biome-ignore lint/suspicious/noExplicitAny: anything can be thrown, and Sonner lets you read error.message.
+  error?: Message<any>;
+  // biome-ignore lint/suspicious/noExplicitAny: it gets the value or the error.
+  description?: ReactNode | ((value: any) => ReactNode | Promise<ReactNode>);
   signal?: AbortSignal;
   finally?: () => void | Promise<void>;
 };
+// The last promise of each id. An older one says nothing more.
+const runs = new Map<ID, object>();
 function promise<T>(
   operation: PromiseLike<T> | (() => PromiseLike<T>),
   { loading, success, error, description, signal, finally: complete, ...opts }: PromiseOptions<T> = {},
 ) {
   const id = opts.id ?? 'auto-' + ++serial;
+  const run = {};
+  runs.set(id, run);
   if (loading != null)
     send('loading')(loading, { ...opts, id, description: typeof description === 'function' ? undefined : description });
-  const current = () => items.find((x) => x.id === id);
+  const current = () => items.find((x) => x.id === id && !x.removed);
   const initial = current();
+  // Progress sent with the same id, or a closed loading toast, still wait for the result. Any other news wins over it.
+  const replaced = () => {
+    const item = current();
+    return runs.get(id) !== run || (!!item && item !== initial && item.type !== 'loading');
+  };
   const abort = () => {
-    if (loading != null && initial) expire(initial);
+    const item = current();
+    if (loading != null && item && !replaced()) expire(item);
   };
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
-  const stale = () => signal?.aborted || current() !== initial;
+  const stale = () => signal?.aborted || replaced();
   async function finish<V>(kind: 'success' | 'error', message: Message<V>, value: V) {
     if (stale()) return;
     const result = typeof message === 'function' ? await message(value) : message;
@@ -263,6 +276,7 @@ function promise<T>(
       throw reason;
     } finally {
       signal?.removeEventListener('abort', abort);
+      if (runs.get(id) === run) runs.delete(id);
       await complete?.();
     }
   })();
@@ -304,8 +318,8 @@ export const toast = Object.assign(send('message'), {
       observers.delete(fn);
     };
   },
-  dismiss(target?: ID | { id: ID }) {
-    const id = typeof target === 'object' ? target.id : target;
+  dismiss(target?: ID | { id: ID } | null) {
+    const id = typeof target === 'object' ? target?.id : target;
     if (id === undefined) pending.clear();
     else pending.delete(id);
     for (const item of items) if (id === undefined || item.id === id) expire(item);
@@ -344,8 +358,10 @@ function Notice({
   options,
   index,
   theme,
+  waiting,
 }: {
   index: number;
+  waiting: boolean;
   item: Item;
   options: ToasterProps;
   theme: string | undefined;
@@ -365,7 +381,7 @@ function Notice({
   const vertical = swipe?.some((side) => side === 'top' || side === 'bottom');
   function button(kind: 'action' | 'cancel') {
     const value = data[kind];
-    if (!value || typeof value !== 'object' || !('onClick' in value)) return value;
+    if (!value || typeof value !== 'object' || !('label' in value)) return value;
     const cancel = kind === 'cancel';
     return (
       <button
@@ -376,7 +392,7 @@ function Notice({
         className={cancel ? names.cancelButton : names.actionButton}
         style={value.actionButtonStyle ?? (cancel ? data.cancelButtonStyle : data.actionButtonStyle)}
         onClick={(e) => {
-          value.onClick(e);
+          value.onClick?.(e);
           if (!e.defaultPrevented) expire(item, 'button');
         }}
       >
@@ -395,7 +411,7 @@ function Notice({
   const ms = item.duration ?? defaults?.duration ?? options.durations?.[item.type] ?? options.duration ?? 4000;
   useEffect(() => {
     const node = ref.current;
-    if (item.removed || !node || !Number.isFinite(ms) || item.type === 'loading') return;
+    if (item.removed || waiting || !node || !Number.isFinite(ms) || item.type === 'loading') return;
     // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
     const stack = node.parentElement ?? node;
     let hover = stack.matches(':hover') && matchMedia('(hover:hover)').matches,
@@ -420,6 +436,8 @@ function Notice({
       if (
         document.hidden ||
         node?.matches(':focus-within') ||
+        // The hotkey moves the focus to the list itself.
+        stack.matches(':focus-visible') ||
         stack.querySelector('li:not([inert]) :focus-visible') ||
         hover ||
         pressed
@@ -467,7 +485,7 @@ function Notice({
       resume.current = undefined;
       controller.abort();
     };
-  }, [item, ms]);
+  }, [item, ms, waiting]);
   // A card that leaves while focused reports no blur. Look again whenever the stack changes.
   useEffect(() => resume.current?.());
   const icon =
@@ -486,7 +504,8 @@ function Notice({
       data-invert={data.invert ?? options.invert}
       data-back={index > 0}
       data-removed={!!item.removed}
-      inert={!!item.removed}
+      data-waiting={waiting || undefined}
+      inert={waiting || !!item.removed}
       onPointerDown={(e) => {
         if (
           !dismissible ||
@@ -762,9 +781,10 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
   const view = Array.from(positions, (place) => {
     const [y = 'bottom', x = 'right'] = place.split('-');
     let depth = 0;
-    const visible = scoped
-      .filter((item) => where(item) === place)
-      .filter((item, i) => i < Math.max(1, places.get(item)?.limit ?? props.visibleToasts ?? 3));
+    const placed = scoped.filter((item) => where(item) === place);
+    const visible = placed.filter((item, i) => i < Math.max(1, places.get(item)?.limit ?? props.visibleToasts ?? 3));
+    // React of the app loses its state when it unmounts, so what was on screen waits hidden. Cards keep their own.
+    const drawn = placed.filter((item) => visible.includes(item) || (item.jsx && !item.place && item.felt.shown));
     return (
       <ol
         key={place}
@@ -798,14 +818,14 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           };
           layout();
           // A card that waits its turn gets its whole reading time when it returns.
-          for (const item of scoped)
-            if (where(item) === place && !visible.includes(item)) {
+          for (const item of placed)
+            if (!visible.includes(item)) {
               item.felt.time = undefined;
               if (item.felt.card) item.felt.card.shown = undefined;
             }
           // Following a dialog mounts every card again. Its entrance goes on from where it was.
           const now = performance.now();
-          visible.forEach((item, i) => {
+          drawn.forEach((item, i) => {
             item.felt.shown ??= now;
             if (!moved) return;
             for (const a of (el.children[i]?.getAnimations() ?? []) as Running[])
@@ -843,6 +863,8 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
         aria-live="polite"
         aria-relevant="additions text"
         data-sonner-toaster=""
+        // React Aria hides the page behind its modals, except what says this.
+        data-react-aria-top-layer="true"
         data-x-position={x}
         data-y-position={y}
         data-sonner-theme={props.theme === 'system' ? (dark ? 'dark' : 'light') : (props.theme ?? 'light')}
@@ -863,9 +885,10 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
             : undefined
         }
       >
-        {visible.map((item, index) => (
+        {drawn.map((item, index) => (
           <Notice
-            index={item.removed ? index : depth++}
+            index={item.removed || !visible.includes(item) ? index : depth++}
+            waiting={!visible.includes(item)}
             key={typeof item.id + ':' + item.id}
             item={item}
             options={props}

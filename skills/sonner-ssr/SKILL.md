@@ -257,7 +257,7 @@ The owner can draw it and paste you the JSON: https://tonysantana1492.github.io/
 | It shows only after a reload | The page was not rendered again: call `router.refresh()` |
 | `toast.send` returns `null` | The cookies are full: 2,300 bytes for one message, 6 waiting. Use `toast.template` with small variables |
 | A button in a live card does nothing, and the route answers 403 | `APP_ORIGIN` is missing, or is not the address in the browser |
-| A button answers 409 | `handle` threw, or the card had already changed |
+| A button answers 409 | `handle` threw, and the error is in the log of the server, or the card had already changed |
 | The live card does not move | A proxy holds the stream back. Turn off buffering for that route |
 
 Messages are signed, not hidden. Send nothing private. Do the important work first: a message can get lost, the work must not.

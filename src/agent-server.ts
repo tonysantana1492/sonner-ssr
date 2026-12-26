@@ -63,7 +63,10 @@ export function agentRoutes(options: {
   origin: string;
   resolve: (request: Request) => Promise<ReturnType<typeof createAgentJob> | null>;
   handle: (request: Request, event: string, answers: Answers, frame: Frame) => Promise<void>;
+  /** What `handle` throws, `console.error` by default. The browser only learns that the action failed. */
+  onError?: (error: unknown) => void;
 }) {
+  const { onError = console.error } = options;
   return {
     async GET(request: Request) {
       const job = await options.resolve(request);
@@ -77,12 +80,19 @@ export function agentRoutes(options: {
       if (!job) return new Response(null, { status: 404 });
       const body = await readCommand(request);
       if (body instanceof Response) return body;
+      // Before this, an error means a bad request or a click that came too late.
+      let handled = false;
       try {
-        await job.respond(body.command as Command, (event, answers, frame) =>
-          options.handle(request, event, answers, frame),
-        );
+        await job.respond(body.command as Command, (event, answers, frame) => {
+          handled = true;
+          return options.handle(request, event, answers, frame);
+        });
         return new Response(null, { status: 204 });
       } catch (error) {
+        if (handled) {
+          onError(error);
+          return new Response(null, { status: 409 });
+        }
         return new Response(null, { status: error instanceof TypeError || error instanceof SyntaxError ? 400 : 409 });
       }
     },

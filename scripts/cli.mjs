@@ -140,6 +140,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   if (outdated.size && command !== 'doctor') stop('No files changed. Update the imports above first.');
   const migrations = new Map();
   const content = (file) => migrations.get(file) ?? read(file);
+  // Blank the comments and keep every position. A string can hold // or /*, and so can an address in the text of the page.
+  const plain = (code) =>
+    code.replace(/(['"])(?:\\.|(?!\1)[^\\\n])*\1|\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g, (hit, quote) =>
+      quote ? hit : hit.replace(/[^\n]/g, ' '),
+    );
+  const parsed = (file) => plain(content(file));
   const external = [];
   // sonner-ssr has every name of Sonner, so only the package name changes. The wrapper of shadcn/ui, hooks
   // and tests live outside the app folder. On the server the toast is another one, with its own import.
@@ -198,7 +204,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   function origin(file, name, seen = new Set()) {
     if (!file || seen.has(file)) return;
     seen.add(file);
-    const code = content(file);
+    const code = parsed(file);
     for (const [, members, from] of code.matchAll(/\bexport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g))
       for (const member of members.split(',')) {
         const [inner, outer = inner] = member.trim().split(/\s+as\s+/);
@@ -217,7 +223,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     if (!file || seen.has(file)) return;
     seen.add(file);
     reached.add(file);
-    const code = content(file);
+    const code = parsed(file);
     // import { Toaster } from 'x', and export { Toaster } from 'x' in a file that only passes it on.
     if (/\bexport\s*\{[^}]*\bToaster\b[^}]*\}\s*from\s*['"]sonner-ssr['"]/.test(code)) return 'browser';
     for (const { name, local, from } of imports(code)) {
@@ -236,7 +242,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     redirects = [],
     bare = new Set();
   for (const file of files) {
-    const code = content(file);
+    const code = parsed(file);
     if (/from\s*['"]sonner['"]/.test(code)) external.push(file);
     // Classify the JSX binding, including aliases, rather than inferring it from unrelated imports.
     const mounts = new Map([
@@ -244,7 +250,15 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       ['FlashReceiver', receivers],
       ['ToasterServerRegister', legacy],
     ]);
-    for (const { name, local, from } of imports(code)) {
+    const known = imports(code);
+    // An example in a text names a component that this file does not have.
+    for (const name of ['Toaster', 'FlashReceiver'])
+      if (
+        !known.some(({ local }) => local === name) &&
+        !new RegExp('\\b(?:function|class|const|let|var)\\s+' + name + '\\b').test(code)
+      )
+        mounts.delete(name);
+    for (const { name, local, from } of known) {
       const ours = /^sonner-ssr(\/next)?$/.exec(from);
       if (ours && name === 'Toaster') mounts.set(local, ours[1] ? receivers : toasters);
       else if (ours && name === 'FlashReceiver') mounts.set(local, ours[1] ? receivers : deliveryAdapters);
@@ -368,12 +382,13 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
             layout,
         );
       // The layout can have a Toaster of another library.
-      const local = component === 'Toaster' && /\bToaster\b/.test(page) ? 'SonnerToaster' : component;
+      const code = plain(page);
+      const local = component === 'Toaster' && /\bToaster\b/.test(code) ? 'SonnerToaster' : component;
       if (
-        /^\s*['"]use (?:client|cache\b)/m.test(page) ||
+        /^\s*['"]use (?:client|cache\b)/m.test(code) ||
         page.split('</body>').length !== 2 ||
         toasters.some((path) => !path.startsWith(layout + ':')) ||
-        new RegExp('\\b' + local + '\\b').test(page)
+        new RegExp('\\b' + local + '\\b').test(code)
       )
         stop(
           'Review this layout manually. Mount Toaster from sonner-ssr/next in a shared server layout, or FlashReceiver next to the existing Toaster.',
