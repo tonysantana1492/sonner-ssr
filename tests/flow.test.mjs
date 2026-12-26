@@ -276,3 +276,28 @@ test('a job stream ends when its reader loses the access', async (t) => {
     assert.equal(await ends(fourth), true);
   }
 });
+
+test('a handler that never answers gives its job back', async () => {
+  const job = createJob(flowTemplate('approval'));
+  const { id } = job.snapshot();
+  const errors = [];
+  const { GET, POST } = liveRoutes({
+    resolve: async () => job,
+    handle: () => new Promise(() => {}),
+    onError: (error) => errors.push(error.message),
+    timeoutMs: 20,
+  });
+  const answer = POST(
+    new Request('https://app.test', {
+      method: 'POST',
+      headers: { origin: 'https://app.test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, event: 'accept', seq: 1 }),
+    }),
+  );
+  await new Promise((done) => setTimeout(done, 5));
+  job.dismiss();
+  assert.equal((await answer).status, 409);
+  assert.deepEqual(errors, ['The action timed out']);
+  assert.equal(job.snapshot().done, true);
+  assert.equal((await GET(new Request('https://app.test', { method: 'HEAD' }))).body, null);
+});

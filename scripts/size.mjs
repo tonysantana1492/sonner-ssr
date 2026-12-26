@@ -40,12 +40,12 @@ for (const [file, name] of entries) {
   const budget =
     {
       renderer: 9000,
-      web: 16300,
+      web: 16400,
       next: 11000,
       client: 4450,
       toaster: 9000,
-      server: 4890,
-      'realtime-server': 7900,
+      server: 4950,
+      'realtime-server': 8300,
       'channels-aws': 1250,
     }[name] ?? 4096;
   if (name === 'toaster') {

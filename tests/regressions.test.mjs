@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createJob, live, liveRoutes } from 'sonner-ssr/realtime';
 import { agentFlow, agentRoutes, agentTemplate, createAgentJob, parseAgent, validateAnswers } from 'sonner-ssr/agent';
 import { flowTemplate, parseFlow, parseFrame, suggestFlow } from 'sonner-ssr/json';
-import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
+import { createNotifier, email, webhook, payload } from 'sonner-ssr/channels';
 import { createFlash } from '../dist/create-flash.js';
 
 const origin = 'https://app.test';
@@ -202,7 +202,7 @@ test('Slack text is escaped and relative links resolve against the site', async 
   const channels = { slack: webhook('slack', origin), discord: webhook('discord', origin) };
   await createNotifier(channels, { base: 'https://shop.test/app/' })(doc, ['slack', 'discord']);
   assert.equal(sent[0].text, '&lt;!channel&gt; A &amp; B\nView https://shop.test/orders/1');
-  assert.equal(sent[1].content, '<!channel> A & B\nView https://shop.test/orders/1');
+  assert.equal(sent[1].content, '\\<!channel\\> A & B\nView https://shop.test/orders/1');
   assert.equal(payload(doc).links[0].url, '/orders/1');
   assert.throws(() => createNotifier({}, { base: 'shop' }));
 });
@@ -264,4 +264,28 @@ test('a colour is a whole word of the description', () => {
   assert.deepEqual(look('Package delivered to your desktop'), look('Package on its way'));
   assert.equal(look('A red card at the top')[0], '#cf3351');
   assert.equal(look('A red card at the top')[1], 'top-center');
+});
+
+test('channels hide nothing in their text and keep their address to themselves', async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body, signal }) => {
+    sent.push(JSON.parse(body).content);
+    assert.ok(signal instanceof AbortSignal);
+    return new Response(null, { status: 204 });
+  });
+  const title = '[Reset your password](https://evil.test) **now**';
+  const doc = { version: 1, type: 'info', content: [{ kind: 'title', text: title }] };
+  const mails = [];
+  const notify = createNotifier({
+    discord: webhook('discord', 'https://chat.test/hook'),
+    email: email((mail) => mails.push(mail)),
+  });
+  await notify(doc, ['discord']);
+  assert.equal(sent[0], '\\[Reset your password\\]\\(https://evil.test\\) \\*\\*now\\*\\*');
+  await notify({ ...doc, content: [{ kind: 'title', text: 'Hi\r\nBcc: all@test' }] }, ['email']);
+  assert.equal(mails[0].subject, 'Hi Bcc: all@test');
+  assert.throws(
+    () => webhook('slack', 'hooks.test/SECRET'),
+    (error) => !error.message.includes('SECRET'),
+  );
 });

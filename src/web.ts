@@ -229,7 +229,8 @@ function makeCard(
     if (disposed || paused.has('busy') || (action.confirm && !window.confirm(action.label + '?'))) return;
     pause('busy', true);
     const buttons = body.querySelectorAll('button');
-    for (const b of buttons) b.disabled = true;
+    // A disabled button would lose the focus.
+    for (const b of buttons) b.ariaDisabled = 'true';
     notice.textContent = notice.className = '';
     try {
       const msg = await act(action);
@@ -247,7 +248,7 @@ function makeCard(
       if (!disposed && (err as Error)?.name !== 'AbortError')
         notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
     } finally {
-      for (const b of buttons) b.disabled = false;
+      for (const b of buttons) b.ariaDisabled = null;
       pause('busy', false);
     }
   };
@@ -367,6 +368,9 @@ function register() {
     constructor() {
       super();
       this.#root.append(this.#style);
+      // Before the first card, or a screen reader could miss it.
+      const internals = this.attachInternals?.();
+      if (internals) internals.ariaLive = 'polite';
     }
     connectedCallback() {
       // A style element has no sheet before it is in the page.

@@ -196,16 +196,28 @@ export function createJob(
       check(event, seq);
       return send(event);
     },
-    async dispatch(event: string, seq: number, handle: (event: string, frame: Frame) => Promise<void>) {
+    /** Without an answer of `handle` in `timeoutMs`, the action fails and the job goes on. */
+    async dispatch(
+      event: string,
+      seq: number,
+      handle: (event: string, frame: Frame) => Promise<void>,
+      timeoutMs = 60_000,
+    ) {
       check(event, seq);
       pending = true;
       let next: Frame;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('The action timed out')), timeoutMs);
+      });
       try {
-        await handle(event, structuredClone(latest));
+        await Promise.race([handle(event, structuredClone(latest)), late]);
         next = send(event);
       } catch (error) {
         settle();
         throw error;
+      } finally {
+        clearTimeout(timer);
       }
       const failures = settle();
       if (failures.length) throw failures[0];
@@ -263,6 +275,8 @@ export async function openStream(
 ) {
   const job = await resolve(request);
   if (!job) return new Response(null, { status: 404 });
+  // Some versions of Next.js answer HEAD with GET, and never read or cancel its body.
+  if (request.method === 'HEAD') return new Response(null);
   const { id } = job.snapshot();
   return job.stream(request.signal, async () => {
     try {
@@ -279,12 +293,15 @@ export function liveRoutes({
   handle,
   origin,
   onError = console.error,
+  timeoutMs,
 }: {
   resolve: (request: Request) => Promise<LiveJob | null>;
   handle: (request: Request, event: string, frame: Frame) => Promise<void>;
   origin?: string;
   /** What `handle` throws. The browser only learns that the action failed. */
   onError?: (error: unknown) => void;
+  /** Longest wait for `handle`, 60 seconds by default. Its button fails after this. */
+  timeoutMs?: number;
 }) {
   return {
     GET: (req: Request) => openStream(req, resolve, onError),
@@ -307,10 +324,11 @@ export function liveRoutes({
       // Before this, an error only means that the click came too late.
       let handled = false;
       try {
-        await job.dispatch(command.event, command.seq, (event, frame) => {
+        const run = (event: string, frame: Frame) => {
           handled = true;
           return handle(req, event, frame);
-        });
+        };
+        await job.dispatch(command.event, command.seq, run, timeoutMs);
         return new Response(null, { status: 204 });
       } catch (error) {
         if (handled) onError(error);

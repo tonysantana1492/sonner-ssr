@@ -562,3 +562,49 @@ test('realtime init looks for the setting on the Toaster alone', (t) => {
   assert.equal(inside.run('init', '--realtime').status, 0);
   assert.doesNotMatch(inside.layout(), /realtime/);
 });
+
+test('migrate changes the imports of a project without the App Router', (t) => {
+  const app = project(t, '');
+  rmSync(join(app.cwd, 'app'), { recursive: true });
+  const main = `import { Toaster, toast } from 'sonner';\nimport 'sonner/dist/styles.css';\nexport const save = async () => {\n  await toast.promise(send(), { loading: 'Saving' });\n};\n`;
+  const file = join(app.cwd, 'src/main.tsx');
+  mkdirSync(join(app.cwd, 'src'));
+  writeFileSync(file, main);
+  const manifest = join(app.cwd, 'package.json');
+  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"next":"16.5.3",', ''));
+  const { status, stdout, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /toast\.promise.*src\/main\.tsx:4/);
+  const updated = readFileSync(file, 'utf8');
+  assert.match(updated, /from 'sonner-ssr';/);
+  assert.doesNotMatch(updated, /styles\.css/);
+  assert.equal(existsSync(join(app.cwd, '.env.local')), false);
+  assert.equal(app.run('init').status, 1);
+});
+test('migrate stops at a helper that an action calls', (t) => {
+  const app = project(t, page('sonner'), {
+    'app/actions.ts': `'use server';\nimport { tell } from '../lib/tell';\nexport async function save() { tell(); }`,
+    'lib/tell.ts': `import { toast } from 'sonner';\nexport const tell = () => toast('Saved');`,
+  });
+  const { status, stderr } = app.run('migrate');
+  assert.equal(status, 1);
+  assert.match(stderr, /lib\/tell\.ts/);
+  assert.equal(app.layout(), page('sonner'));
+});
+test('init keeps the comments that open a layout, its children and a secret of production', (t) => {
+  const body = 'export default function L({ children }){return <html><body>{children}</body></html>}';
+  const checked = project(t, '// @ts-nocheck\n' + body, { '.env.production': 'SONNER_SSR_SECRET=' + 'x'.repeat(40) });
+  const { status, stdout } = checked.run('init');
+  assert.equal(status, 0);
+  assert.match(stdout, /\.env\.production/);
+  assert.match(checked.layout(), /^\/\/ @ts-nocheck\nimport \{ Toaster \}/);
+  const prop = 'export default function L({ children }){return <html><body children={children}></body></html>}';
+  const app = project(t, prop);
+  assert.equal(app.run('init').status, 1);
+  assert.equal(app.layout(), prop);
+  // Comments never make it slow.
+  const long = project(t, '/* a */\n'.repeat(400) + body);
+  const start = performance.now();
+  assert.equal(long.run('migrate').status, 0);
+  assert.ok(performance.now() - start < 5000);
+});

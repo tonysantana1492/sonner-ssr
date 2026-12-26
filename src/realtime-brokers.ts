@@ -240,7 +240,7 @@ return id`;
       const command =
         cursor === undefined
           ? ['XREVRANGE', key, '+', '-', 'COUNT', '1']
-          : ['XRANGE', key, /^\d+-\d+$/.test(cursor) ? cursor : '-', '+'];
+          : ['XRANGE', key, /^\d{1,19}-\d{1,19}$/.test(cursor) ? cursor : '-', '+'];
       const load = async () => (await client.sendCommand(command)) as [string, string[]][];
       let rows = await load(),
         base = '0';
@@ -273,6 +273,9 @@ export const postgresSchema = `CREATE TABLE IF NOT EXISTS sonner_realtime (
 )`;
 type Stored = Entry & { prev?: string | null };
 const batchSize = 500;
+// jsonb refuses a zero character and half of a surrogate pair.
+const storable = (_: string, value: unknown) =>
+  typeof value === 'string' ? value.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\uFFFD') : value;
 // NOTIFY holds a database-wide lock until its transaction is on disk, so one transaction per recipient
 // queues the whole server. Updates that arrive during a write leave together in the next one.
 function batched(write: (batch: string) => Promise<unknown>) {
@@ -323,7 +326,7 @@ function batched(write: (batch: string) => Promise<unknown>) {
   }
   return (key: string, frame: Frame) =>
     new Promise<void>((resolve, reject) => {
-      queue.push({ key, cursor: crypto.randomUUID(), frame: JSON.stringify(frame), resolve, reject });
+      queue.push({ key, cursor: crypto.randomUUID(), frame: JSON.stringify(frame, storable), resolve, reject });
       if (busy) return;
       busy = true;
       void drain();
@@ -352,7 +355,9 @@ export async function postgresBroker(
     told = '';
   // An outage fails again with each attempt. Each reason is reported once.
   function report(error: unknown) {
-    if (told !== (told = String(error))) onError(error);
+    const reason = String(error);
+    if (told !== reason) onError(error);
+    told = reason;
   }
   function end(connection: PostgresListener) {
     void Promise.resolve()

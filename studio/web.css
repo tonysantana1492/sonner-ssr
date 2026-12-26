@@ -11,7 +11,7 @@
 /* Only the content scrolls. The close control shares the surface outside its corner. */
 .qa-card{flex:1;margin:-10px;padding:10px;max-height:calc(100dvh - 52px);overflow:auto}
 [data-close-button]{cursor:pointer;font-size:19px}
-button:disabled{cursor:wait}
+button[aria-disabled=true]{cursor:wait}
 button:active{opacity:.6}
 @media(forced-colors:active){.demo-toast,button{border:1px solid ButtonText!important}}
 .json-block-icon svg{stroke:var(--tone);height:auto}

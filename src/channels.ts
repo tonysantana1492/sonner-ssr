@@ -42,9 +42,15 @@ export function createNotifier(adapters: Partial<Record<Channel, Adapter>>, { ba
 }
 // Slack reads these three as markup, including links and mentions of a whole channel.
 const literal = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+// Discord reads Markdown, where a text could hide the address of a link.
+const escaped = (text: string) => text.replace(/[\\`*_~|<>[\]()#-]/g, '\\$&');
 export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter {
+  // The address is a secret, so no error repeats it.
+  if (!/^https?:$/.test(URL.canParse(endpoint) ? new URL(endpoint).protocol : ''))
+    throw TypeError('Expected the address of a webhook of ' + channel);
   return async ({ title, body, links }) => {
-    const text = [title, body, ...links.map((l) => l.label + ' ' + l.url)].filter(Boolean).join('\n');
+    const safe = channel === 'slack' ? (text: string) => text : escaped;
+    const text = [safe(title), safe(body), ...links.map((l) => safe(l.label) + ' ' + l.url)].filter(Boolean).join('\n');
     const data =
       channel === 'slack'
         ? { text: literal(text), mrkdwn: false, unfurl_links: false, unfurl_media: false }
@@ -53,6 +59,7 @@ export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw Error(channel + ' delivery failed (' + response.status + ')');
   };
@@ -60,7 +67,8 @@ export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter
 export const email =
   (send: (mail: { subject: string; text: string }) => unknown): Adapter =>
   ({ title, body, links }) =>
-    send({ subject: title, text: [body, ...links.map((l) => l.label + ' ' + l.url)].join('\n') });
+    // A line break in a subject starts another header in some mail libraries.
+    send({ subject: title.replace(/\s+/g, ' '), text: [body, ...links.map((l) => l.label + ' ' + l.url)].join('\n') });
 export const push =
   (send: (payload: { title: string; body: string; url?: string | undefined }) => unknown): Adapter =>
   ({ title, body, links }) =>
@@ -158,7 +166,7 @@ export function createDelivery({ defaults = ['realtime'], base, timeoutMs = 30_0
         typeof recipient === 'string'
           ? recipient
           : Object.freeze({ tenantId: recipient.tenantId, userId: recipient.userId });
-      users.set(address(user), user);
+      users.set(address(recipient), user);
     }
     if (!external.length) return { users };
     async function deliver(doc: NotificationJSON, publish: (key: string) => unknown, concurrency?: number) {
