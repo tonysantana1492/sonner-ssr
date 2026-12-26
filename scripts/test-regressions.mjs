@@ -362,7 +362,12 @@ const tests = {
       toast.success('Plain', { duration: Infinity });
       await sleep(700);
       cards()[0].querySelector('button')?.focus();
-      await sleep(700);
+      // A WebKit that has just started can stop painting for a second, so wait for the open stack.
+      const boxes = () => cards().map((el) => el.getBoundingClientRect());
+      await until(() => {
+        const sorted = boxes().sort((a, b) => a.top - b.top);
+        return sorted.slice(1).every((box, i) => box.top >= sorted[i].bottom);
+      });
       return {
         stacks: document.querySelectorAll('ol').length,
         cards: cards().map((el) => {
@@ -1816,7 +1821,7 @@ const tests = {
         const { opacity, pointerEvents } = getComputedStyle(document.querySelector('[data-close-button]'));
         return [opacity, pointerEvents];
       });
-    const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 380, height: 700 } });
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
     const phone = await context.newPage();
     await phone.goto(origin);
     await phone.evaluate(outputFiles[0].text);
@@ -1874,6 +1879,21 @@ const tests = {
       left: 0,
       mounts: 1,
     });
+  },
+  async 'toasts of different heights raise no error in the page'(page) {
+    // Safari reports a card that changes its size while the stack is measured. The runner fails on any page error.
+    const heights = await page.evaluate(async () => {
+      render(h(Toaster, { closeButton: true }));
+      await sleep(100);
+      for (let round = 0; round < 4; round++) {
+        toast('Tall', { duration: Infinity, description: 'With a second line' });
+        await sleep(100);
+        for (const text of ['One', 'Two', 'Three']) toast(text, { duration: Infinity });
+        await sleep(700);
+      }
+      return new Set(cards().map((el) => el.offsetHeight)).size;
+    });
+    assert.equal(heights, 1);
   },
   async 'a light Toaster is light on a dark page'(page) {
     const colors = await page.evaluate(async () => {

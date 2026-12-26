@@ -122,6 +122,7 @@ Keyboard, touch and dialogs
 - Alt+T holds the toasts while the list has the focus.
 - Touch screens show the close button.
 - Toasts stay in sight above the modals of React Aria.
+- A stack with toasts of different heights no longer raises a `ResizeObserver` error in Safari.
 - React content of `toast.custom` keeps its state while newer toasts push it out. It still starts again when a modal dialog takes the toasts.
 
 **Also breaking**
