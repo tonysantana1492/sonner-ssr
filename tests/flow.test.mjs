@@ -301,3 +301,73 @@ test('a handler that never answers gives its job back', async () => {
   assert.equal(job.snapshot().done, true);
   assert.equal((await GET(new Request('https://app.test', { method: 'HEAD' }))).body, null);
 });
+
+test('an answer that comes late counts, and nobody can decide the opposite meanwhile', async () => {
+  const frames = [];
+  let runs = 0,
+    finish;
+  const job = createAgentJob({ ...agentTemplate(), fields: [] }, 'deploy');
+  const { seq } = job.snapshot();
+  const press = (event) =>
+    job.respond(
+      { id: 'deploy', event, seq },
+      (_, __, frame) => {
+        runs++;
+        frames.push(frame.seq);
+        return new Promise((resolve, reject) => (finish = { resolve, reject }));
+      },
+      10,
+    );
+  await assert.rejects(press('approve'), /timed out/);
+  // The tool can be running, so a rejection now would lie.
+  await assert.rejects(press('reject'), /Unavailable/);
+  // The worker can be quicker than the answer of the queue.
+  job.complete('Deployed');
+  assert.equal(job.snapshot().state, 'review');
+  const again = press('approve');
+  finish.resolve();
+  await again;
+  assert.equal(runs, 1);
+  assert.equal(job.snapshot().state, 'success');
+});
+test('an action that fails late gives its buttons back', async () => {
+  const job = createJob(flowTemplate('approval'));
+  let fail;
+  const slow = () => new Promise((_, reject) => (fail = reject));
+  await assert.rejects(job.dispatch('accept', 1, slow, 10), /timed out/);
+  fail(Error('no queue'));
+  await new Promise((done) => setImmediate(done));
+  await job.dispatch('accept', 1, async () => {}, Infinity);
+  assert.notEqual(job.snapshot().state, 'request');
+});
+test('repeating an action keeps its key while the job reports progress', async () => {
+  const button = { type: 'custom', label: 'Pause', value: 'pause', close: false };
+  const job = createJob({
+    version: 1,
+    initial: 'working',
+    states: {
+      working: {
+        notification: {
+          version: 1,
+          type: 'info',
+          content: [
+            { kind: 'title', text: 'Export' },
+            { kind: 'progress', value: 0 },
+            { kind: 'actions', items: [button] },
+          ],
+        },
+        on: { pause: 'paused' },
+      },
+      paused: { notification: { version: 1, type: 'info', content: [{ kind: 'title', text: 'Paused' }] }, on: {} },
+    },
+  });
+  const keys = [];
+  const refuse = async (_, frame) => {
+    keys.push(frame.seq);
+    throw Error('busy');
+  };
+  await assert.rejects(job.dispatch('pause', 1, refuse), /busy/);
+  job.progress(50);
+  await assert.rejects(job.dispatch('pause', job.snapshot().seq, refuse), /busy/);
+  assert.deepEqual(keys, [1, 1]);
+});

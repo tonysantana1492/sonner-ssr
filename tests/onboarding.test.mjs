@@ -445,13 +445,20 @@ for (const [title, imports, body, files] of [
     assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
   });
 test('init asks for a review when it cannot tell where a Toaster is mounted', (t) => {
-  const layout = `import dynamic from 'next/dynamic';\nconst Shell = dynamic(() => import('@/components/shell'));\nexport default function Layout({ children }){return <html><body><Shell>{children}</Shell></body></html>}`;
+  const layout = `import dynamic from 'next/dynamic';\nimport { load } from '@/lib/load';\nconst Shell = dynamic(load);\nexport default function Layout({ children }){return <html><body><Shell>{children}</Shell></body></html>}`;
   const shell = `'use client';\nimport { Toaster } from 'sonner-ssr';\nexport default ({ children }) => <>{children}<Toaster /></>;`;
-  const app = project(t, layout, { 'components/shell.tsx': shell });
+  const files = {
+    'components/shell.tsx': shell,
+    'lib/load.ts': "export const load = () => import('@/components/shell');",
+  };
+  const app = project(t, layout, files);
   const { status, stderr } = app.run('init');
   assert.equal(status, 1);
   assert.match(stderr, /components\/shell\.tsx/);
   assert.equal(app.layout(), layout);
+  const direct = project(t, layout.replace('dynamic(load)', "dynamic(() => import('@/components/shell'))"), files);
+  assert.equal(direct.run('init').status, 0);
+  assert.match(direct.layout(), /<FlashReceiver \/>/);
 });
 test('init does not mistake a component next to the Toaster for one', (t) => {
   const layout = `import { Button } from '@/components';\nexport default function Layout(){return <html><body><Button /></body></html>}`;
@@ -607,4 +614,108 @@ test('init keeps the comments that open a layout, its children and a secret of p
   const start = performance.now();
   assert.equal(long.run('migrate').status, 0);
   assert.ok(performance.now() - start < 5000);
+});
+
+const body = (inside, head = '') =>
+  `${head}export default function Layout({ children }){return <html><body>${inside}</body></html>}`;
+const file = (app, path) => readFileSync(join(app.cwd, path), 'utf8');
+test('migrate finds the Toaster that a provider loads later, by its namespace or without JSX', (t) => {
+  for (const provider of [
+    `import dynamic from 'next/dynamic';\nconst Toaster = dynamic(() => import('sonner').then((module) => module.Toaster), { ssr: false });\nexport function Providers({ children }) { return <>{children}<Toaster richColors /></>; }`,
+    `import { lazy } from 'react';\nconst Messages = lazy(async () => ({ default: (await import('sonner')).Toaster }));\nexport function Providers({ children }) { return <>{children}<Messages /></>; }`,
+    `import * as Sonner from 'sonner';\nexport function Providers({ children }) { return <>{children}<Sonner.Toaster /></>; }`,
+    `import { createElement } from 'react';\nimport { Toaster } from 'sonner';\nexport function Providers({ children }) { return createElement('div', null, children, createElement(Toaster)); }`,
+  ]) {
+    const app = project(
+      t,
+      body('<Providers>{children}</Providers>', "import { Providers } from '../components/providers';\n"),
+      { 'components/providers.tsx': "'use client';\n" + provider },
+    );
+    const { status, stderr } = app.run('migrate');
+    assert.equal(status, 0, stderr);
+    assert.match(file(app, 'components/providers.tsx'), /['"]sonner-ssr['"]/);
+    assert.match(app.layout(), /import \{ FlashReceiver \} from 'sonner-ssr\/next';/, provider);
+    assert.doesNotMatch(app.layout(), /<Toaster/);
+    assert.equal(app.run('doctor').status, 0);
+  }
+});
+test('migrate follows a file of the project that only passes sonner on', (t) => {
+  const app = project(t, body('{children}<Toaster />', "import { Toaster } from '../lib/toast';\n"), {
+    'lib/toast.ts': "export { Toaster, toast } from 'sonner';",
+  });
+  const { status, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  assert.match(file(app, 'lib/toast.ts'), /from 'sonner-ssr'/);
+  assert.match(app.layout(), /<FlashReceiver \/>/);
+});
+test('migrate changes every folder of source and names what it leaves', (t) => {
+  const button =
+    "'use client';\nimport { toast } from 'sonner';\nexport default () => <button onClick={() => toast('x')} />;";
+  const app = project(t, page('sonner'), {
+    'app/public/page.tsx': button,
+    'components/build/panel.tsx': button,
+    '.storybook/preview.tsx': button,
+    'build/page.js': button,
+    'tests/save.test.ts':
+      "vi.mock<typeof import('sonner')>('sonner', async () => ({ ...(await vi.importActual('sonner')) }));\njest.requireActual('sonner');",
+    'types/sonner.d.ts': "declare module 'sonner' {}",
+    'content/post.mdx': "import { toast } from 'sonner'\n",
+    'app/globals.css': "@import 'sonner/dist/styles.css';\n",
+  });
+  const { status, stdout, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  for (const path of ['app/public/page.tsx', 'components/build/panel.tsx', '.storybook/preview.tsx'])
+    assert.match(file(app, path), /from 'sonner-ssr'/, path);
+  for (const path of ['tests/save.test.ts', 'types/sonner.d.ts'])
+    assert.doesNotMatch(file(app, path), /'sonner'/, path);
+  assert.equal(file(app, 'build/page.js'), button);
+  assert.match(stdout, /still name sonner.*app\/globals\.css:1.*content\/post\.mdx:1/i);
+});
+test('the only layout with a body is the one to change, also inside a language', (t) => {
+  const locale = body('{children}<Toaster />', "import { Toaster } from 'sonner';\n");
+  for (const root of [undefined, 'export default ({ children }) => children;']) {
+    const app = project(t, root ?? '', { 'app/[locale]/layout.tsx': locale });
+    if (root === undefined) rmSync(join(app.cwd, 'app/layout.tsx'));
+    const { status, stderr } = app.run('migrate');
+    assert.equal(status, 0, stderr);
+    assert.match(file(app, 'app/[locale]/layout.tsx'), /<FlashReceiver \/>/);
+    assert.equal(app.run('doctor').status, 0);
+  }
+});
+test('migrate changes the imports and says what is left when it cannot place the receiver', (t) => {
+  const group =
+    "import { Toaster } from 'sonner';\nexport default ({ children }) => <main>{children}<Toaster /></main>;";
+  const layout = body('{children}');
+  for (const files of [
+    { 'app/(shop)/layout.tsx': group },
+    { 'app/(shop)/layout.tsx': group, 'app/(admin)/layout.tsx': group },
+    {
+      'components/ui/sonner.tsx':
+        "import { Toaster as Sonner } from 'sonner';\nexport const Toaster = () => <Sonner />;",
+    },
+  ]) {
+    const app = project(t, layout, files);
+    const dry = app.run('migrate', '--dry-run');
+    assert.equal(dry.status, 0, dry.stderr);
+    for (const [path, code] of Object.entries(files)) assert.equal(file(app, path), code);
+    const { status, stdout, stderr } = app.run('migrate');
+    assert.equal(status, 0, stderr);
+    for (const path of Object.keys(files)) assert.match(file(app, path), /from 'sonner-ssr'/);
+    assert.equal(app.layout(), layout);
+    assert.match(stdout, /by hand.*FlashReceiver/is);
+    assert.match(file(app, '.env.local'), /SONNER_SSR_SECRET=/);
+  }
+});
+test('migrate works with one layout for each group of routes and none in the root', (t) => {
+  const layout = body('{children}<Toaster />', "import { Toaster } from 'sonner';\n");
+  const paths = ['app/(shop)/layout.tsx', 'app/(admin)/layout.tsx'];
+  const app = project(t, '', Object.fromEntries(paths.map((path) => [path, layout])));
+  rmSync(join(app.cwd, 'app/layout.tsx'));
+  assert.equal(app.run('init').status, 1);
+  const { status, stdout, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, '');
+  assert.doesNotMatch(stdout, /undefined/);
+  assert.match(stdout, /by hand.*FlashReceiver/is);
+  for (const path of paths) assert.match(file(app, path), /from 'sonner-ssr'/);
 });

@@ -141,7 +141,7 @@ Then check it:
 
 - **Memory.** One page open for an hour uses 2 GB-hours with the default size. Hobby includes 360 a month, about 180 hours with at least one page open. A site that always has someone connected needs Pro: about 1,440 GB-hours a month for one instance, 15 to 26 dollars depending on the region.
 - **Invocations.** With `maxConnectionMs: 240_000`, each connected page makes about 15 requests an hour. With the default of 60 seconds, about 60.
-- **Your session store.** `auth` runs when a page connects and every 15 seconds after that. Raise `revalidateMs` to ask less often. A sign-out elsewhere then takes longer to close the page, unless you call `notifications.invalidate(userId)`.
+- **Your session store.** `auth` runs when a page connects and every 15 seconds after that. Raise `revalidateMs` to ask less often. A sign-out elsewhere then takes longer to close the page, unless you call `notifications.invalidate(userId)`, which makes the pages of that person ask again at once.
 
 To spend less, use `realtime` only where someone is signed in, and share one connection between the tabs of a person with a [session version](realtime.md#tenants-groups-and-sessions).
 

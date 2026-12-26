@@ -92,13 +92,24 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
     async template(name: string, variables: Variables = {}, settings: CardSettings = {}) {
       return write(resolveTemplate(templates, name, variables), { template: name, variables }, settings);
     },
+    /** Send the result of some work: a promise, or a function that returns one. */
     async promise<T>(
-      operation: PromiseLike<T>,
-      { success: title, error: failure, ...settings }: SendOptions & { success: string; error: string },
+      operation: PromiseLike<T> | (() => T | PromiseLike<T>),
+      {
+        success: title,
+        error: failure,
+        loading: _,
+        ...settings
+      }: SendOptions & {
+        success: string;
+        error: string;
+        /** Nothing shows while a server works. This is here for calls that come from the browser. */
+        loading?: unknown;
+      },
     ) {
       let value: T;
       try {
-        value = await operation;
+        value = await (typeof operation === 'function' ? (operation as () => T | PromiseLike<T>)() : operation);
       } catch (reason) {
         unstable_rethrow(reason);
         const { redirect: _, ...rest } = settings;

@@ -352,6 +352,159 @@ const tests = {
     });
     assert.deepEqual(shown, [1, 1, 1, 2]);
   },
+  async 'a toast that reuses the id of a swiped one is on the screen'(page) {
+    await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Upload 40%', { id: 'up', duration: Infinity });
+      await until(() => cards().length === 1);
+      await sleep(500);
+    });
+    const from = await page.locator('[data-sonner-toast]').boundingBox();
+    await page.mouse.move(from.x + 60, from.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 90, from.y + 12);
+    await page.mouse.move(from.x + 140, from.y + 12);
+    await page.mouse.up();
+    const reused = await page.evaluate(async () => {
+      const leaving = document.querySelector('[data-sonner-toast]')?.dataset.removed;
+      toast.success('Done', { id: 'up', duration: Infinity });
+      await sleep(900);
+      const { left, right } = cards()[0].getBoundingClientRect();
+      return [leaving, cards().length, cards()[0].textContent, left > 0 && right <= innerWidth];
+    });
+    assert.deepEqual(reused, ['true', 1, '✓Done', true]);
+  },
+  async 'a menu that hides the page from screen readers leaves the toasts in sight and below it'(page) {
+    const seen = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast.error('Payment failed', { duration: Infinity });
+      await until(() => cards().length === 1);
+      const list = cards()[0].parentElement;
+      const look = () => [getComputedStyle(list).visibility, getComputedStyle(list).zIndex];
+      const out = [look()];
+      for (const [name, value] of [
+        ['aria-hidden', 'true'],
+        ['inert', ''],
+      ]) {
+        document.querySelector('main').setAttribute(name, value);
+        out.push(look());
+        document.querySelector('main').removeAttribute(name);
+      }
+      return out;
+    });
+    assert.deepEqual(seen[0], ['visible', '9999']);
+    for (const [visibility, zIndex] of seen.slice(1)) {
+      assert.equal(visibility, 'visible');
+      // Tailwind and shadcn/ui draw their menus at 50.
+      assert.ok(Number(zIndex) < 50, zIndex);
+    }
+  },
+  async 'half an emoji in an icon does not break the page'(page) {
+    for (const web of [false, true]) {
+      const shown = await page.evaluate(async (web) => {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg"><title>\ud83d</title><path d="M0 0h9v9z"/></svg>';
+        const doc = card('Icon', { behavior: { sticky: true } }, [{ kind: 'icon', svg }]);
+        if (web) {
+          const el = host();
+          el.show(doc);
+          return cards(el.shadowRoot).length;
+        }
+        render(h(GlassToaster));
+        await sleep(50);
+        showCard(doc);
+        await until(() => cards().length === 1);
+        return cards().length;
+      }, web);
+      assert.equal(shown, 1);
+    }
+  },
+  async 'updating a card keeps its open section and the focus'(page) {
+    // The section opens at once, so the focus does not wait for a frame.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const state = await page.evaluate(async () => {
+      render(h(GlassToaster));
+      await sleep(50);
+      const send = (value) =>
+        toast.send({
+          id: 'job',
+          type: 'info',
+          title: 'Export ' + value,
+          behavior: { sticky: true },
+          actions: [{ type: 'copy', label: 'Copy', value: 'x' }],
+        });
+      send(10);
+      await until(() => cards().length === 1);
+      cards()[0].querySelector('.qa-toggle').click();
+      await sleep(50);
+      const button = cards()[0].querySelector('.fold button');
+      button.focus();
+      send(20);
+      await sleep(100);
+      return [
+        cards()[0].textContent.includes('Export 20'),
+        cards()[0].querySelector('.qa-toggle').ariaExpanded,
+        document.activeElement === button,
+      ];
+    });
+    assert.deepEqual(state, [true, 'true', true]);
+  },
+  async 'the hotkey reaches toasts at every position, and Escape closes them one by one'(page) {
+    await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Fixed', { position: 'top-center', duration: Infinity, dismissible: false });
+      toast('Older', { position: 'top-center', duration: Infinity });
+      toast('Newer', { position: 'top-center', duration: Infinity });
+      await until(() => cards().length === 3);
+      document.querySelector('main').insertAdjacentHTML('beforebegin', '<button id="own">Own</button>');
+      document.querySelector('#own').focus();
+    });
+    const state = () =>
+      page.evaluate(() => [
+        document.activeElement.dataset.place ?? document.activeElement.id,
+        cards().map((el) => el.textContent),
+      ]);
+    await page.keyboard.press('Alt+t');
+    const out = [await state()];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
+      out.push(await state());
+    }
+    assert.deepEqual(out, [
+      ['top-center', ['Newer', 'Older', 'Fixed']],
+      ['top-center', ['Older', 'Fixed']],
+      ['top-center', ['Fixed']],
+      ['top-center', ['Fixed']],
+    ]);
+    // With toasts at two places, the hotkey goes from one to the other.
+    await page.evaluate(async () => {
+      toast('Corner', { duration: Infinity });
+      await until(() => cards().length === 2);
+    });
+    await page.keyboard.press('Alt+t');
+    assert.equal((await state())[0], 'bottom-right');
+    await page.keyboard.press('Alt+t');
+    assert.equal((await state())[0], 'top-center');
+    await page.evaluate(() => toast.dismiss());
+    await page.waitForTimeout(700);
+    assert.equal((await state())[0], 'own');
+  },
+  async 'useFlash updates a message with the same id'(page) {
+    const texts = await page.evaluate(async () => {
+      render(h(Form));
+      await sleep(50);
+      change(createFlash('error', 'Enter a name', { id: 'name' }));
+      await until(() => cards().length === 1);
+      await sleep(20);
+      change(createFlash('success', 'Ready', { id: 'name' }));
+      await sleep(200);
+      return cards().map((el) => el.textContent);
+    });
+    assert.deepEqual(texts, ['✓Ready']);
+  },
   async 'one stack per position, whatever the theme and limit'(page) {
     const rects = await page.evaluate(async () => {
       render(h(GlassToaster));
@@ -1517,6 +1670,36 @@ const tests = {
       return [declined, cards().length, cards()[0].textContent.includes('declined')];
     });
     assert.deepEqual(text, [true, 1, false]);
+  },
+  async 'the answer of an action does not reach the card that replaced its own'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(GlassToaster));
+      await sleep(50);
+      const items = [{ type: 'custom', label: 'Retry', value: 'retry', close: false }];
+      const order = (title) => card(title, { id: 'order', behavior: { sticky: true } }, [{ kind: 'actions', items }]);
+      // The old look fades out over the new one for a moment.
+      const retry = () => cards()[0].querySelector('[title=Retry]:not(.qa-ghost *)');
+      const press = () => retry().click();
+      let runs = 0;
+      const simulate = async () => {
+        runs++;
+        await sleep(300);
+        return 'Retried';
+      };
+      showCard(order('v1'), { simulate });
+      await until(() => cards().length === 1);
+      press();
+      showCard(order('v2'), { simulate });
+      await sleep(50);
+      // The new card does not wait for the old one.
+      const ready = !retry().ariaDisabled;
+      await sleep(500);
+      const quiet = !cards()[0].textContent.includes('Retried');
+      press();
+      const said = await until(() => cards()[0].textContent.includes('Retried'));
+      return [ready, quiet, said, runs];
+    });
+    assert.deepEqual(state, [true, true, true, 2]);
   },
   async 'a mounted element forgets the pointer of its last visit'(page) {
     await page.evaluate(async () => {

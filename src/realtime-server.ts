@@ -190,7 +190,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         };
         const expected = params.get('session');
         if (!owner || (expected !== null && expected !== session(owner))) {
-          if (expected !== null || request.headers.has('last-event-id') || params.has('after'))
+          if (['session', 'after', 'renew'].some((name) => params.has(name)) || request.headers.has('last-event-id'))
             return new Response('event: revoked\ndata: 1\n\n', { headers });
           return new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } });
         }
@@ -239,14 +239,18 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
           }, overlap);
         }
         function error(e: unknown) {
+          // The delay of a rotation would turn an outage into a burst of requests.
+          emit('retry: ' + Math.round(3000 + Math.random() * 1000));
           stop();
           onError(e);
         }
         function emit(text: string) {
           if (!closed) controller.enqueue(encoder.encode(text + '\n\n'));
         }
-        function revoke() {
-          emit('event: revoked\ndata: 1');
+        // This request keeps the cookies of its start. The page may have newer ones by now, or be another device
+        // of the same person, so it asks again. That request decides whether the session is over.
+        function doubt() {
+          emit('event: recheck\ndata: 1');
           stop();
         }
         async function verify() {
@@ -256,7 +260,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
           checking = true;
           try {
             const current = await authorize(request);
-            if (!current || address(current) !== key || session(current) !== version) return revoke();
+            if (!current || address(current) !== key || session(current) !== version) return doubt();
             if ((controller.desiredSize ?? 0) > 0) emit(': keepalive');
           } catch (e) {
             error(e);
@@ -281,7 +285,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
                     const frame = parseFrame(input);
                     check(frame.notification);
                     if (frame.state === 'revoked' && frame.notification === null) {
-                      if (live) return revoke();
+                      if (live) return doubt();
                       // A stored one can be older than this session. Its own check decides.
                       doubted = true;
                       return;

@@ -11,18 +11,26 @@ export function statusIcon(type) {
     h("path", {d, fill, stroke:width ? "currentColor" : "none", strokeWidth:width, strokeLinecap:"round",strokeLinejoin:"round"}));
 }
 export { symbols, safeUrl, execute } from './primitives.mjs';
-export function Quick({ event, instance, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon }) {
+export function Quick({ event, instance, round, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon }) {
   // Following a dialog mounts the card again. What it shows, its time and a running action go on.
   const felt = useContext(Felt),
     [memory] = useState(
       () =>
         (felt?.card?.instance === instance && felt?.card) || {
           instance,
+          round,
           view: { expanded: !!quick.startExpanded, notice: '', busy: false, done: '' },
         },
     );
   if (felt) felt.card = memory;
-  const [{ expanded, notice, busy, done }, render] = useState(memory.view);
+  const [, render] = useState(memory.view);
+  // Another card with the same id keeps the open section and the focus, without the result of the last action.
+  if (memory.round !== round) {
+    memory.round = round;
+    memory.view = { expanded: memory.view.expanded, notice: '', busy: false, done: '' };
+  }
+  // Read here and not from the state, because React can repeat a render that it did not finish.
+  const { expanded, notice, busy, done } = memory.view;
   const put = (change) => memory.render?.((memory.view = { ...memory.view, ...change })),
     setExpanded = (expanded) => put({ expanded });
   const [holding, hold] = useState(false);
@@ -107,18 +115,20 @@ export function Quick({ event, instance, quick, close, simulate, preview = false
   async function run(a) {
     if (memory.view.busy || (a.confirm && !window.confirm(a.label + '?'))) return;
     const card = () => toast.getToasts().find((x) => x.id === event.id),
-      pressed = card();
-    put({ busy: true, notice: '' });
+      pressed = card(),
+      // The answer can come when another card is here.
+      say = (change) => memory.round === round && put(change);
+    say({ busy: true, notice: '' });
     try {
       const message = await (simulate ? simulate(a) : execute(a, event));
       if (a.close !== false || a.type === 'dismiss') {
         // The action can replace this card. The new one stays.
         if (card() === pressed) close();
-      } else put({ notice: message || a.label + ' ✓', done: a.label });
+      } else say({ notice: message || a.label + ' ✓', done: a.label });
     } catch (err) {
-      if (err.name !== 'AbortError') put({ notice: err.message || 'Action unavailable' });
+      if (err.name !== 'AbortError') say({ notice: err.message || 'Action unavailable' });
     } finally {
-      put({ busy: false });
+      say({ busy: false });
     }
   }
   const buttons = (items, layout = quick.layout, labels = quick.labels) =>

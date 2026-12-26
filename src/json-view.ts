@@ -6,7 +6,10 @@ export function mediaURL(source: IconSource) {
     const svg = source.svg.includes('xmlns=')
       ? source.svg
       : source.svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-    url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    url =
+      'data:image/svg+xml;charset=utf-8,' +
+      // Half of an emoji, such as the one that a cut leaves, has no encoding.
+      encodeURIComponent(svg.replace(/\p{Surrogate}/gu, '\ufffd'));
   } else url = source.url;
   return url;
 }

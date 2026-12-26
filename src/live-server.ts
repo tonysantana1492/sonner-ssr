@@ -23,8 +23,10 @@ export function createJob(
   // First sequence that shows the current state. Ticks after it keep the same buttons.
   let opened = latest.seq;
   let pending = false;
+  // An action that did not answer in time. It can still be working, so its outcome is unknown until it settles.
+  let late: { event: string; done: Promise<Frame> } | undefined;
   // Worker updates that arrive while an action is handled. They run in order when it settles.
-  let waiting: { run: () => unknown; tick: boolean }[] = [];
+  let waiting: { run: () => Frame; tick: boolean }[] = [];
   function verify(state: string, doc: NotificationJSON, done: boolean) {
     for (const button of actions(doc)) {
       if (button.type === 'custom') {
@@ -62,7 +64,14 @@ export function createJob(
     );
   }
   function whenIdle(run: () => Frame, tick = false) {
-    if (!pending) return run();
+    if (late)
+      try {
+        return run();
+      } catch (error) {
+        // The worker can be quicker than the answer of the action that started it, so this waits for it.
+        if (latest.done) throw error;
+      }
+    else if (!pending) return run();
     // Only the last of several consecutive ticks matters.
     if (tick && waiting.at(-1)?.tick) waiting.pop();
     waiting.push({ run, tick });
@@ -84,6 +93,26 @@ export function createJob(
       }
     }
     return failures;
+  }
+  async function answer(event: string, handle: (event: string, frame: Frame) => Promise<void>) {
+    pending = true;
+    const { state } = latest;
+    let next: Frame;
+    try {
+      // The sequence that opened this state, so a repeated attempt has the same key.
+      await handle(event, { ...structuredClone(latest), seq: opened });
+      // After the limit, the server can have moved the job by itself.
+      if (latest.state !== state || latest.done) throw Error('Unavailable or stale action');
+      next = send(event);
+    } catch (error) {
+      late = undefined;
+      settle();
+      throw error;
+    }
+    late = undefined;
+    const failures = settle();
+    if (failures.length) throw failures[0];
+    return next;
   }
   function subscribe(fn: (frame: Frame) => void) {
     if (!latest.done) listeners.add(fn);
@@ -172,6 +201,7 @@ export function createJob(
   function check(event: string, seq: number) {
     if (
       pending ||
+      late ||
       latest.done ||
       seq < opened ||
       seq > latest.seq ||
@@ -196,32 +226,38 @@ export function createJob(
       check(event, seq);
       return send(event);
     },
-    /** Without an answer of `handle` in `timeoutMs`, the action fails and the job goes on. */
+    /**
+     * Without an answer of `handle` in `timeoutMs`, the action fails for the person and the job goes on.
+     * The same action waits for that answer again. The others wait until it is known.
+     */
     async dispatch(
       event: string,
       seq: number,
       handle: (event: string, frame: Frame) => Promise<void>,
       timeoutMs = 60_000,
     ) {
-      check(event, seq);
-      pending = true;
-      let next: Frame;
+      if (!late || late.event !== event) check(event, seq);
+      const work = late?.done ?? answer(event, handle);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error('The action timed out')), timeoutMs);
+      const slow = new Promise<never>((_, reject) => {
+        if (timeoutMs <= 2 ** 31 - 1)
+          timer = setTimeout(() => {
+            // It may have settled in the same turn.
+            if (pending) {
+              late = { event, done: work };
+              pending = false;
+              const updates = waiting;
+              waiting = [];
+              for (const { run, tick } of updates) if (!latest.done) whenIdle(run, tick);
+            }
+            reject(Error('The action timed out'));
+          }, timeoutMs);
       });
       try {
-        await Promise.race([handle(event, structuredClone(latest)), late]);
-        next = send(event);
-      } catch (error) {
-        settle();
-        throw error;
+        return await Promise.race([work, slow]);
       } finally {
         clearTimeout(timer);
       }
-      const failures = settle();
-      if (failures.length) throw failures[0];
-      return next;
     },
     progress(value: number) {
       if (!latest.notification) throw Error('Job closed');

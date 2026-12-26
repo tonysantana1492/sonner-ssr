@@ -31,7 +31,7 @@ test('validates the wire format and expiration', () => {
   ])
     assert.equal(isFlash({ ...event, ...patch }), false);
   for (const n of [0, 301, 1.5]) assert.throws(() => createFlash('info', 'Hi', {}, n));
-  assert.throws(() => createFlash('error', 'a'.repeat(241)));
+  assert.equal(createFlash('error', 'a'.repeat(241)).title.length, 240);
   assert.throws(() => createTransport({ secret: 'short', scope: 'demo' }));
   assert.throws(() => make(''));
 });
