@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>9.0 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>9.7 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -184,6 +184,16 @@ It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, po
 - A toast that waits behind the visible ones keeps its whole time, so ten at once take longer to go.
 - Escape closes the toast that has the focus, or the front one when the shortcut has focused the list. Each press of the shortcut goes to the next position with toasts. A loading toast can have a close button.
 - While a menu or a dialog hides the page from screen readers, the toasts stay in sight, below it.
+
+A dialog of Radix or shadcn/ui takes a press on a toast for a press outside, and closes, as with Sonner. To keep it open:
+
+```tsx
+<DialogContent
+  onPointerDownOutside={(event) => {
+    if ((event.target as Element).closest('[data-sonner-toaster]')) event.preventDefault();
+  }}
+>
+```
 
 ## Cards
 
@@ -552,12 +562,12 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **23.2 kB** | **9.0 kB** |
+| **Sonner SSR 2.6.0** | **24.9 kB** | **9.7 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 11.1 kB. The first card loads another 16.6 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.9 kB, cards included. A bundler that writes a single file includes all of it from the start, about 28 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 11.8 kB. The first card loads another 17.1 kB with its styles, after the page. A `Toaster` with `realtime` loads 19.6 kB, cards included. A bundler that writes a single file includes all of it from the start, about 30 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 

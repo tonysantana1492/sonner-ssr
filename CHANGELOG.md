@@ -104,9 +104,14 @@ Realtime and delivery
 - A page without a cursor also learns that its session is over, instead of trying forever.
 - `redisPublisher` sends the newest state when Redis is slower than the job, instead of every step in between.
 - An action that fails after its time limit reaches `onError`.
+- An update without a valid percentage or text is refused where it is sent. One that a page cannot read is reported to `onError` and left out, and no longer cuts that person off from what comes after.
+- When another person signs in on the same page, the cards of the one before go away with every broker, also without a `sessionKey`.
+- The stream checks the session while updates never stop.
+- A page that was opened during an outage tries again when the person comes back to it or the network does. The stream of a live job also notices a connection that went silent.
+- `email` and `resend` repeat the title in the text of a message that has nothing else.
 - A webhook that answers with a redirect counts as a failure. A long message for Discord is cut to its 2,000 characters and keeps the title and the links, and a web push to the 4 kB that push services take.
 - A live action or an approval that ends at a sign-in page fails, instead of counting as done.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 9.0 kB gzip, and a check keeps it under 9.1. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 9.7 kB gzip, and a check keeps it under 9.8. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
@@ -117,6 +122,19 @@ JSON cards
 - `themeNotification` takes the short form of a card too, and a flow can have a `$schema`. The published schemas refuse blank text, as the validator does, and both count characters in the same way, so an emoji is not two.
 - `duration={0}` on the `Toaster` means the default for cards too, as for toasts.
 - The Web Component updates a card in place when `notification` receives a document with the same `id`, keeps its open section, and gives the focus back when a card changes or closes.
+- The Web Component keeps its cards when it moves in the page, does not bring a closed one back, and holds a second press while an action runs, also when its card changes. A wrong `src` or `notification` is a `sonner-error` event and leaves the rest working.
+- A card taller than the screen scrolls inside, also with a finger. A card waits while its details are open.
+- A card that brings its `appearance` keeps it under `toastOptions={{ unstyled: true }}`.
+- A solid button of a card without a design has the contrast of its text in both themes. Icons of one color stay visible in the high contrast of Windows.
+- An icon exported from Figma with a clip path takes the color of the words.
+- `readTheme` reads `hsl(222deg 47% 11%)`, `rgb(17 34 51 / 1)` and the names of colors.
+- The published schemas refuse the addresses and the state names that the validators refuse.
+- A card takes the ids that a toast takes.
+- The glass card is more opaque, so its text can be read over any page. Icons and soft buttons have more contrast in dark cards, and a card has an edge in the high contrast of Windows.
+- A button is as wide as its words need, and long labels no longer break inside a word. `icon: "none"` always shows the label.
+- `readTheme` reads `!important` and the value that `var(--name, value)` brings for when the variable is missing. A long text without colors no longer holds the page.
+- In the Web Component an update stays in its place and keeps the open section, a result stays when `src` changes or goes, and a card that waited gets its whole reading time. The keyboard, or a finger, on one card holds its neighbors.
+- The MCP server says what is wrong with a call, and refuses a design that is too long for a link.
 - The `arrange` prop of the renderer is gone. Each card carries its place.
 
 Next.js and security
@@ -147,15 +165,26 @@ Moving from Sonner
 - `migrate` works in projects without the App Router, removes the import of the stylesheet of Sonner, names the helpers that a Server Action calls and lists each `toast.promise` that your code waits for.
 - `unstyled`, `toast.custom`, `classNames`, `duration: 0`, `icons`, the swipes, the drag with a mouse and the width on phones match Sonner. A callback of `toast.promise` that throws shows the error toast.
 - Components render in Vitest and Jest without `ResizeObserver` or `matchMedia`.
+- More of the API agrees with Sonner: the result of a `promise` whose response is not `ok`, the order of `getToasts`, `useSonner` without the toasts that leave, the description, the icon and the buttons of `toast.custom`, the width of each toast, an empty `id`, and "Close toast" as the name of the close button.
+- `init` recognizes a `Toaster` that loads on demand, has another name or is passed on by a file, several root layouts, `baseUrl` without `paths`, and the secret that Next.js really reads. It keeps Windows line endings and never writes `realtime` twice.
+- `migrate` goes on when an action only reaches a file with a toast, and names that file.
 
 Keyboard, touch and dialogs
 
 - Alt+T reaches the toasts of every position, one after another, and Escape closes the front one. It holds the toasts while the list has the focus. When a toast closes, the focus returns to where it was.
 - Screen readers announce the first toast too, because the live region is there before it. Buttons keep the focus while their action runs.
+- Alt+T also goes through the toasts of every `Toaster`. Escape on a toast leaves the dialog around it open.
+- Toasts stay when the dialog that holds them draws its content again.
+- On a touch screen, a stack that a tap opened waits until it is closed.
+- An agent panel keeps the focus, and what a person typed, while its job goes on. The inbox keeps the focus on its item when another arrives.
+- The focus stays on the same button when a card changes, moves to a dialog or goes to another position, and the toast in use is not pushed out by newer ones. When its button goes away, the focus goes to one that does no harm, or back to where it was.
+- A toast can be used over the dialogs of Headless UI and MUI without closing them.
+- The right button of the mouse no longer opens or drags a card.
+- The close button is at least 24 pixels wide.
 - Touch screens show the close button.
 - A toast that comes back from the queue is not announced again.
 - Toasts have the `z-index` of Sonner, 999999999, above what a page puts on top.
-- `mobileOffset` takes a margin for each side, also with a toast in the center.
+- `mobileOffset` takes a margin for each side, also with a toast in the center. `offset="0"` is a margin of zero.
 - Toasts stay in sight above the modals of React Aria, and below a menu that hides the page from screen readers, as those of MUI do.
 - A toast that takes the id of one that was just swiped away shows on the screen.
 - An update of a card keeps its open section and the focus, and starts without the result of the last action.
