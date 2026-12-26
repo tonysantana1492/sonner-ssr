@@ -317,7 +317,7 @@ await exportJob.progress(60);
 await exportJob.success('Export ready');
 ```
 
-Messages stay in the memory of one process by default. With several replicas use Redis Streams, PostgreSQL or a broker of your own. Email, SMS and push can go out with the same call. [Sessions, tenants, groups and brokers](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/realtime.md) · [Amazon SES and SNS](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/aws.md)
+Messages stay in the memory of one process by default. With several replicas use Redis Streams, PostgreSQL or a broker of your own. On Vercel, follow [this guide](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/vercel.md). Email, SMS and push can go out with the same call. [Sessions, tenants, groups and brokers](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/realtime.md) · [Amazon SES and SNS](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/aws.md)
 
 ### Jobs with buttons
 
