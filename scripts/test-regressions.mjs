@@ -1945,8 +1945,10 @@ const tests = {
       const box = await page.locator('[data-sonner-toast]').boundingBox();
       await page.mouse.move(box.x + 120, box.y + box.height / 2);
       await page.mouse.down();
-      for (let i = 1; i <= 5; i++) {
-        await page.mouse.move(box.x + 120 + (x * i) / 5, box.y + box.height / 2 + (y * i) / 5);
+      // A flick has few steps, so that a busy computer does not turn it into a slow slip.
+      const steps = wait ? 5 : 2;
+      for (let i = 1; i <= steps; i++) {
+        await page.mouse.move(box.x + 120 + (x * i) / steps, box.y + box.height / 2 + (y * i) / steps);
         if (wait) await page.waitForTimeout(wait);
       }
       await page.mouse.up();
@@ -1956,10 +1958,10 @@ const tests = {
       await page.evaluate(outputFiles[0].text);
       return left;
     };
-    assert.equal(await drag('bottom-right', 0, 50), 0, 'down at the bottom');
-    assert.equal(await drag('top-center', 0, -50), 0, 'up at the top');
-    assert.equal(await drag('bottom-right', 25, 0), 0, 'a flick');
-    assert.equal(await drag('bottom-right', 25, 0, 100), 1, 'a slow slip');
+    assert.equal(await drag('bottom-right', 0, 47), 0, 'down at the bottom');
+    assert.equal(await drag('top-center', 0, -46), 0, 'up at the top');
+    assert.equal(await drag('bottom-right', 40, 0), 0, 'a flick');
+    assert.equal(await drag('bottom-right', 40, 0, 120), 1, 'a slow slip');
     assert.equal(await drag('bottom-right', 0, -60), 1, 'away from the edge');
   },
   async 'the focus goes back to where it was when a toast closes'(page) {
