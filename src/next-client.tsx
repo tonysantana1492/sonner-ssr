@@ -1,5 +1,5 @@
 'use client';
-import { usePathname } from 'next/navigation.js';
+import { usePathname } from '#next/navigation';
 import { useReceiver, type ReceiverProps } from './client.js';
 
 // A layout stays mounted between pages. Following the address renders the receiver again, and it looks for messages.

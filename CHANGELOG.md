@@ -86,13 +86,19 @@ Realtime and delivery
 - `webPush(client, subscription, page)` also sends a declarative push message. Browsers that support it show the notification without a service worker, and the others keep working.
 - Add an `sms` adapter for AWS End User Messaging with a maximum price, a lifetime and a trial run. SNS keeps working.
 - The PostgreSQL adapter groups recipients in one transaction, because `NOTIFY` commits them one at a time.
+- `postgresBroker` takes a function that opens its LISTEN connection. It opens another one when it is lost, and the pages receive what was stored meanwhile. Before, a lost connection left them without live messages until the server restarted. With Redis Streams, a message sent while the subscriber reconnects no longer waits for the next one.
+- The streams of `liveRoutes` and `agentRoutes` call `resolve` every 15 seconds and end when it no longer returns the job, for example after a sign-out.
+- An action whose `handle` does not answer in 60 seconds fails, and its job goes on. Before, the job stayed frozen. Change it with `timeoutMs`.
+- A stream closes when `auth` stops answering, and a stalled reader holds 2 MiB at most. An old `invalidate` no longer closes a session that began after it, and a recipient with `tenantId: undefined` throws.
+- PostgreSQL stores texts with characters that its JSON refuses.
+- Discord shows the text of a message without its Markdown, the subject of an email is one line, and webhooks fail after 15 seconds. A webhook with an invalid address throws when you create it, without repeating the address.
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
 - A guide for [realtime on Vercel](docs/vercel.md), with Redis, time limits and costs.
 - `redisPublisher` and `redisSubscriber` require a namespace, such as the environment and the tenant. Before, two applications that shared a Redis and used the same job id read each other.
 - `liveRoutes` and `agentRoutes` report what `handle` throws to `onError`, which is `console.error` by default. Before, the error was lost. A bug in the handler of an agent no longer answers 400.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.2 kB gzip, and a check keeps it under 8.3. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.8 kB gzip, and a check keeps it under 9. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
@@ -103,10 +109,13 @@ JSON cards
 Next.js and security
 
 - Next.js 15 works as well as 16. The package used to refuse to install there.
+- `toast` in a Route Handler builds with Turbopack.
+- A description that does not fit in a cookie is cut, instead of failing after the action did its work.
 - Toasts, cards, `NotificationCenter`, the inbox, the agent panel and the Web Component keep their styles and their place under a strict `style-src`, without an option. Before, they lost both.
 
 Moving from Sonner
 
+- `init`, `migrate` and `doctor` follow the `Toaster` into another package of a workspace and through the `paths` of TypeScript, and stop when they cannot find it. They ignore a `</body>` or a `realtime` that is in a comment or belongs to another component.
 - `npx sonner-ssr migrate` moves the whole project: the `Toaster` of shadcn/ui, components, hooks, dynamic imports and test mocks, inside or outside `src`. Before, it stopped at `components/ui/sonner.tsx`. It changes nothing when a Server Action imports `toast` from `sonner`, and names the file.
 - Cards follow the theme variables of Sonner: `--normal-bg`, `--normal-text`, `--normal-border`, `--border-radius`, `--width`, and `--success-bg`, `--success-text`, `--success-border` and the same for the other types. A shadcn/ui theme works without changes.
 - The receiver of Next.js no longer makes every page dynamic. The browser reads public messages by itself. A `scope`, a `secret` on the receiver or JSON `templates` still need the server.
@@ -116,10 +125,14 @@ Moving from Sonner
 - An action or cancel button without `onClick` closes the toast instead of breaking the page, and `toast.dismiss(null)` closes them all.
 - `theme="light"`, the default, is light on a dark page too.
 - `init` and `doctor` no longer count a `<Toaster />` in a comment or in a text.
+- `migrate` works in projects without the App Router, removes the import of the stylesheet of Sonner, names the helpers that a Server Action calls and lists each `toast.promise` that your code waits for.
+- `unstyled`, `toast.custom`, `classNames`, `duration: 0`, `icons`, the swipes, the drag with a mouse and the width on phones match Sonner. A callback of `toast.promise` that throws shows the error toast.
+- Components render in Vitest and Jest without `ResizeObserver` or `matchMedia`.
 
 Keyboard, touch and dialogs
 
-- Alt+T holds the toasts while the list has the focus.
+- Alt+T holds the toasts while the list has the focus. When a toast closes, the focus returns to where it was.
+- Screen readers announce the first toast too, because the live region is there before it. Buttons keep the focus while their action runs.
 - Touch screens show the close button.
 - Toasts stay in sight above the modals of React Aria.
 - A stack with toasts of different heights no longer raises a `ResizeObserver` error in Safari.

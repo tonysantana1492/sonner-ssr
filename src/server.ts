@@ -1,4 +1,5 @@
-import { redirect, unstable_rethrow } from 'next/navigation.js';
+// Turbopack replaces next/navigation in a Route Handler, but not with the extension that Node.js needs.
+import { redirect, unstable_rethrow } from '#next/navigation';
 import { cookies } from 'next/headers.js';
 import type { Kind, Options } from './core.js';
 import {
@@ -46,7 +47,24 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
     (type: Kind) =>
     async (title: string, { redirect: path, ...settings }: SendOptions = {}) => {
       if (path !== undefined) destination(path);
-      const result = await transport().write(await cookies(), type, title, settings);
+      const target = transport(),
+        jar = await cookies();
+      const write = async (description?: string): Promise<Awaited<ReturnType<typeof target.write>>> => {
+        try {
+          return await target.write(
+            jar,
+            type,
+            title,
+            description === undefined ? settings : { ...settings, description },
+          );
+        } catch (error) {
+          const letters = Array.from(description ?? settings.description ?? '');
+          if (!(error instanceof RangeError) || letters.length < 20) throw error;
+          // The action has done its work by now. A shorter description is better than a failure.
+          return write(letters.slice(0, letters.length * 0.8).join('') + '…');
+        }
+      };
+      const result = await write();
       if (path !== undefined) redirect(path);
       return result;
     };

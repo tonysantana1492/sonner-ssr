@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync, lstatSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { join, dirname, resolve, relative } from 'node:path';
 
 const [command, ...args] = process.argv.slice(2);
@@ -45,7 +46,9 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   const pkg = JSON.parse(read('package.json') || '{}');
   const deps = { ...pkg.devDependencies, ...pkg.dependencies };
   const app = ['app', 'src/app'].find(existsSync);
-  if (!app || !deps.next) stop('Run from a Next.js App Router project root.');
+  // Without the App Router there is no message of the server to receive, and migrate only changes the imports.
+  const plainReact = command === 'migrate' && !!deps.react && (!app || !deps.next);
+  if ((!app || !deps.next) && !plainReact) stop('Run from a Next.js App Router project root.');
   // In a workspace the lockfile and most packages live in a parent folder.
   const parents = ['.'];
   for (let dir = process.cwd(); dir !== dirname(dir); dir = dirname(dir)) parents.push(dirname(dir));
@@ -59,11 +62,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     ['react-dom', 19],
   ]) {
     const version = installed(name) || deps[name];
+    if (name === 'next' && plainReact) continue;
     if (!version || !new RegExp('^[~^]?(' + String(major).replace(' or ', '|') + ')[.]').test(version))
       stop('Check compatibility: expected ' + name + ' ' + major + '.x');
   }
-  const layout = ['tsx', 'jsx', 'js', 'ts'].map((ext) => join(app, 'layout.' + ext)).find(existsSync);
-  if (!layout) stop('No shared layout found. Review route group layouts manually.');
+  const layout = app && ['tsx', 'jsx', 'js', 'ts'].map((ext) => join(app, 'layout.' + ext)).find(existsSync);
+  if (!layout && !plainReact) stop('No shared layout found. Review route group layouts manually.');
   const managers = { pnpm: 'pnpm-lock.yaml', yarn: 'yarn.lock', bun: 'bun.lock', npm: 'package-lock.json' };
   const manager =
     pkg.packageManager?.split('@')[0] ||
@@ -86,11 +90,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         !existsSync(join(file, 'package.json'))
       )
         scan(file, files);
-      if (item.isFile() && /\.[cm]?[jt]sx?$/.test(file)) files.push(file);
+      // A larger one is generated.
+      if (item.isFile() && /\.[cm]?[jt]sx?$/.test(file) && lstatSync(file).size < 262144) files.push(file);
     }
     return files;
   }
-  const files = scan(app);
+  const files = plainReact ? [] : scan(app);
   // What 2.5 called it, and what it is called now.
   const oldEntries = {
     ...Object.fromEntries(
@@ -146,42 +151,98 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       quote ? hit : hit.replace(/[^\n]/g, ' '),
     );
   const parsed = (file) => plain(content(file));
-  const external = [];
-  // sonner-ssr has every name of Sonner, so only the package name changes. The wrapper of shadcn/ui, hooks
-  // and tests live outside the app folder. On the server the toast is another one, with its own import.
-  if (command === 'migrate')
-    for (const file of scan('.')) {
-      const code = read(file);
-      const updated = code.replace(
-        /(\bfrom\s*|\bimport\s*\(?\s*|\b(?:require|mock)\s*\(\s*)(['"])sonner\2/g,
-        '$1$2sonner-ssr$2',
-      );
-      if (updated === code) continue;
-      // A file of actions, or a component with an action inside that imports the toast.
-      const action =
-        /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use server['"]/.test(code) ||
-        (/^\s*['"]use server['"]/m.test(code) && /\{[^}]*\btoast\b[^}]*\}\s*from\s*['"]sonner['"]/.test(code));
-      if (action) external.push(file);
-      else migrations.set(file, updated);
+  // The paths of TypeScript, such as { '@acme/ui/*': ['../../packages/ui/src/*'] }.
+  const aliases = [];
+  for (const file of ['tsconfig.json', 'jsconfig.json'].filter(existsSync)) {
+    try {
+      const { baseUrl = '.', paths = {} } = JSON.parse(plain(read(file)).replace(/,(\s*[}\]])/g, '$1')).compilerOptions;
+      for (const [name, targets] of Object.entries(paths))
+        aliases.push([name.split('*'), targets.map((target) => resolve(baseUrl, target))]);
+    } catch {
+      // A file that extends another one, or that we cannot read, adds no paths.
     }
-  if (external.length)
-    stop(
-      'No files changed. Server Actions send toasts with sonner-ssr/server. Change the import from sonner in ' +
-        external.join(', '),
-    );
-  // Follow './x', '../x' and the usual '@/x' to a file of this project.
+  }
+  const ends = ['.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js', ''];
+  // Follow './x', the usual '@/x', a path of TypeScript or another package of the workspace to its file.
   function source(file, from) {
     const bases = from.startsWith('.')
       ? [resolve(dirname(file), from)]
       : /^[@~]\//.test(from)
         ? ['', 'src'].map((dir) => resolve(dir, from.slice(2)))
         : [];
-    return bases
-      .flatMap((base) =>
-        ['.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js'].map((end) => base + end),
-      )
+    for (const [[head, tail], targets] of aliases)
+      if (tail === undefined ? from === head : from.startsWith(head) && from.endsWith(tail))
+        for (const target of targets)
+          bases.push(target.replace('*', () => from.slice(head.length, from.length - (tail?.length ?? 0))));
+    const found = bases
+      .flatMap((base) => ends.map((end) => base + end))
       .map((path) => relative('', path))
-      .find(existsSync);
+      .find((path) => existsSync(path) && !lstatSync(path).isDirectory());
+    if (found || from.startsWith('.')) return found;
+    try {
+      const path = createRequire(resolve(file)).resolve(from);
+      // What the project installs is not its own code.
+      if (/\.[cm]?[jt]sx?$/.test(path) && !/[\\/]node_modules[\\/]/.test(path)) return relative('', path);
+    } catch {
+      // Not a package that this project can load.
+    }
+  }
+  const external = [],
+    rejecting = [];
+  // sonner-ssr has every name of Sonner, so only the package name changes. The wrapper of shadcn/ui, hooks
+  // and tests live outside the app folder. On the server the toast is another one, with its own import.
+  if (command === 'migrate') {
+    // Files of actions, components with an action inside that import the toast, and the helpers that they call.
+    const server = new Set();
+    const mark = (file) => {
+      if (!file || server.has(file) || /^\s*['"]use client['"]/.test(parsed(file))) return;
+      server.add(file);
+      for (const [, from] of parsed(file).matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)) mark(source(file, from));
+    };
+    for (const file of scan('.')) {
+      const code = parsed(file);
+      if (/^\s*['"]use server['"]/.test(code)) mark(file);
+      else if (/^\s*['"]use server['"]/m.test(code) && /\{[^}]*\btoast\b[^}]*\}\s*from\s*['"]sonner['"]/.test(code))
+        server.add(file);
+      for (const hit of code.matchAll(/(?:\bawait|\breturn|=>)\s*toast\.promise\s*\(/g))
+        rejecting.push(file + ':' + code.slice(0, hit.index).split('\n').length);
+    }
+    for (const file of scan('.')) {
+      const code = read(file);
+      const updated = code
+        .replace(/^[ \t]*import\s*['"]sonner\/dist\/styles\.css['"];?[ \t]*\r?\n?/gm, '')
+        .replace(/(\bfrom\s*|\bimport\s*\(?\s*|\b(?:require|mock)\s*\(\s*)(['"])sonner\2/g, '$1$2sonner-ssr$2');
+      if (updated === code) continue;
+      if (server.has(file)) external.push(file);
+      else migrations.set(file, updated);
+    }
+  }
+  if (external.length)
+    stop(
+      'No files changed. Server Actions send toasts with sonner-ssr/server. Change the import from sonner in ' +
+        external.join(', '),
+    );
+  if (rejecting.length)
+    console.log('Review toast.promise. It returns the result, and rejects when the operation fails:', ...rejecting);
+  const target = 'sonner-ssr@' + JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  const needsInstall = !deps['sonner-ssr'] || !current();
+  function install() {
+    const result = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', target], {
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+    });
+    if (result.status !== 0 || !current())
+      stop('The installed package does not have the entries of this version. Check the registry version.');
+  }
+  if (plainReact) {
+    for (const file of migrations.keys()) console.log('Update client imports:', file);
+    if (needsInstall) console.log(manager, manager === 'npm' ? 'install' : 'add', target);
+    if (!dry) {
+      if (needsInstall) install();
+      for (const [file, code] of migrations) writeFileSync(file, code);
+      console.log('Ready. Your Toaster stays where it is.');
+    }
+    process.exit(0);
   }
   /** The local names of a file, and where each one comes from. */
   function imports(code) {
@@ -240,6 +301,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     toasters = [],
     legacy = [],
     redirects = [],
+    unknown = [],
     bare = new Set();
   for (const file of files) {
     const code = parsed(file);
@@ -268,8 +330,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         if (kind) mounts.set(local, kind === 'next' ? receivers : toasters);
         // A Toaster of another library does not show our messages.
         else if (local === 'Toaster' && (inner || !/^[@~#.]/.test(from))) mounts.delete(local);
-        else if (local === 'Toaster')
-          console.warn('Check that Toaster from', from, 'renders the one of sonner-ssr:', file);
+        else if (local === 'Toaster') unknown.push(from + ' in ' + file);
       }
     }
     for (const hit of code.matchAll(/<([A-Za-z_$][\w$]*)(?=[\s/>])|self\.__toasts\b|\bredirect\s*\(/g)) {
@@ -290,7 +351,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   }
   const page = content(layout);
   for (const file of migrations.keys()) console.log('Update client imports:', file);
-  const envFiles = ['.env.local', '.env'];
+  const envFiles = ['.env.local', '.env.development.local', '.env.development', '.env'];
   const key =
     process.env.SONNER_SSR_SECRET ??
     envFiles
@@ -298,8 +359,6 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .find((value) => value !== undefined);
   const valid = key !== undefined && Buffer.byteLength(key.trim().replace(/^['"]|['"]$/g, '')) >= 32;
   const version = installed('sonner-ssr');
-  const target = 'sonner-ssr@' + JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  const needsInstall = !deps['sonner-ssr'] || !current();
   console.log('Next.js App Router ·', manager, '·', layout);
   console.log(
     'sonner-ssr',
@@ -315,6 +374,18 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       'FlashReceiver shows nothing alone. Mount Toaster from sonner-ssr too, or only the one from sonner-ssr/next.',
     );
   if (receivers.length > 1) console.warn('Possible duplicate receivers:', ...receivers);
+  if (unknown.length)
+    stop(
+      'Cannot find the file behind the Toaster of ' +
+        unknown.join(', ') +
+        '. Check that it renders the Toaster of sonner-ssr, and import it by a path that this project resolves.',
+    );
+  // The rest of the project is already moved at this point.
+  if (command === 'migrate' && external.length)
+    stop(
+      'No files changed. Outside this project, change the import of sonner to sonner-ssr first in ' +
+        [...new Set(external)].join(', '),
+    );
   if (external.length)
     stop(
       'Run npx sonner-ssr migrate to move this project from Sonner. It is still used in ' +
@@ -331,7 +402,21 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     read(config).includes('defineConfig') &&
     !/auth\s*\([^)]*\)\s*\{\s*(?:\/\/[^\n]*\n\s*)?return null;?\s*\}/.test(read(config));
   const hasRoute = read(route).includes('GET');
-  const hasReceiver = /<[\w$]+\b[^>]*\srealtime(?=[\s=/>])/.test(page);
+  /** Whether the Toaster of a file has `realtime`, there or in the wrapper that it mounts. */
+  function connected(file, seen = new Set()) {
+    if (!file || seen.has(file)) return false;
+    seen.add(file);
+    const code = parsed(file);
+    return imports(code).some(({ name, local, from }) => {
+      if (!mounted(code, local)) return false;
+      const ours = name === 'Toaster' && /^sonner-ssr(\/next)?$/.test(from);
+      const inner = ours ? undefined : origin(source(file, from), name);
+      if (!ours && !renders(inner)) return false;
+      const tag = '<' + local.replaceAll('$', '\\$') + '(?=\\s)(?:=>|[^>])*?\\srealtime(?=[\\s=/>])';
+      return new RegExp(tag).test(code) || connected(inner, seen);
+    });
+  }
+  const hasReceiver = connected(layout);
   const checkRealtime = realtime || hasReceiver || existsSync(route);
   if (command === 'doctor' && checkRealtime) {
     console.log('Realtime package:', current() ? 'available' : 'missing');
@@ -386,7 +471,8 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       const local = component === 'Toaster' && /\bToaster\b/.test(code) ? 'SonnerToaster' : component;
       if (
         /^\s*['"]use (?:client|cache\b)/m.test(code) ||
-        page.split('</body>').length !== 2 ||
+        code.split('</body>').length !== 2 ||
+        /<body\b[^>]*\schildren\s*=/.test(code) ||
         toasters.some((path) => !path.startsWith(layout + ':')) ||
         new RegExp('\\b' + local + '\\b').test(code)
       )
@@ -394,16 +480,24 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
           'Review this layout manually. Mount Toaster from sonner-ssr/next in a shared server layout, or FlashReceiver next to the existing Toaster.',
         );
       console.log('Add', component, 'before </body> in', layout);
+      // After the comments that open the file, such as @ts-nocheck.
+      const top = code.search(/\S/);
       updated =
+        page.slice(0, top) +
         `import { ${component === local ? local : component + ' as ' + local} } from 'sonner-ssr/next';\n` +
-        page.replace('</body>', '<' + local + ' />\n</body>');
+        page.slice(top, code.indexOf('</body>')) +
+        '<' +
+        local +
+        ' />\n' +
+        page.slice(code.indexOf('</body>'));
     }
     const additions = new Map();
     if (realtime) {
       if (!hasReceiver) {
         const candidates = [];
-        for (const { name, local, from } of imports(updated)) {
-          if (!mounted(updated, local)) continue;
+        const visible = plain(updated);
+        for (const { name, local, from } of imports(visible)) {
+          if (!mounted(visible, local)) continue;
           if (name !== 'Toaster' || !/^sonner-ssr(\/next)?$/.test(from)) {
             const wrapper = origin(source(layout, from), name);
             if (!renders(wrapper)) continue;
@@ -417,7 +511,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
             );
             if (!passes) stop('No files changed. Pass the props of Toaster on, or add realtime to it, in ' + wrapper);
           }
-          for (const match of updated.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g'))) candidates.push(match);
+          for (const match of visible.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g'))) candidates.push(match);
         }
         if (candidates.length !== 1)
           stop('Enable realtime on one Toaster of sonner-ssr in the shared layout. No files changed.');
@@ -474,20 +568,17 @@ export const GET = notifications.GET;
         manager === 'npm' ? 'uninstall' : 'remove',
         'sonner',
       );
-    if (key === undefined) console.log('Generate private SONNER_SSR_SECRET in .env.local and exclude it from Git');
+    if (key === undefined) {
+      console.log('Generate private SONNER_SSR_SECRET in .env.local and exclude it from Git');
+      if (read('.env.production').includes('SONNER_SSR_SECRET'))
+        console.log('Your server keeps the one of .env.production. On this computer .env.local wins over it.');
+    }
     if (!dry) {
       for (const file of [layout, '.gitignore', '.env.local'])
         if (existsSync(file) && lstatSync(file).isSymbolicLink()) stop('Review symlink ' + file);
       if (key === undefined && spawnSync('git', ['ls-files', '--error-unmatch', '.env.local']).status === 0)
         stop('Untrack .env.local before generating a secret.');
-      if (needsInstall) {
-        const result = spawnSync(manager, [manager === 'npm' ? 'install' : 'add', target], {
-          stdio: 'inherit',
-          shell: process.platform === 'win32',
-        });
-        if (result.status !== 0 || !current())
-          stop('The installed package does not have the entries of this version. Check the registry version.');
-      }
+      if (needsInstall) install();
       for (const [path, content] of additions) {
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, content, { flag: 'wx' });

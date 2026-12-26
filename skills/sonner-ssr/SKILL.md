@@ -255,7 +255,8 @@ The owner can draw it and paste you the JSON: https://tonysantana1492.github.io/
 | `toast from 'sonner-ssr' runs in the browser` | Server code imports it from `sonner-ssr/server` |
 | Nothing after the redirect | No `await`, no secret, two receivers, or more than 30 seconds passed |
 | It shows only after a reload | The page was not rendered again: call `router.refresh()` |
-| `toast.send` returns `null` | The cookies are full: 2,300 bytes for one message, 6 waiting. Use `toast.template` with small variables |
+| `toast.send` returns `null` | The cookies are full: 6 messages, or 3,200 bytes, already wait |
+| `toast.send` throws `Design too large for a cookie` or `Notification exceeds 2300 bytes` | The card does not fit. Use `toast.template` with small variables |
 | A button in a live card does nothing, and the route answers 403 | `APP_ORIGIN` is missing, or is not the address in the browser |
 | A button answers 409 | `handle` threw, and the error is in the log of the server, or the card had already changed |
 | The live card does not move | A proxy holds the stream back. Turn off buffering for that route |

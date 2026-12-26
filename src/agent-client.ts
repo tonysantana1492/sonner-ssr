@@ -179,7 +179,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
         status.textContent = '';
         const buttons = footer.querySelectorAll('button');
         buttons.forEach((b) => {
-          b.disabled = true;
+          b.ariaDisabled = 'true';
         });
         try {
           await send({ id: f.id, seq: f.seq, event, answers: event === 'approve' || event === 'submit' ? read() : {} });
@@ -188,7 +188,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
         } finally {
           busy = false;
           buttons.forEach((b) => {
-            b.disabled = false;
+            b.ariaDisabled = null;
           });
         }
       }

@@ -133,7 +133,8 @@ export function Quick({ event, instance, quick, close, simulate, preview = false
             type: 'button',
             title: a.label,
             'aria-label': a.label,
-            disabled: busy,
+            // A disabled button loses the focus. While it works, run() ignores more presses.
+            'aria-disabled': busy || undefined,
             'data-done': done === a.label ? '' : undefined,
             className: 'qa-' + (a.variant || 'plain'),
             style: { '--qa-color': a.color || undefined },

@@ -1,6 +1,6 @@
 import { parseAgent, agentFlow, validateAnswers, type Answers } from './agent.js';
 import { parseNotification } from './json.js';
-import { createJob } from './live-server.js';
+import { createJob, openStream } from './live-server.js';
 import { readCommand } from './body.js';
 import { type Frame, validName } from './flow.js';
 
@@ -22,12 +22,16 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
     snapshot: job.snapshot,
     stream: job.stream,
     subscribe: job.subscribe,
-    async respond(command: Command, handle: (event: string, answers: Answers, frame: Frame) => Promise<void>) {
+    async respond(
+      command: Command,
+      handle: (event: string, answers: Answers, frame: Frame) => Promise<void>,
+      timeoutMs?: number,
+    ) {
       if (!command || command.id !== id || !validName(command.event) || !Number.isSafeInteger(command.seq))
         throw TypeError('Invalid action');
       const fields = ['submit', 'approve'].includes(command.event) ? design.fields : [];
       const answers = validateAnswers(fields, command.answers === undefined ? {} : command.answers);
-      return job.dispatch(command.event, command.seq, (event, frame) => handle(event, answers, frame));
+      return job.dispatch(command.event, command.seq, (event, frame) => handle(event, answers, frame), timeoutMs);
     },
     progress(value: number) {
       if (job.snapshot().state !== 'running') throw Error('Not running');
@@ -65,13 +69,12 @@ export function agentRoutes(options: {
   handle: (request: Request, event: string, answers: Answers, frame: Frame) => Promise<void>;
   /** What `handle` throws, `console.error` by default. The browser only learns that the action failed. */
   onError?: (error: unknown) => void;
+  /** Longest wait for `handle`, 60 seconds by default. Its button fails after this. */
+  timeoutMs?: number;
 }) {
   const { onError = console.error } = options;
   return {
-    async GET(request: Request) {
-      const job = await options.resolve(request);
-      return job?.stream(request.signal) ?? new Response(null, { status: 404 });
-    },
+    GET: (request: Request) => openStream(request, options.resolve, onError),
     async POST(request: Request) {
       if (request.headers.get('origin') !== options.origin) return new Response(null, { status: 403 });
       if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')
@@ -83,10 +86,11 @@ export function agentRoutes(options: {
       // Before this, an error means a bad request or a click that came too late.
       let handled = false;
       try {
-        await job.respond(body.command as Command, (event, answers, frame) => {
+        const run = (event: string, answers: Answers, frame: Frame) => {
           handled = true;
           return options.handle(request, event, answers, frame);
-        });
+        };
+        await job.respond(body.command as Command, run, options.timeoutMs);
         return new Response(null, { status: 204 });
       } catch (error) {
         if (handled) {

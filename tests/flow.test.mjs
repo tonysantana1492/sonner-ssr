@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { designFlow, flowPrompt, flowTemplate, parseFlow, parseFrame } from 'sonner-ssr/json';
+import { agentRoutes, agentTemplate, createAgentJob } from 'sonner-ssr/agent';
 import { createJob, live, liveRoutes } from 'sonner-ssr/realtime';
 import { createNotifier, email, push } from 'sonner-ssr/channels';
 import { toast } from 'sonner-ssr';
@@ -223,4 +224,80 @@ test('channel webhooks deliver the expected payloads and isolate HTTP failures',
   assert.match(calls.get('/slack').text, /Download \/report.pdf/);
   assert.equal(calls.get('/discord').content, calls.get('/slack').text);
   assert.deepEqual(calls.get('/discord').allowed_mentions.parse, []);
+});
+
+test('a job stream ends when its reader loses the access', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const settle = () => new Promise((done) => setImmediate(done));
+  for (const [job, routesFor] of [
+    [live('Report'), (options) => liveRoutes(options)],
+    [createAgentJob(agentTemplate(), 'deploy'), (options) => agentRoutes({ ...options, origin: 'https://app.test' })],
+  ]) {
+    let access = async () => job;
+    const failures = [];
+    const routes = routesFor({
+      resolve: () => access(),
+      handle: async () => {},
+      onError: (e) => failures.push(e.message),
+    });
+    const open = async () => (await routes.GET(new Request('https://app.test'))).body.getReader();
+    const ends = async (reader) => {
+      t.mock.timers.tick(15000);
+      await settle();
+      // A keepalive can be waiting before the end.
+      for (let i = 0; i < 4; i++) {
+        const next = await Promise.race([reader.read(), settle().then(settle)]);
+        if (!next) return false;
+        if (next.done) return true;
+      }
+    };
+    const reader = await open();
+    await reader.read();
+    assert.equal(await ends(reader), false);
+    // Signed out, or another job in its place.
+    access = async () => null;
+    assert.equal(await ends(reader), true);
+    access = async () => job;
+    const second = await open();
+    access = async () => live('Another');
+    assert.equal(await ends(second), true);
+    access = async () => job;
+    const third = await open();
+    access = async () => {
+      throw Error('no database');
+    };
+    assert.equal(await ends(third), true);
+    assert.deepEqual(failures, ['no database']);
+    // An answer that never comes does not keep the stream open.
+    access = async () => job;
+    const fourth = await open();
+    access = () => new Promise(() => {});
+    assert.equal(await ends(fourth), false);
+    assert.equal(await ends(fourth), true);
+  }
+});
+
+test('a handler that never answers gives its job back', async () => {
+  const job = createJob(flowTemplate('approval'));
+  const { id } = job.snapshot();
+  const errors = [];
+  const { GET, POST } = liveRoutes({
+    resolve: async () => job,
+    handle: () => new Promise(() => {}),
+    onError: (error) => errors.push(error.message),
+    timeoutMs: 20,
+  });
+  const answer = POST(
+    new Request('https://app.test', {
+      method: 'POST',
+      headers: { origin: 'https://app.test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, event: 'accept', seq: 1 }),
+    }),
+  );
+  await new Promise((done) => setTimeout(done, 5));
+  job.dismiss();
+  assert.equal((await answer).status, 409);
+  assert.deepEqual(errors, ['The action timed out']);
+  assert.equal(job.snapshot().done, true);
+  assert.equal((await GET(new Request('https://app.test', { method: 'HEAD' }))).body, null);
 });

@@ -83,12 +83,27 @@
 
   margin: 0;
   box-sizing: border-box;
-  display: flex;
-  align-items: center;
   position: relative;
-  gap: 12px;
   pointer-events: auto;
   overflow-wrap: anywhere;
+}
+.ssr-native > li:not([data-own]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* Your own JSX and unstyled toasts are as wide as what they hold, and sit on the edge of the stack. */
+.ssr-native[data-x-position='right'] > li[data-own] {
+  justify-self: right;
+}
+.ssr-native[data-x-position='left'] > li[data-own] {
+  justify-self: left;
+}
+.ssr-native[data-x-position='center'] > li[data-own] {
+  justify-self: center;
+}
+.ssr-live {
+  position: absolute;
 }
 /* A theme can set the radius for these cards. One of the page itself is not meant for them. */
 :where(.ssr-native) {
@@ -118,27 +133,32 @@
   background: color-mix(in srgb, var(--ssr-ink) 10%, transparent);
   color: inherit;
 }
-.ssr-native [data-content] {
+.ssr-native :where(li:not([data-own])) [data-content] {
   min-width: 0;
   flex: 1;
 }
-.ssr-native [data-title] {
+.ssr-native :where(li:not([data-own])) [data-title] {
   font-weight: 600;
 }
-.ssr-native [data-description] {
+.ssr-native :where(li:not([data-own])) [data-description] {
   opacity: 0.78;
   font-size: 13px;
 }
-.ssr-native [data-icon] {
+.ssr-native :where(li:not([data-own])) [data-icon] {
   flex: none;
   display: grid;
   place-items: center;
   font-weight: 600;
   font-size: 18px;
 }
-.ssr-native [data-icon] svg {
-  width: 22px;
-  height: 22px;
+.ssr-native [data-cross] {
+  width: 18px;
+  border-radius: 50%;
+  background: var(--status);
+  color: Canvas;
+  font-size: 15px;
+  line-height: 18px;
+  text-align: center;
 }
 .ssr-native > li[data-invert='true'] {
   --ssr-bg: Canvas;
@@ -178,7 +198,7 @@
 .ssr-native [data-styled='true'][data-rich-colors='true'] [data-icon] {
   color: var(--ssr-tint-ink, var(--status));
 }
-.ssr-native [data-close-button] {
+.ssr-native :where(li:not([data-own])) [data-close-button] {
   order: var(--close-order);
   border: 0;
   background: none;
@@ -190,6 +210,24 @@
   .ssr-native {
     --edge: var(--mobile);
     --v: var(--mobile-y);
+  }
+  .ssr-native[data-x-position] {
+    left: var(--edge);
+    right: var(--edge);
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+  .ssr-native[data-x-position] > li[data-own] {
+    justify-self: stretch;
+  }
+  /* The buttons go below when the words would not fit beside them. */
+  .ssr-native [data-styled='true'] {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .ssr-native [data-styled='true'] [data-content] {
+    flex: 1 1 9rem;
   }
 }
 /* Start one card height beyond the anchor. The resting transform belongs
@@ -230,7 +268,7 @@
 }
 /* A finger cannot hover, so a touch screen always shows it. */
 @media (hover: hover) {
-  .ssr-native[data-close='hover'] li:not(:hover) [data-close-button]:not(:focus-visible) {
+  .ssr-native[data-close='hover'] li:not(:hover, [data-own]) [data-close-button]:not(:focus-visible) {
     opacity: 0;
     pointer-events: none;
   }
@@ -266,9 +304,7 @@
   transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
   pointer-events: none;
 }
-.ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within)
-  > li[data-back='true']
-  > * {
+.ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] > * {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {

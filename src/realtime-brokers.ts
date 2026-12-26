@@ -124,6 +124,7 @@ export function memoryBroker({ limit = 64, ttlMs = 120_000, maxBytes = 8 * 1024 
 type Subscriber = {
   subscribe(channel: string, listener: (value: string) => void): Promise<unknown>;
   unsubscribe(channel: string, listener: (value: string) => void): Promise<unknown>;
+  on?(event: 'ready', listener: () => void): unknown;
 };
 export function redisBroker(
   publisher: { publish(channel: string, value: string): Promise<unknown> },
@@ -217,6 +218,12 @@ export function redisStreamsBroker(
   subscriber: Subscriber,
   namespace = 'default',
 ): RealtimeBroker {
+  // A wake-up sent while the subscriber was away is lost, but its frame is stored. node-redis emits
+  // 'ready' once it has subscribed again.
+  const wakes = new Set<() => void>();
+  subscriber.on?.('ready', () => {
+    for (const wake of wakes) wake();
+  });
   // Each entry names the one before it. The last id outlives the stream, in the same cluster slot.
   const last = (key: string) => '{' + key + '}:last';
   const append = `local id=redis.call('XADD',KEYS[1],'MAXLEN',128,'*','frame',ARGV[1],'prev',redis.call('GET',KEYS[2]) or '0')
@@ -233,7 +240,7 @@ return id`;
       const command =
         cursor === undefined
           ? ['XREVRANGE', key, '+', '-', 'COUNT', '1']
-          : ['XRANGE', key, /^\d+-\d+$/.test(cursor) ? cursor : '-', '+'];
+          : ['XRANGE', key, /^\d{1,19}-\d{1,19}$/.test(cursor) ? cursor : '-', '+'];
       const load = async () => (await client.sendCommand(command)) as [string, string[]][];
       let rows = await load(),
         base = '0';
@@ -249,7 +256,9 @@ return id`;
     },
     async (key, wake) => {
       await subscriber.subscribe(key, wake);
+      wakes.add(wake);
       return async () => {
+        wakes.delete(wake);
         await subscriber.unsubscribe(key, wake);
       };
     },
@@ -264,6 +273,9 @@ export const postgresSchema = `CREATE TABLE IF NOT EXISTS sonner_realtime (
 )`;
 type Stored = Entry & { prev?: string | null };
 const batchSize = 500;
+// jsonb refuses a zero character and half of a surrogate pair.
+const storable = (_: string, value: unknown) =>
+  typeof value === 'string' ? value.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\uFFFD') : value;
 // NOTIFY holds a database-wide lock until its transaction is on disk, so one transaction per recipient
 // queues the whole server. Updates that arrive during a write leave together in the next one.
 function batched(write: (batch: string) => Promise<unknown>) {
@@ -314,27 +326,89 @@ function batched(write: (batch: string) => Promise<unknown>) {
   }
   return (key: string, frame: Frame) =>
     new Promise<void>((resolve, reject) => {
-      queue.push({ key, cursor: crypto.randomUUID(), frame: JSON.stringify(frame), resolve, reject });
+      queue.push({ key, cursor: crypto.randomUUID(), frame: JSON.stringify(frame, storable), resolve, reject });
       if (busy) return;
       busy = true;
       void drain();
     });
 }
+type Notice = { channel: string; payload?: string };
+type PostgresListener = {
+  query(sql: string): Promise<unknown>;
+  on(event: 'notification', listener: (event: Notice) => void): unknown;
+  on(event: 'error', listener: (error: Error) => void): unknown;
+  on(event: 'end', listener: () => void): unknown;
+  end(): Promise<unknown>;
+};
+/** `connect` opens a dedicated connection. The broker owns it, and calls `connect` again when it is lost. */
 export async function postgresBroker(
   db: { query(sql: string, params: string[]): Promise<{ rows: { events: Stored[]; tail?: string | null }[] }> },
-  connection: {
-    query(sql: string): Promise<unknown>;
-    on(event: 'notification', fn: (event: { channel: string; payload?: string }) => void): unknown;
-    removeListener(event: 'notification', fn: (event: { channel: string; payload?: string }) => void): unknown;
-  },
+  connect: () => Promise<PostgresListener>,
   namespace = 'default',
+  onError: (error: unknown) => void = console.error,
 ) {
+  if (typeof connect !== 'function') throw TypeError('Pass a function that opens the LISTEN connection');
   const handlers = new Map<string, Set<() => void>>();
-  const receive = ({ channel, payload }: { channel: string; payload?: string }) => {
-    if (channel === 'sonner_realtime' && payload) for (const wake of handlers.get(payload) ?? []) wake();
-  };
-  await connection.query('LISTEN sonner_realtime');
-  connection.on('notification', receive);
+  let current: PostgresListener | undefined,
+    timer: ReturnType<typeof setTimeout> | undefined,
+    closed = false,
+    told = '';
+  // An outage fails again with each attempt. Each reason is reported once.
+  function report(error: unknown) {
+    const reason = String(error);
+    if (told !== reason) onError(error);
+    told = reason;
+  }
+  function end(connection: PostgresListener) {
+    void Promise.resolve()
+      .then(() => connection.end())
+      .catch(() => {});
+  }
+  async function listen() {
+    const connection = await connect();
+    let lost = false;
+    // node-postgres emits both events for one loss, and kills the process if nobody listens to 'error'.
+    const drop = (error: unknown = Error('The LISTEN connection of PostgreSQL ended')) => {
+      if (lost) return;
+      lost = true;
+      if (current !== connection) return;
+      current = undefined;
+      end(connection);
+      if (closed) return;
+      report(error);
+      retry(100);
+    };
+    connection.on('error', drop);
+    connection.on('end', () => drop());
+    connection.on('notification', ({ channel, payload }) => {
+      if (!lost && channel === 'sonner_realtime' && payload) for (const wake of handlers.get(payload) ?? []) wake();
+    });
+    try {
+      await connection.query('LISTEN sonner_realtime');
+      if (lost) throw Error('The LISTEN connection of PostgreSQL ended');
+    } catch (error) {
+      lost = true;
+      end(connection);
+      throw error;
+    }
+    if (closed) return end(connection);
+    current = connection;
+    told = '';
+  }
+  function retry(delay: number) {
+    timer = setTimeout(async () => {
+      try {
+        await listen();
+        // What arrived meanwhile is stored.
+        for (const wakes of handlers.values()) for (const wake of wakes) wake();
+      } catch (error) {
+        if (closed) return;
+        report(error);
+        retry(Math.min(delay * 2, 5000));
+      }
+    }, delay);
+  }
+  await listen();
   const broker = journalBroker(
     'postgres:' + namespace,
     // Every process locks the rows in the same order, so two groups cannot block each other.
@@ -378,9 +452,10 @@ export async function postgresBroker(
     ...broker,
     concurrency: batchSize,
     async close() {
-      connection.removeListener('notification', receive);
-      await connection.query('UNLISTEN sonner_realtime');
+      closed = true;
+      clearTimeout(timer);
       handlers.clear();
+      await current?.end();
     },
   };
 }

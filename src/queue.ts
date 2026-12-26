@@ -112,7 +112,9 @@ export function createQueue({ scope, persist = false, delay = 350, deliver = sho
   }
   async function flush() {
     if (disposed || !navigator.onLine) return;
-    const deferred = () => document.hidden || document.activeElement?.matches('input,textarea,[contenteditable=true]');
+    const typing =
+      'input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset]),textarea,[contenteditable=true]';
+    const deferred = () => document.hidden || document.activeElement?.matches(typing);
     for (const [id, entry] of [...pending].sort((a, b) => Number(b[1].critical) - Number(a[1].critical))) {
       if (!entry.critical && deferred()) continue;
       const send = async () => {

@@ -39,7 +39,7 @@ test('the Web Component entry has its types', () => {
 });
 test('the root entry explains itself in server code', async () => {
   assert.equal(published['.']['react-server'], './dist/index.server.js');
-  assert.deepEqual(Object.keys(published['.']), ['types', 'react-server', 'import']);
+  assert.deepEqual(Object.keys(published['.']), ['types', 'react-server', 'import', 'default']);
   const browser = await import('../dist/index.js');
   const { Toaster, createFlash, toast, FlashReceiver, ...guards } = await import('../dist/index.server.js');
   assert.deepEqual(

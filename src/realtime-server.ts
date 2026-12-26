@@ -28,6 +28,9 @@ export type RealtimeOptions = {
 function address(value: Identity) {
   if (typeof value === 'string') return 'u:' + recipientKey(value);
   const user = recipientKey(value.userId);
+  // Without this, a tenant that is missing by mistake would reach the user of the same id without a tenant.
+  if ('tenantId' in value && value.tenantId === undefined)
+    throw TypeError('tenantId is undefined. Leave it out if the application has no tenants');
   return value.tenantId === undefined ? 'u:' + user : 't:' + JSON.stringify([recipientKey(value.tenantId), user]);
 }
 function session(value: Identity) {
@@ -38,6 +41,8 @@ function check(doc: NotificationJSON | null) {
     throw TypeError('Custom actions require an authorized live job route');
   return doc;
 }
+// What a reader that does not keep up can leave in memory. It comes back and continues from its cursor.
+const maxWaitingBytes = 2 * 1024 * 1024;
 const cursorPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 type Stop = () => void | Promise<void>;
 export function createRealtime(broker: RealtimeBroker = memoryBroker(), directory: Directory = {}) {
@@ -191,6 +196,8 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         }
         const key = address(owner),
           version = session(owner);
+        // Some versions of Next.js answer HEAD with GET, and never read or cancel its body.
+        if (request.method === 'HEAD') return new Response(null, { headers });
         if (params.has('check') && expected)
           return new Response(null, {
             status: 204,
@@ -200,7 +207,9 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         if (after && !cursorPattern.test(after)) return new Response(null, { status: 400 });
         let closed = false,
           cleanup: Stop | undefined,
-          checking = false;
+          checking = false,
+          live = false,
+          doubted = false;
         let expiry: ReturnType<typeof setTimeout> | undefined, timer: ReturnType<typeof setInterval> | undefined;
         let controller: ReadableStreamDefaultController<Uint8Array>;
         const encoder = new TextEncoder();
@@ -241,7 +250,9 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
           stop();
         }
         async function verify() {
-          if (checking || closed) return;
+          if (closed) return;
+          // Without an answer nobody knows whether this session still counts.
+          if (checking) return error(Error('auth did not answer within revalidateMs'));
           checking = true;
           try {
             const current = await authorize(request);
@@ -253,7 +264,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
             checking = false;
           }
         }
-        const body = new ReadableStream<Uint8Array>({
+        const source: UnderlyingDefaultSource<Uint8Array> = {
           async start(value) {
             controller = value;
             if (request.signal.aborted) return stop();
@@ -266,10 +277,15 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
                 (input, cursor) => {
                   if (closed) return;
                   try {
-                    if ((controller.desiredSize ?? 0) < -128) return stop();
+                    if ((controller.desiredSize ?? 0) < -maxWaitingBytes) return stop();
                     const frame = parseFrame(input);
                     check(frame.notification);
-                    if (frame.state === 'revoked' && frame.notification === null) return revoke();
+                    if (frame.state === 'revoked' && frame.notification === null) {
+                      if (live) return revoke();
+                      // A stored one can be older than this session. Its own check decides.
+                      doubted = true;
+                      return;
+                    }
                     if (cursor && !cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     emit((cursor ? 'id: ' + cursor + '\n' : '') + 'data: ' + JSON.stringify(frame));
                   } catch (e) {
@@ -288,6 +304,8 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
               );
               if (closed) return release(unsubscribe);
               cleanup = unsubscribe;
+              live = true;
+              if (doubted) void verify();
               if (!ready) emit('retry: 3000\nevent: ready\ndata: 1');
               timer = setInterval(verify, revalidateMs);
             } catch (e) {
@@ -297,7 +315,8 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
           cancel() {
             stop(false);
           },
-        });
+        };
+        const body = new ReadableStream(source, { highWaterMark: 1, size: (chunk) => chunk.byteLength });
         return new Response(body, { headers });
       },
     };

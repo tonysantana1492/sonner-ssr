@@ -6,57 +6,76 @@
     ".": {
       "types": "./dist/index.d.ts",
       "react-server": "./dist/index.server.js",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./next": {
       "types": "./dist/next.d.ts",
-      "import": "./dist/next.js"
+      "import": "./dist/next.js",
+      "default": "./dist/next.js"
     },
     "./server": {
       "types": "./dist/server.d.ts",
-      "import": "./dist/server.js"
+      "import": "./dist/server.js",
+      "default": "./dist/server.js"
     },
     "./realtime": {
       "types": "./dist/entry-realtime.d.ts",
-      "import": "./dist/entry-realtime.js"
+      "import": "./dist/entry-realtime.js",
+      "default": "./dist/entry-realtime.js"
     },
     "./channels": {
       "types": "./dist/entry-channels.d.ts",
-      "import": "./dist/entry-channels.js"
+      "import": "./dist/entry-channels.js",
+      "default": "./dist/entry-channels.js"
     },
     "./json": {
       "types": "./dist/entry-json.d.ts",
-      "import": "./dist/entry-json.js"
+      "import": "./dist/entry-json.js",
+      "default": "./dist/entry-json.js"
     },
     "./transport": {
       "types": "./dist/entry-transport.d.ts",
-      "import": "./dist/entry-transport.js"
+      "import": "./dist/entry-transport.js",
+      "default": "./dist/entry-transport.js"
     },
     "./web": {
       "types": "./dist/web.d.ts",
-      "import": "./dist/web.js"
+      "import": "./dist/web.js",
+      "default": "./dist/web.js"
     },
     "./inbox": {
       "types": "./dist/inbox.d.ts",
-      "import": "./dist/inbox.js"
+      "import": "./dist/inbox.js",
+      "default": "./dist/inbox.js"
     },
     "./agent": {
       "types": "./dist/entry-agent.d.ts",
-      "import": "./dist/entry-agent.js"
+      "import": "./dist/entry-agent.js",
+      "default": "./dist/entry-agent.js"
     },
     "./agent/client": {
       "types": "./dist/agent-client.d.ts",
-      "import": "./dist/agent-client.js"
+      "import": "./dist/agent-client.js",
+      "default": "./dist/agent-client.js"
     },
     "./devtools": {
       "types": "./dist/entry-devtools.d.ts",
-      "import": "./dist/entry-devtools.js"
+      "import": "./dist/entry-devtools.js",
+      "default": "./dist/entry-devtools.js"
     },
     "./notification.schema.json": {
       "default": "./dist/notification.schema.json"
     },
     "./flow.schema.json": {
       "default": "./dist/flow.schema.json"
+    }
+  },
+  "imports": {
+    "#next/navigation": {
+      "types": "next/navigation.js",
+      "module": "next/navigation",
+      "default": "next/navigation.js"
     }
   },
   "main": "./dist/index.js",

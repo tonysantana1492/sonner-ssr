@@ -83,7 +83,7 @@ async function verify() {
     );
     await page.goto(pathToFileURL(file).href);
   } else await visit('invitation');
-  const region = page.locator('[data-sonner-toaster][aria-live=polite]');
+  const region = page.locator('[aria-live=polite]:has(> [data-sonner-toaster])');
   await click('Toast on page');
   await region.getByText('Invitation sent').waitFor();
   for (let i = 0; i < 2; i++) {
@@ -185,8 +185,8 @@ async function verify() {
   console.log('Original Sonner stylesheet on the same page passed');
   await visit('headless');
   await click('Save');
-  const list = page.getByRole('dialog').getByRole('list', { name: 'Updates' });
-  assert.equal(await list.getAttribute('aria-live'), 'polite');
+  const list = page.getByRole('dialog').getByRole('region', { name: 'Updates' }).getByRole('list');
+  assert.equal(await list.locator('..').getAttribute('aria-live'), 'polite');
   await list.getByText('Saved').waitFor();
   assert.ok((await list.ariaSnapshot()).includes('Saved'));
   for (const width of [1280, 375]) {

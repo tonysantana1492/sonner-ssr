@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { createRealtime, defineConfig, memoryBroker, redisStreamsBroker, postgresBroker } from 'sonner-ssr/realtime';
 import { createDelivery, ChannelError } from 'sonner-ssr/channels';
 import { connectRealtime } from '../dist/realtime-connect.js';
@@ -74,7 +75,8 @@ function redis() {
     values = new Map(),
     listeners = new Map();
   let last = 0;
-  return {
+  const store = {
+    away: false,
     expireStreams: () => streams.clear(),
     client: {
       async sendCommand([command, ...args]) {
@@ -84,7 +86,7 @@ function redis() {
           const id = ++last + '-0';
           streams.set(key, [...(streams.get(key) ?? []), [id, ['frame', frame, 'prev', values.get(tail) ?? '0']]]);
           values.set(tail, id);
-          for (const wake of listeners.get(key) ?? []) wake(id);
+          if (!store.away) for (const wake of listeners.get(key) ?? []) wake(id);
           return id;
         }
         const rows = streams.get(args[0]) ?? [];
@@ -101,6 +103,7 @@ function redis() {
       },
     },
   };
+  return store;
 }
 test('Redis Streams delivers the first notification after the stream expired', async () => {
   const store = redis();
@@ -141,13 +144,13 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
         return { rows: tail ? [{ events: events.slice(), tail }] : [] };
       },
     },
-    {
+    async () => ({
       async query() {},
-      on(_, fn) {
-        wake = fn;
+      on(event, fn) {
+        if (event === 'notification') wake = fn;
       },
-      removeListener() {},
-    },
+      async end() {},
+    }),
   );
   const api = createRealtime(broker);
   const open = await connect(api);
@@ -166,7 +169,7 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
 
 async function writes(query) {
   const batches = [];
-  const connection = { async query() {}, on() {}, removeListener() {} };
+  const connection = async () => ({ async query() {}, on() {}, async end() {} });
   const broker = await postgresBroker(
     {
       async query(_, [value]) {
@@ -214,10 +217,11 @@ test('PostgreSQL keeps the order of a recipient and links the updates of one bat
 });
 test('PostgreSQL rejects only the update it cannot store', async () => {
   const { broker, batches } = await writes((_, value) => {
-    if (value.includes('\\u0000')) throw Object.assign(Error('unsupported Unicode escape'), { code: '22P05' });
+    // Such as a value that a trigger of the application refuses.
+    if (value.includes('bad')) throw Object.assign(Error('unsupported Unicode escape'), { code: '22P05' });
   });
   const results = await Promise.allSettled(
-    ['fine', 'bad\0', 'also fine'].map((id, i) => broker.publish('u' + i, { id, seq: 1 })),
+    ['fine', 'bad', 'also fine'].map((id, i) => broker.publish('u' + i, { id, seq: 1 })),
   );
   assert.deepEqual(
     results.map((x) => x.status),
@@ -553,4 +557,158 @@ test('a job that cannot start for everyone leaves no loading card behind', async
       [true, null],
     ],
   );
+});
+
+test('PostgreSQL listens again after it loses the connection, and delivers what was stored meanwhile', async () => {
+  const topics = new Map(),
+    connections = [],
+    errors = [];
+  let refuse = 1;
+  const broker = await postgresBroker(
+    {
+      async query(sql, [value]) {
+        if (!/pg_notify/.test(sql)) return { rows: topics.has(value) ? [{ events: topics.get(value).slice() }] : [] };
+        for (const { topic, events } of JSON.parse(value)) {
+          topics.set(topic, [...(topics.get(topic) ?? []), ...events]);
+          connections.at(-1)?.emit('notification', { channel: 'sonner_realtime', payload: topic });
+        }
+        return { rows: [] };
+      },
+    },
+    async () => {
+      // The database needs a moment to come back.
+      if (connections.length && refuse-- > 0) throw Error('starting up');
+      const connection = Object.assign(new EventEmitter(), {
+        query: async (sql) => assert.equal(sql, 'LISTEN sonner_realtime'),
+        end: async () => {
+          connection.ended = true;
+        },
+      });
+      connections.push(connection);
+      return connection;
+    },
+    'default',
+    (error) => errors.push(error.message),
+  );
+  const seen = [];
+  await broker.subscribe('a', (frame) => seen.push(frame.seq), { ready() {}, error: assert.fail });
+  await broker.publish('a', { id: 'report', seq: 1 });
+  await sleep(5);
+  const [lost] = connections;
+  lost.removeAllListeners('notification');
+  // node-postgres reports a lost connection twice.
+  lost.emit('error', Error('terminated'));
+  lost.emit('end');
+  await broker.publish('a', { id: 'report', seq: 2 });
+  assert.deepEqual(seen, [1]);
+  await sleep(600);
+  assert.equal(connections.length, 2);
+  assert.deepEqual(seen, [1, 2]);
+  await broker.publish('a', { id: 'report', seq: 3 });
+  await sleep(5);
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.deepEqual(errors, ['terminated', 'starting up']);
+  await broker.close();
+  connections[1].emit('end');
+  await sleep(250);
+  assert.equal(connections[1].ended, true);
+  assert.equal(connections.length, 2);
+});
+test('Redis Streams delivers what was stored while the subscriber was away', async () => {
+  const store = redis();
+  const subscriber = Object.assign(new EventEmitter(), store.subscriber);
+  const api = createRealtime(redisStreamsBroker(store.client, subscriber));
+  const open = await connect(api);
+  store.away = true;
+  await api.notify('u').info('Sent during the cut');
+  await sleep(5);
+  assert.deepEqual(names(open.events), ['ready']);
+  store.away = false;
+  // node-redis emits this once it has subscribed again.
+  subscriber.emit('ready');
+  await sleep(5);
+  assert.deepEqual(names(open.events), ['ready', 'Sent during the cut']);
+  await open.close();
+});
+
+test('PostgreSQL stores text that its JSON cannot hold', async () => {
+  const { broker, batches } = await writes();
+  const title = 'a\0b\ud83dc 😀';
+  await broker.publish('a', { id: 'x', seq: 1, title });
+  assert.equal(batches[0][0].events[0].frame.title, 'ab\ufffdc 😀');
+});
+test('an old invalidation does not close a session that began after it', async () => {
+  const api = createRealtime();
+  const first = await connect(api);
+  await api.notify('u').info('Before');
+  await sleep(5);
+  await first.close();
+  await api.invalidate('u');
+  await api.notify('u').info('After');
+  let signedIn = true;
+  const { GET } = api.routes({ authorize: () => signedIn && 'u' });
+  const open = async () => {
+    const response = await GET(new Request('https://app.test/s?after=' + cursor(first.events.at(-1))));
+    const reader = response.body.getReader();
+    let text = '';
+    void (async () => {
+      for (let next = await reader.read(); !next.done; next = await reader.read())
+        text += new TextDecoder().decode(next.value);
+    })();
+    await sleep(10);
+    await reader.cancel();
+    return text;
+  };
+  assert.match(await open(), /"After"/);
+  assert.doesNotMatch(await open(), /event: revoked/);
+  // One that is still valid counts at once.
+  const live = await connect(api);
+  await api.invalidate('u');
+  await sleep(5);
+  assert.deepEqual(names(live.events).slice(-1), ['revoked']);
+  signedIn = false;
+});
+test('a stream ends when auth stops answering, and a recipient cannot lose its tenant by mistake', async () => {
+  const errors = [];
+  const api = createRealtime();
+  let answer = async () => 'u';
+  const { GET } = api.routes({ authorize: () => answer(), revalidateMs: 1000, onError: (e) => errors.push(e.message) });
+  const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+  await reader.read();
+  answer = () => new Promise(() => {});
+  let ended = false;
+  void (async () => {
+    while (!(await reader.read()).done);
+    ended = true;
+  })();
+  await sleep(2100);
+  assert.equal(ended, true);
+  assert.deepEqual(errors, ['auth did not answer within revalidateMs']);
+  await assert.rejects(async () => api.notify({ tenantId: undefined, userId: '1' }).info('Hi'), /tenantId/);
+  // Next.js can answer HEAD with this handler, and never read its body.
+  answer = async () => 'u';
+  assert.equal((await GET(new Request('https://app.test/s', { method: 'HEAD' }))).body, null);
+});
+test('a reader that stalls does not pile up large cards in memory', async () => {
+  const api = createRealtime();
+  const { GET } = api.routes({ authorize: () => 'u' });
+  const response = await GET(new Request('https://app.test/s'));
+  await sleep(5);
+  const text = 'x'.repeat(230);
+  const content = [
+    { kind: 'title', text: 'Big' },
+    ...Array.from({ length: 40 }, () => ({ kind: 'description', text })),
+  ];
+  for (let i = 0; i < 400; i++)
+    await api.publish('u', {
+      id: 'c' + i,
+      seq: 1,
+      state: 'message',
+      sentAt: 1,
+      done: true,
+      notification: { version: 1, type: 'info', content },
+    });
+  let bytes = 0;
+  for await (const chunk of response.body) bytes += chunk.length;
+  assert.ok(bytes > 2 ** 21 && bytes < 2 ** 21 + 40_000, bytes + ' bytes');
 });

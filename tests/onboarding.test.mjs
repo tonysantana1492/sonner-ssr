@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { toast } from 'sonner-ssr/server';
@@ -483,4 +483,128 @@ test('migrate finds the directive of a Server Action behind a comment and inside
   const app = project(t, layout);
   const { status, stderr } = app.run('migrate');
   assert.equal(status, 0, stderr);
+});
+
+test('init and doctor follow the Toaster into another package of the workspace', (t) => {
+  const wrapper = (from) => `import { Toaster as Sonner } from '${from}';\nexport const Toaster = () => <Sonner />;`;
+  const layout = page('@acme/ui/sonner');
+  const shared = (app, from) => {
+    const dir = resolve(app.cwd, '../../packages/ui');
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'package.json'), '{"name":"@acme/ui","exports":{"./*":"./src/*.tsx"}}');
+    writeFileSync(join(dir, 'src/sonner.tsx'), wrapper(from));
+    return dir;
+  };
+  // Linked by the package manager, or named in the paths of TypeScript.
+  const link = (app, dir) => {
+    mkdirSync(join(app.cwd, 'node_modules/@acme'), { recursive: true });
+    symlinkSync(dir, join(app.cwd, 'node_modules/@acme/ui'), 'junction');
+  };
+  const paths = (app) =>
+    writeFileSync(
+      join(app.cwd, 'tsconfig.json'),
+      '{\n  // Shared code\n  "compilerOptions": { "paths": { "@acme/ui/*": ["../../packages/ui/src/*"], }, },\n}',
+    );
+  for (const connect of [link, paths]) {
+    const old = project(t, layout, {}, 'apps/web');
+    connect(old, shared(old, 'sonner'));
+    for (const command of ['init', 'migrate', 'doctor']) {
+      const { status, stderr, stdout } = old.run(command);
+      assert.equal(status, 1, command + stdout);
+      assert.match(stderr, /packages\/ui\/src\/sonner\.tsx/);
+    }
+    assert.equal(old.layout(), layout);
+    const ours = project(t, layout, {}, 'apps/web');
+    connect(ours, shared(ours, 'sonner-ssr'));
+    const setup = ours.run('init');
+    assert.equal(setup.status, 0, setup.stderr);
+    assert.match(ours.layout(), /<FlashReceiver \/>/);
+    assert.equal(ours.run('doctor').status, 0);
+  }
+  // A Toaster that nobody can find is not a project that is ready.
+  const unknown = project(t, layout);
+  const { status, stderr } = unknown.run('init');
+  assert.equal(status, 1);
+  assert.match(stderr, /@acme\/ui\/sonner/);
+  assert.equal(unknown.layout(), layout);
+  assert.equal(unknown.run('doctor').status, 1);
+});
+test('init does not take the body of a comment for the one of the page', (t) => {
+  for (const comment of ['// Shell renders <html><body></body></html>', '/* <body></body> */']) {
+    const shell = `import { Shell } from './shell';\n${comment}\nexport default function L({ children }){return <Shell>{children}</Shell>}`;
+    const app = project(t, shell);
+    assert.equal(app.run('init').status, 1);
+    assert.equal(app.layout(), shell);
+    const real = comment + '\nexport default function L(){return <html><body><p>Hi</p></body></html>}';
+    const whole = project(t, real);
+    assert.equal(whole.run('init').status, 0);
+    assert.match(whole.layout(), /<p>Hi<\/p><Toaster \/>\n<\/body>/);
+    assert.ok(whole.layout().includes(comment + '\n'));
+  }
+});
+test('realtime init looks for the setting on the Toaster alone', (t) => {
+  for (const other of ['<Dash realtime />', '{/* <Toaster realtime /> */}']) {
+    const app = project(
+      t,
+      `import { Toaster } from 'sonner-ssr/next';\nimport { Dash } from './dash';\nexport default function L(){return <html><body>${other}<Toaster position="top-center" /></body></html>}`,
+    );
+    assert.match(app.run('doctor', '--realtime').stdout, /Realtime receiver: missing/);
+    const setup = app.run('init', '--realtime');
+    assert.equal(setup.status, 0, setup.stderr);
+    assert.match(app.layout(), /<Toaster realtime position="top-center" \/>/);
+    assert.ok(app.layout().includes(other));
+    assert.match(app.run('doctor', '--realtime').stdout, /Realtime receiver: detected/);
+  }
+  // The wrapper can have the setting itself.
+  const inside = project(t, page('@/components/ui/sonner'), {
+    'components/ui/sonner.tsx': `import { Toaster as Sonner } from 'sonner-ssr';\nexport const Toaster = () => <Sonner className={() => 'a'} realtime />;`,
+  });
+  assert.equal(inside.run('init', '--realtime').status, 0);
+  assert.doesNotMatch(inside.layout(), /realtime/);
+});
+
+test('migrate changes the imports of a project without the App Router', (t) => {
+  const app = project(t, '');
+  rmSync(join(app.cwd, 'app'), { recursive: true });
+  const main = `import { Toaster, toast } from 'sonner';\nimport 'sonner/dist/styles.css';\nexport const save = async () => {\n  await toast.promise(send(), { loading: 'Saving' });\n};\n`;
+  const file = join(app.cwd, 'src/main.tsx');
+  mkdirSync(join(app.cwd, 'src'));
+  writeFileSync(file, main);
+  const manifest = join(app.cwd, 'package.json');
+  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"next":"16.5.3",', ''));
+  const { status, stdout, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /toast\.promise.*src\/main\.tsx:4/);
+  const updated = readFileSync(file, 'utf8');
+  assert.match(updated, /from 'sonner-ssr';/);
+  assert.doesNotMatch(updated, /styles\.css/);
+  assert.equal(existsSync(join(app.cwd, '.env.local')), false);
+  assert.equal(app.run('init').status, 1);
+});
+test('migrate stops at a helper that an action calls', (t) => {
+  const app = project(t, page('sonner'), {
+    'app/actions.ts': `'use server';\nimport { tell } from '../lib/tell';\nexport async function save() { tell(); }`,
+    'lib/tell.ts': `import { toast } from 'sonner';\nexport const tell = () => toast('Saved');`,
+  });
+  const { status, stderr } = app.run('migrate');
+  assert.equal(status, 1);
+  assert.match(stderr, /lib\/tell\.ts/);
+  assert.equal(app.layout(), page('sonner'));
+});
+test('init keeps the comments that open a layout, its children and a secret of production', (t) => {
+  const body = 'export default function L({ children }){return <html><body>{children}</body></html>}';
+  const checked = project(t, '// @ts-nocheck\n' + body, { '.env.production': 'SONNER_SSR_SECRET=' + 'x'.repeat(40) });
+  const { status, stdout } = checked.run('init');
+  assert.equal(status, 0);
+  assert.match(stdout, /\.env\.production/);
+  assert.match(checked.layout(), /^\/\/ @ts-nocheck\nimport \{ Toaster \}/);
+  const prop = 'export default function L({ children }){return <html><body children={children}></body></html>}';
+  const app = project(t, prop);
+  assert.equal(app.run('init').status, 1);
+  assert.equal(app.layout(), prop);
+  // Comments never make it slow.
+  const long = project(t, '/* a */\n'.repeat(400) + body);
+  const start = performance.now();
+  assert.equal(long.run('migrate').status, 0);
+  assert.ok(performance.now() - start < 5000);
 });

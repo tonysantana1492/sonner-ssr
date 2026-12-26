@@ -30,6 +30,12 @@ test('one server toast sends plain messages, cards and templates', async (t) => 
     assert.deepEqual([event.type, event.title, event.description], ['success', 'Saved', 'Your profile']);
     assert.equal(decodeNotification(event), undefined);
   });
+  await t.test('long text in a wide alphabet', async () => {
+    await toast.success('标'.repeat(240), { description: '文'.repeat(480) });
+    const event = await received();
+    assert.equal(event.title, '标'.repeat(240));
+    assert.match(event.description, /^文{100,}…$/);
+  });
   await t.test('card', async () => {
     await toast.send({ type: 'success', title: 'Order shipped', behavior: { duration: 6000 } });
     const event = await received();

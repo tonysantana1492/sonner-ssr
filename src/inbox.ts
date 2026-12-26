@@ -95,6 +95,9 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     badge.textContent = String(items.filter((i) => !i.read).length);
     for (const tab of nav.querySelectorAll('button'))
       if (tab.textContent !== 'Clear') tab.setAttribute('aria-pressed', String(tab.textContent === filter));
+    // Drawing again removes the button that has the focus.
+    const root = list.getRootNode() as Document | ShadowRoot;
+    const at = Array.from(list.querySelectorAll('button')).indexOf(root.activeElement as HTMLButtonElement);
     list.replaceChildren();
     const groups = new Map<string, InboxItem[]>();
     for (const item of items) {
@@ -139,6 +142,10 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
         row.append(open, toggle);
         list.append(row);
       }
+    }
+    if (at >= 0) {
+      const buttons = list.querySelectorAll('button');
+      (buttons[Math.min(at, buttons.length - 1)] ?? search).focus();
     }
   }
   function load() {
