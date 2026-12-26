@@ -63,11 +63,11 @@ function blocks(contents: Block[], buttons: Buttons): ReactNode {
           );
         case 'icon':
           return 'name' in block ? (
-            <span style={{ display: 'block', width: block.size ?? 22, color: 'var(--tone)' }}>
+            <span style={{ display: 'block', width: block.size ?? 22, color: 'var(--mark)' }}>
               {statusIcon(block.name)}
             </span>
           ) : (
-            picture(block, block.alt, block.size)
+            picture(block, block.alt, block.size ?? 22)
           );
         case 'avatar':
         case 'image':
@@ -287,7 +287,8 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       )}
     />,
     {
-      ...(themed ? { className: 'ssr-themed' } : view(doc)),
+      // A card that brings its design keeps it, also where the Toaster leaves the design of toasts to the page.
+      ...(themed ? { className: 'ssr-themed' } : { ...view(doc), unstyled: false }),
       id: event.id,
       ...(event.toasterId && { toasterId: event.toasterId }),
       replace: true,

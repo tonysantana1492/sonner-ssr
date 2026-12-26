@@ -4,11 +4,16 @@ for (const file of ['presets.css', 'quick.mjs', 'primitives.mjs']) copyFileSync(
 copyFileSync('scripts/cli.mjs', 'dist/cli.mjs');
 import { readFileSync, writeFileSync } from 'node:fs';
 import { build, transformSync } from 'esbuild';
+// esbuild leaves the spaces in the value of a variable. Between a sign and the next word they mean nothing.
+const small = (css) =>
+  transformSync(css, { loader: 'css', minify: true })
+    .code.replace(/(--[\w-]+:|,) +/g, '$1')
+    .trim();
 for (const [file, name] of [
   ['renderer', 'renderer'],
   ['presets', 'cards'],
 ]) {
-  const css = transformSync(readFileSync('studio/' + file + '.css', 'utf8'), { loader: 'css', minify: true }).code;
+  const css = small(readFileSync('studio/' + file + '.css', 'utf8'));
   writeFileSync('dist/' + name + '-css.js', 'export default ' + JSON.stringify(css) + ';\n');
 }
 import './schema.mjs';
@@ -39,7 +44,7 @@ const shared = readFileSync('studio/presets.css', 'utf8')
   .replace('.fold:has(>.qa-buttons,.json-expanded', '.fold:has(.json-expanded')
   .replace('--card-gap:8px;', '')
   .replace(/--(?:icon-[\w-]+|tone-glow|tone-top|tone-deep|surface-alt)\s*:[^;}]+;?/g, '');
-const webCss = transformSync(shared + readFileSync('studio/web.css', 'utf8'), { loader: 'css', minify: true }).code;
+const webCss = small(shared + readFileSync('studio/web.css', 'utf8'));
 writeFileSync('dist/web-css.js', 'export default ' + JSON.stringify(webCss) + ';\n');
 const web = await build({
   entryPoints: ['dist/web.js'],

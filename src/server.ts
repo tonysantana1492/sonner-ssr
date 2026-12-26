@@ -2,6 +2,7 @@
 import { redirect, unstable_rethrow } from '#next/navigation';
 import { cookies } from 'next/headers.js';
 import type { Kind, Options } from './core.js';
+import { failed } from './outcome.js';
 import {
   composeNotification,
   encodeNotification,
@@ -108,15 +109,16 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
       },
     ) {
       let value: T;
+      const { redirect: _path, ...rest } = settings;
       try {
         value = await (typeof operation === 'function' ? (operation as () => T | PromiseLike<T>)() : operation);
       } catch (reason) {
         unstable_rethrow(reason);
-        const { redirect: _, ...rest } = settings;
         await error(failure, rest);
         throw reason;
       }
-      await success(title, settings);
+      if (failed(value)) await error(failure, rest);
+      else await success(title, settings);
       return value;
     },
   };

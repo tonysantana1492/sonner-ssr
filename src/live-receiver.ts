@@ -42,6 +42,8 @@ export function frameReceiver(options: LiveOptions) {
         },
       });
     } else toast.dismiss(id);
+    // The oldest is the one that nobody updates.
+    seen.delete(id);
     seen.set(id, entry);
     if (seen.size > 256) seen.delete(seen.keys().next().value ?? id);
     emit('frame', f);

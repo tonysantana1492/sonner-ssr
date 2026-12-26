@@ -27,9 +27,9 @@ test('abort, omitted results and stale promises respect newer updates', async ()
   const older = toast.promise(Promise.resolve(3), { id: 0, loading: 'Saving', success: 'Old' });
   toast.success('New', { id: 0 });
   await older;
-  assert.equal(toast.getToasts()[0].title, 'New');
+  assert.equal(toast.getToasts().at(-1).title, 'New');
   await assert.rejects(toast.promise(Promise.reject(new Error('failed')), { error: 'Failure' }), /failed/);
-  assert.equal(toast.getToasts()[0].title, 'Failure');
+  assert.equal(toast.getToasts().at(-1).title, 'Failure');
   toast.dismiss();
 });
 test('nested updates keep the last title and the queue stays bounded', async () => {
@@ -42,7 +42,7 @@ test('nested updates keep the last title and the queue stays bounded', async () 
       }, 0);
     }, 0),
   );
-  assert.equal(toast.getToasts()[0].title, 'done');
+  assert.equal(toast.getToasts().at(-1).title, 'done');
   for (let i = 0; i < 100; i++) toast.info(String(i));
   assert.equal(toast.getToasts().length, 64);
   toast.dismiss();
@@ -60,22 +60,22 @@ test('promise factories, extended async results, unwrap, HTTP failures and final
     },
   });
   assert.equal(await job.unwrap(), 23);
-  const [item] = toast.getToasts();
+  const item = toast.getToasts().at(-1);
   assert.equal(item.title, 'Saved 23');
   assert.equal(item.description, 'Record 23');
   assert.equal(item.duration, 1234);
   assert.equal(calls, 1);
   assert.equal(toast.dismiss(job), job.id);
   await toast.promise(Promise.resolve(new Response(null, { status: 404 })), { error: (message) => String(message) });
-  assert.equal(toast.getToasts()[0].type, 'error');
-  assert.match(toast.getToasts()[0].title, /404/);
+  assert.equal(toast.getToasts().at(-1).type, 'error');
+  assert.match(toast.getToasts().at(-1).title, /404/);
   await assert.rejects(
     toast
       .promise(() => Promise.reject(new Error('timeout')), { error: async (e) => ({ message: e.message }) })
       .unwrap(),
     /timeout/,
   );
-  assert.equal(toast.getToasts()[0].title, 'timeout');
+  assert.equal(toast.getToasts().at(-1).title, 'timeout');
   toast.dismiss();
 });
 
@@ -114,7 +114,7 @@ test('an async formatter cannot overwrite a new notification', async () => {
   toast('Replacement', { id: 'same' });
   release();
   await job;
-  assert.equal(toast.getToasts()[0].title, 'Replacement');
+  assert.equal(toast.getToasts().at(-1).title, 'Replacement');
   toast.dismiss();
 });
 
@@ -172,10 +172,10 @@ test('of two promises with one id, the last one decides', async () => {
   });
   first();
   await older;
-  assert.equal(toast.getToasts()[0].title, 'Saving 2');
+  assert.equal(toast.getToasts().at(-1).title, 'Saving 2');
   second();
   await newer;
-  assert.equal(toast.getToasts()[0].title, 'Saved 2');
+  assert.equal(toast.getToasts().at(-1).title, 'Saved 2');
   toast.dismiss();
 });
 
@@ -191,19 +191,19 @@ test('an update keeps what it does not mention, and its place', () => {
   toast.loading('Uploading', { id: 'file', description: 'file.png', duration: 9000, action });
   toast('Other', { id: 'other' });
   toast.success('Uploaded', { id: 'file' });
-  const [other, file] = toast.getToasts();
+  const [file, other] = toast.getToasts();
   assert.equal(other.id, 'other');
   assert.deepEqual(
     [file.title, file.type, file.description, file.duration, file.action],
     ['Uploaded', 'success', 'file.png', 9000, action],
   );
-  assert.equal(toast.getHistory().at(-1).description, 'file.png');
+  assert.equal(toast.getHistory().at(-2).description, 'file.png');
   toast.success('Done', { id: 'file', description: undefined });
-  assert.equal(toast.getToasts()[1].description, undefined);
+  assert.equal(toast.getToasts()[0].description, undefined);
   toast.dismiss('file');
   toast('Again', { id: 'file' });
-  assert.equal(toast.getToasts()[0].title, 'Again');
-  assert.equal(toast.getToasts()[0].action, undefined);
+  assert.equal(toast.getToasts().at(-1).title, 'Again');
+  assert.equal(toast.getToasts().at(-1).action, undefined);
   toast.dismiss();
 });
 
@@ -211,14 +211,14 @@ test('a complete toast takes nothing from the one before and leaves nothing to t
   toast.dismiss();
   toast('Draft', { id: 'a', description: 'Old', duration: 9000 });
   toast.success('Order', { id: 'a', className: 'card', duration: Infinity, replace: true });
-  assert.equal(toast.getToasts()[0].description, undefined);
+  assert.equal(toast.getToasts().at(-1).description, undefined);
   toast.success('Paid', { id: 'a' });
-  assert.equal(toast.getToasts()[0].duration, undefined);
-  assert.equal(toast.getToasts()[0].className, undefined);
+  assert.equal(toast.getToasts().at(-1).duration, undefined);
+  assert.equal(toast.getToasts().at(-1).className, undefined);
   toast.custom(() => 'Own', { id: 'a' });
   toast.success('Plain', { id: 'a' });
-  assert.equal(toast.getToasts()[0].jsx, undefined);
-  assert.notEqual(toast.getToasts()[0].unstyled, true);
+  assert.equal(toast.getToasts().at(-1).jsx, undefined);
+  assert.notEqual(toast.getToasts().at(-1).unstyled, true);
   toast.dismiss();
 });
 
@@ -227,7 +227,7 @@ test('a message from the server replaces the whole card with the same id', () =>
   const event = { id: 'order', type: 'info', issuedAt: Date.now(), expiresAt: Date.now() + 9000 };
   deliver({ ...event, title: 'Packing', description: 'Two items', duration: 9000 });
   deliver({ ...event, title: 'Sent' });
-  const [item] = toast.getToasts();
+  const item = toast.getToasts().at(-1);
   assert.deepEqual([item.title, item.description, item.duration], ['Sent', undefined, undefined]);
   toast.dismiss();
 });
@@ -243,4 +243,41 @@ test('asking every place again changes no toast and tells no observer', () => {
   assert.deepEqual(seen, []);
   assert.deepEqual(toast.getToasts(), before);
   toast.dismiss('placed');
+});
+
+test('open toasts are listed from the oldest to the newest, and history keeps the place of an update', () => {
+  toast.dismiss();
+  for (const id of ['A', 'B', 'C']) toast(id, { id });
+  // The usual way to keep a few: the oldest one goes.
+  toast.dismiss(toast.getToasts()[0].id);
+  assert.deepEqual(
+    toast.getToasts().map((item) => item.id),
+    ['B', 'C'],
+  );
+  toast.success('B again', { id: 'B' });
+  assert.deepEqual(
+    toast
+      .getHistory()
+      .slice(-3)
+      .map((item) => item.title),
+    ['A', 'B again', 'C'],
+  );
+  toast.dismiss();
+});
+
+test('only a response counts as a failed request', async () => {
+  toast.dismiss();
+  const words = { success: 'Saved', error: String };
+  const results = [];
+  for (const value of [
+    { ok: false, status: 'declined' },
+    { ok: undefined, status: 200 },
+    { ok: false, status: 500 },
+    new Error('disk'),
+  ]) {
+    await toast.promise(Promise.resolve(value), { ...words, id: 'result' });
+    results.push(toast.getToasts()[0].type);
+  }
+  assert.deepEqual(results, ['success', 'success', 'error', 'error']);
+  toast.dismiss();
 });

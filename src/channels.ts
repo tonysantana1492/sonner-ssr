@@ -80,6 +80,8 @@ export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter
       redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
+    // An answer that nobody reads can hold its connection.
+    await response.body?.cancel();
     if (!response.ok) throw Error(channel + ' delivery failed (' + response.status + ')');
   };
 }
@@ -87,7 +89,10 @@ export const email =
   (send: (mail: { subject: string; text: string }) => unknown): Adapter =>
   ({ title, body, links }) =>
     // A line break in a subject starts another header in some mail libraries.
-    send({ subject: title.replace(/\s+/g, ' '), text: [body, ...links.map((l) => l.label + ' ' + l.url)].join('\n') });
+    send({
+      subject: title.replace(/\s+/g, ' '),
+      text: [body || title, ...links.map((l) => l.label + ' ' + l.url)].join('\n'),
+    });
 export const push =
   (send: (payload: { title: string; body: string; url?: string | undefined }) => unknown): Adapter =>
   ({ title, body, links }) =>

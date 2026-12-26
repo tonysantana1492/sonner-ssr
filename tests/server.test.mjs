@@ -73,6 +73,17 @@ test('one server toast sends plain messages, cards and templates', async (t) => 
     };
     await assert.rejects(toast.promise(broken, { success: 'Done', error: 'Failed' }), /no disk/);
     assert.equal((await received()).title, 'Failed');
+    // What the browser shows as an error is one here too.
+    for (const [value, title] of [
+      [new Response(null, { status: 500 }), 'Failed'],
+      [new Error('no disk'), 'Failed'],
+      [{ ok: false, status: 'declined' }, 'Done'],
+      [null, 'Done'],
+    ]) {
+      jar.splice(0);
+      assert.equal(await toast.promise(Promise.resolve(value), { success: 'Done', error: 'Failed' }), value);
+      assert.equal((await received()).title, title);
+    }
   });
   await t.test('card', async () => {
     await toast.send({ type: 'success', title: 'Order shipped', behavior: { duration: 6000 } });

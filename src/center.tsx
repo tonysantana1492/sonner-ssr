@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
@@ -7,8 +7,9 @@ import { loadCards, type Appearance } from './card-loader.js';
 import type { Frame } from './flow.js';
 import { toast } from './renderer.js';
 const css = `.ssr-center{font:14px system-ui;max-width:360px;padding:12px;border:1px solid #8884;border-radius:14px;max-height:420px;overflow:auto}
-.ssr-center summary{font-weight:600;cursor:pointer}
+.ssr-center summary{font-weight:600;cursor:pointer;padding:3px 0}
 .ssr-center button,.ssr-center select{border:none;cursor:pointer;background:transparent;color:inherit;text-align:left;padding:9px;border-radius:8px}
+.ssr-center option{background:Canvas;color:CanvasText}
 .ssr-center button:hover{background:#8882}
 .ssr-center>button,.ssr-center small{display:block;width:100%}
 .ssr-center small{opacity:.75;margin-top:4px}`;
@@ -84,9 +85,27 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
         sessionStorage.setItem(key, JSON.stringify(entries));
       } catch {}
   }, [key, ready, entries]);
+  // An item can leave the list while it has the focus. The next one takes it.
+  const box = useRef<HTMLDetailsElement>(null);
+  const place = useRef(-1);
+  const items = () => Array.from(box.current?.querySelectorAll<HTMLElement>(':scope>button') ?? []);
+  useLayoutEffect(() => {
+    if (place.current < 0 || box.current?.matches(':focus-within')) return;
+    const left = items();
+    (left[Math.min(place.current, left.length - 1)] ?? box.current?.querySelector('select'))?.focus();
+  });
   const unread = entries.filter((x) => !x.read).length;
   return (
-    <details className="ssr-center">
+    <details
+      className="ssr-center"
+      ref={box}
+      onFocus={(e) => {
+        place.current = items().indexOf(e.target);
+      }}
+      onBlur={() => {
+        place.current = -1;
+      }}
+    >
       <style href="sonner-ssr-center" precedence="low" ref={(el) => adopt(el, css)}>
         {css}
       </style>

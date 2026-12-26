@@ -282,6 +282,8 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
   const seen = [];
   const receive = (f, cursor) => seen.push([f.seq, cursor]);
   const off = await broker.subscribe('a', receive);
+  // The first read is done. What woke it up meanwhile follows on its own.
+  await new Promise(setImmediate);
   assert.deepEqual(seen, [[2, '2-0']]);
   await off();
   assert.equal(wake, undefined);

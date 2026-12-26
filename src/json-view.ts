@@ -15,11 +15,13 @@ export function mediaURL(source: IconSource) {
 }
 // Any color of its own makes it a picture. This only finds the usual attributes, because style is not allowed.
 const colored = /\b(?:fill|stroke|color)\s*=\s*["']\s*(?!currentcolor|none)/i;
+// These only cut. Figma fills them with white.
+const cuts = /<(clipPath|mask)\b.*?<\/\1>/gis;
 /** How an icon that is all currentColor takes the color of the words, which an image cannot do. */
 export const tint = (source: IconSource) =>
   'svg' in source &&
   /currentcolor/i.test(source.svg) &&
-  !colored.test(source.svg) && {
+  !colored.test(source.svg.replace(cuts, '')) && {
     display: 'block',
     flex: 'none',
     maxWidth: '100%',

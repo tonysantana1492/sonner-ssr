@@ -4,6 +4,9 @@
   --tone-top: #66d7a2;
   --tone-deep: #087b4b;
   --tone-glow: #2bc77f;
+  /* How much of the tone the words and icons on a card take. */
+  --mix: 60%;
+  --mark: var(--tone);
   --surface: #fff;
   --surface-alt: #f3f4f6;
   --toast-text: #17191d;
@@ -22,22 +25,23 @@
 .demo-toast[data-type="warning"] { --tone:#9a5d13; --tone-top:#ffd56b; --tone-deep:#b86c0a; --tone-glow:#e9a232; }
 .demo-toast[data-type="error"] { --tone:#be394d; --tone-top:#ff9a9f; --tone-deep:#bc2c4a; --tone-glow:#f45f76; }
 :is([data-theme="dark"],[data-sonner-theme="dark"]) :where(.demo-toast/* react-only */:not([data-sonner-theme="light"],[data-sonner-theme="light"] *)/* end-react-only */)/* react-only */,:where(.demo-toast)[data-sonner-theme="dark"]/* end-react-only */ {
+  --mix:42%; --mark:color-mix(in srgb,var(--tone) var(--mix),var(--toast-text));
   --surface:#232427; --surface-alt:#2b2c30; --toast-text:#f6f6f6; --toast-secondary:#b6bac2;
   --demo-shadow:0 8px 28px #0006;
   --icon-ink:var(--tone-top); --icon-bg:color-mix(in srgb,var(--tone-top) 12%,transparent);
 }
 .demo-toast--glass, .demo-toast--progress, .demo-toast--interactive {
   --demo-radius:19px;
-  --demo-bg:#ffffffd6;
+  --demo-bg:#ffffffeb;
   --demo-shadow:inset 0 0 0 1px #fffa,0 8px 28px #1112;
 }
 :is([data-theme="dark"],[data-sonner-theme="dark"]) :is(.demo-toast--glass,.demo-toast--progress,.demo-toast--interactive)/* react-only */:where(:not([data-sonner-theme="light"],[data-sonner-theme="light"] *)),[data-sonner-theme="dark"]:is(.demo-toast--glass,.demo-toast--progress,.demo-toast--interactive)/* end-react-only */ {
-  --demo-bg:#19192ed1;
+  --demo-bg:#19192eeb;
   --demo-shadow:inset 0 0 0 1px #fff3,0 8px 28px #0006;
 }
 @supports (backdrop-filter:blur(1px)) {
-  .demo-toast--glass {--demo-bg:#ffffff80;--toast-secondary:#292935}
-  :is([data-theme="dark"],[data-sonner-theme="dark"]) .demo-toast--glass/* react-only */:where(:not([data-sonner-theme="light"],[data-sonner-theme="light"] *)),[data-sonner-theme="dark"].demo-toast--glass/* end-react-only */ {--demo-bg:#13132885;--toast-secondary:#f0f0fc}
+  .demo-toast--glass {--demo-bg:#ffffffe0;--toast-secondary:#33343c}
+  :is([data-theme="dark"],[data-sonner-theme="dark"]) .demo-toast--glass/* react-only */:where(:not([data-sonner-theme="light"],[data-sonner-theme="light"] *)),[data-sonner-theme="dark"].demo-toast--glass/* end-react-only */ {--demo-bg:#131328e0;--toast-secondary:#f0f0fc}
 }
 .demo-toast--solid {
   --demo-radius:18px;
@@ -105,7 +109,7 @@
 .ssr-studio [data-sonner-toast]:not(.demo-toast) [data-close-button],
 /* end-react-only */
 .demo-toast[data-sonner-toast][data-styled="true"][data-type] [data-close-button] {
-  position:absolute;left:-6px;top:-6px;width:23px;height:23px;padding:0;line-height:1;background:var(--demo-bg,Canvas);color:var(--toast-text,CanvasText);
+  position:absolute;left:-6px;top:-6px;width:24px;height:24px;padding:0;line-height:1;background:var(--demo-bg,Canvas);color:var(--toast-text,CanvasText);
   -webkit-backdrop-filter:inherit;backdrop-filter:inherit;
   border:1px solid #8884;border-radius:50%;box-shadow:0 1px 5px #0003;z-index:2;
 }
@@ -124,6 +128,7 @@
 /* A message without a design takes the colors of the ordinary toasts next to it. */
 .ssr-themed{--toast-text:var(--ssr-ink);--toast-secondary:color-mix(in srgb,var(--ssr-ink) 78%,transparent);--tone:var(--ssr-tint-ink,var(--status,var(--ssr-ink)));--demo-radius:var(--border-radius);isolation:isolate}
 .ssr-themed .qa-card{font:inherit}
+.ssr-themed .qa-solid:not([style*=color]){--qa-color:var(--ssr-ink);color:var(--ssr-bg)}
 .ssr-themed .json-body{gap:0}
 .ssr-themed .json-block-title{font-size:inherit;font-weight:600}
 [data-sonner-toast].studio-still,.studio-still .toast-fill {transition:none!important;animation:none!important}
@@ -141,6 +146,16 @@
 /* end-react-only */
 .qa-card{width:100%;min-width:0;color:var(--toast-text);font:400 13px/1.4 system-ui;overflow-wrap:anywhere}
 .qa-touch{touch-action:none;user-select:none}
+/* A card taller than the screen scrolls inside, where a finger has to reach its buttons. */
+.qa-long.qa-long{touch-action:pan-y;overscroll-behavior:contain}
+/* react-only */
+.qa-long{max-height:max(160px,calc(100dvh - 72px));overflow:auto}
+/* end-react-only */
+@media(forced-colors:active){
+  span:is(.json-icon,.json-avatar,.json-image){background:CanvasText!important}
+  .demo-toast,.demo-toast button{border:1px solid ButtonText!important}
+  .demo-toast{background:Canvas!important}
+}
 .qa-summary,.qa-inline,.qa-buttons{display:flex;align-items:center;gap:8px}
 .qa-summary,.qa-text{flex:1;min-width:0}
 .qa-expandable .qa-summary{cursor:pointer}
@@ -162,7 +177,8 @@
 /* Direct action rows already include the button's vertical hit area. */
 .qa-card:not(.qa-inline)>.qa-buttons:last-child{margin-bottom:-9px}
 /* end-react-only */
-.qa-buttons button{--qa-color:color-mix(in srgb,var(--tone) 60%,var(--toast-text));display:flex;align-items:center;justify-content:center;gap:5px;flex:1;min-width:44px;color:var(--qa-color)}
+.qa-buttons button{--qa-color:color-mix(in srgb,var(--tone) var(--mix),var(--toast-text));display:flex;align-items:center;justify-content:center;gap:5px;flex:1 1 auto;min-width:44px;max-width:100%;color:var(--qa-color)}
+.qa-buttons button>*{flex:none}
 .qa-buttons .qa-soft{background:color-mix(in srgb,var(--qa-color) 12%,transparent)}
 .qa-buttons .qa-solid{--qa-color:var(--tone);background:var(--qa-color);color:white}
 .qa-buttons .qa-outline{border:1px solid var(--qa-color)}
@@ -197,10 +213,10 @@
 .json-block{min-width:0;max-width:100%;font-weight:400}
 .json-block-title{font-size:14px;font-weight:650}
 .json-block-description{font-size:13px;color:var(--toast-secondary)}
-.json-block-badge>span{display:inline-block;border-radius:12px;padding:3px 9px;background:color-mix(in srgb,var(--tone) 12%,transparent);color:color-mix(in srgb,var(--tone) 60%,var(--toast-text))}
+.json-block-badge>span{display:inline-block;border-radius:12px;padding:3px 9px;background:color-mix(in srgb,var(--tone) 12%,transparent);color:color-mix(in srgb,var(--tone) var(--mix),var(--toast-text))}
 .json-block img{display:block;object-fit:contain;max-width:100%}
 /* react-only */
-.json-block svg{width:100%;height:auto}
+.json-block svg{display:block;width:100%;height:auto}
 /* end-react-only */
 .json-avatar{border-radius:50%;object-fit:cover!important}
 /* Keep native progress semantics with a slim, theme-aware track. */
@@ -230,7 +246,7 @@
 .json-body>.json-block-actions:last-child>.qa-buttons:has(.qa-plain){margin:3px 0 -8px}
 .json-body>.json-block-actions:last-child>.qa-buttons:has(.qa-plain:only-child){margin:1px 0 -9px}
 .json-block hr{margin:4px 0;border:0;border-top:1px solid currentColor;opacity:.2}
-.json-block summary{cursor:pointer}
+.json-block summary{cursor:pointer;padding:3px 0}
 
 .qa-buttons.qa-inline{display:inline-flex;margin:0}
 .json-body .json-block .qa-buttons.qa-line{margin-top:10px;border-top:1px solid #8884;padding-top:3px}

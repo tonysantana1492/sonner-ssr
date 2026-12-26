@@ -1,8 +1,8 @@
 import type { Delivery, DeliveryChannel } from './channels.js';
 import { type ChannelError, publishAll } from './fanout.js';
-import { actions, parseFrame, progress } from './flow.js';
-import { composeNotification, type NotificationJSON, type MessageInput } from './json.js';
-import { memoryBroker, recipientKey, type RealtimeBroker } from './realtime-brokers.js';
+import { actions, parseFrame, progress, type Frame } from './flow.js';
+import { composeNotification, titled, type NotificationJSON, type MessageInput } from './json.js';
+import { memoryBroker, recipientKey, storable, type RealtimeBroker } from './realtime-brokers.js';
 export {
   memoryBroker,
   redisBroker,
@@ -41,15 +41,25 @@ function check(doc: NotificationJSON | null) {
     throw TypeError('Custom actions require an authorized live job route');
   return doc;
 }
+// A reader could not show anything else, so it is refused here, where someone notices.
+function sendable(input: unknown) {
+  const frame = parseFrame(typeof input === 'string' ? input : JSON.stringify(input, storable));
+  check(frame.notification);
+  return frame;
+}
+/** Tells the page that another person is signed in now, without saying who. */
+function fingerprint(key: string) {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(key)) hash = Math.imul(hash ^ byte, 0x01000193);
+  return (hash >>> 0).toString(36);
+}
 // What a reader that does not keep up can leave in memory. It comes back and continues from its cursor.
 const maxWaitingBytes = 2 * 1024 * 1024;
 const cursorPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 type Stop = () => void | Promise<void>;
 export function createRealtime(broker: RealtimeBroker = memoryBroker(), directory: Directory = {}) {
   async function publish(recipient: Recipient, input: unknown) {
-    const frame = parseFrame(input);
-    check(frame.notification);
-    await broker.publish(address(recipient), frame);
+    await broker.publish(address(recipient), sendable(input));
   }
   const invalidate = (recipient: Recipient) =>
     publish(recipient, {
@@ -75,7 +85,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
     doc: NotificationJSON | null,
     done: boolean,
   ) {
-    const frame = { id, seq, notification: check(doc), state: 'message', sentAt: Date.now(), done };
+    const frame = sendable({ id, seq, notification: doc, state: 'message', sentAt: Date.now(), done });
     const publish = (key: string) => broker.publish(key, frame);
     if (done && doc && deliver) return deliver(doc, publish, broker.concurrency);
     const errors = await publishAll(users, publish, broker.concurrency);
@@ -108,10 +118,10 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
       await write(to, id, ++seq, null, true).catch(() => {});
       throw e;
     }
-    function change(value: NotificationJSON | number | null, done: boolean) {
+    function change(value: NotificationJSON | null | (() => NotificationJSON), done: boolean) {
       const task = tail.then(async () => {
         if (finished || (sent && !done)) throw Error('Notification closed');
-        const doc = typeof value === 'number' ? progress(last, value) : value;
+        const doc = typeof value === 'function' ? value() : value;
         check(doc);
         const { users, deliver } = to;
         const external = done && doc && deliver && !sent;
@@ -135,11 +145,11 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
     return {
       id,
       update: async (input: DocumentInput) => change(composeNotification(input), false),
-      progress: (percent: number) => change(percent, false),
+      progress: (percent: number) => change(() => progress(last, percent), false),
       finish,
       dismiss: () => change(null, true),
-      success: (title: string) => finish({ type: 'success', title }),
-      error: (title: string) => finish({ type: 'error', title }),
+      success: (title: string) => finish({ type: 'success', title: titled(title, 'Success') }),
+      error: (title: string) => finish({ type: 'error', title: titled(title, 'Error') }),
     };
   }
   function select(resolve: () => MaybePromise<Targets>) {
@@ -148,12 +158,12 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
       const message = async (input: DocumentInput) => sendTo(await audience(), input);
       return {
         send: message,
-        success: (title: string) => message({ type: 'success', title }),
-        info: (title: string) => message({ type: 'info', title }),
-        error: (title: string) => message({ type: 'error', title }),
-        warning: (title: string) => message({ type: 'warning', title }),
+        success: (title: string) => message({ type: 'success', title: titled(title, 'Success') }),
+        info: (title: string) => message({ type: 'info', title: titled(title, 'Info') }),
+        error: (title: string) => message({ type: 'error', title: titled(title, 'Error') }),
+        warning: (title: string) => message({ type: 'warning', title: titled(title, 'Warning') }),
         loading: async (title: string) =>
-          startFor(await audience(), { type: 'info', title, behavior: { sticky: true } }),
+          startFor(await audience(), { type: 'info', title: titled(title, 'Loading'), behavior: { sticky: true } }),
       };
     }
     return { ...methods(), via: (...channels: [DeliveryChannel, ...DeliveryChannel[]]) => methods(channels) };
@@ -195,7 +205,8 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
           return new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } });
         }
         const key = address(owner),
-          version = session(owner);
+          version = session(owner),
+          pace = revalidateMs + '\ndata: ' + fingerprint(key);
         // Some versions of Next.js answer HEAD with GET, and never read or cancel its body.
         if (request.method === 'HEAD') return new Response(null, { headers });
         if (params.has('check') && expected)
@@ -276,21 +287,36 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
             expiry = setTimeout(rotate, maxConnectionMs - overlap);
             try {
               let ready = false;
+              const greet = () => {
+                if (!ready) emit('retry: 3000\nevent: ready\ndata: ' + pace);
+                ready = true;
+              };
               const unsubscribe = await broker.subscribe(
                 key,
                 (input, cursor) => {
                   if (closed) return;
                   try {
+                    if (cursor && !cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     if ((controller.desiredSize ?? 0) < -maxWaitingBytes) return stop();
-                    const frame = parseFrame(input);
-                    check(frame.notification);
+                    let frame: Frame;
+                    try {
+                      frame = parseFrame(input);
+                      check(frame.notification);
+                    } catch (e) {
+                      // Another program or version wrote it. Everything after it still arrives.
+                      if (cursor) emit('id: ' + cursor + '\nevent: ready\ndata: ' + pace);
+                      return onError(e);
+                    }
+                    // Without a journal, a message can come before the subscription is confirmed.
+                    if (!cursor) greet();
                     if (frame.state === 'revoked' && frame.notification === null) {
                       if (live) return doubt();
                       // A stored one can be older than this session. Its own check decides.
                       doubted = true;
+                      // The page moves past it, or its old position looks like a gap when this one expires.
+                      if (cursor) emit('id: ' + cursor + '\nevent: ready\ndata: ' + pace);
                       return;
                     }
-                    if (cursor && !cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     emit((cursor ? 'id: ' + cursor + '\n' : '') + 'data: ' + JSON.stringify(frame));
                   } catch (e) {
                     error(e);
@@ -302,14 +328,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
                   ready(cursor, reset) {
                     if (!cursorPattern.test(cursor)) throw Error('Invalid cursor');
                     ready = true;
-                    emit(
-                      'retry: 3000\nid: ' +
-                        cursor +
-                        '\nevent: ' +
-                        (reset ? 'reset' : 'ready') +
-                        '\ndata: ' +
-                        revalidateMs,
-                    );
+                    emit('retry: 3000\nid: ' + cursor + '\nevent: ' + (reset ? 'reset' : 'ready') + '\ndata: ' + pace);
                   },
                 },
               );
@@ -317,7 +336,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
               cleanup = unsubscribe;
               live = true;
               if (doubted) void verify();
-              if (!ready) emit('retry: 3000\nevent: ready\ndata: ' + revalidateMs);
+              greet();
               timer = setInterval(verify, revalidateMs);
             } catch (e) {
               error(e);

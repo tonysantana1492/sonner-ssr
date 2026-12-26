@@ -28,16 +28,16 @@ import { createRoot } from 'react-dom/client';
 import * as root from 'sonner-ssr';
 import { createJob, live } from 'sonner-ssr/realtime';
 import { createServer } from 'sonner-ssr/server';
-import { mountInbox } from 'sonner-ssr/inbox';
-import { mountAgent } from 'sonner-ssr/agent/client';
+import { mountInbox, clearInbox } from 'sonner-ssr/inbox';
+import { mountAgent, mountWorkspace } from 'sonner-ssr/agent/client';
 import { agentFlow, agentTemplate } from 'sonner-ssr/agent';
 import { defaultInbox } from 'sonner-ssr/agent';
-import { flowTemplate } from 'sonner-ssr/json';
+import { flowTemplate, readTheme } from 'sonner-ssr/json';
 import { showCard } from './dist/cards.js';
 import { createLiveReceiver } from './dist/live-receiver.js';
 import { deliver } from './dist/delivery.js';
 import { createFlash } from './dist/create-flash.js';
-const { toast, Toaster, FlashReceiver, useFlash, NotificationCenter, NotificationInbox, createQueue, LiveNotifications, connectLive, registerActions } = root;
+const { toast, Toaster, useSonner, FlashReceiver, useFlash, NotificationCenter, NotificationInbox, createQueue, LiveNotifications, connectLive, registerActions } = root;
 // Cards in the glass design, with the scheme of the system.
 const GlassToaster = (props) => h(Toaster, { theme: 'system', closeButton: true, appearance: { preset: 'glass' }, ...props });
 function App() {
@@ -60,8 +60,13 @@ function Themed() {
   window.change = setTheme;
   return h(Toaster, { theme });
 }
-Object.assign(window, { h, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
-  createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, mountAgent, agentFlow, agentTemplate, NotificationInbox, defaultInbox, flowTemplate,
+function Talk() {
+  const [text, setText] = useState('one');
+  window.change = setText;
+  return h('div', null, h(Toaster), text && h('div', { role: 'dialog', 'aria-modal': true }, text));
+}
+Object.assign(window, { h, Talk, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
+  createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, clearInbox, mountAgent, mountWorkspace, readTheme, useSonner, agentFlow, agentTemplate, NotificationInbox, defaultInbox, flowTemplate,
   deliver, createFlash, FlashReceiver, NotificationCenter,
   // What a browser keeps after the server answers.
   arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
@@ -361,6 +366,92 @@ const tests = {
       return counts;
     });
     assert.deepEqual(shown, [1, 1, 1, 2]);
+  },
+  async 'a toast with its own width stays at its side and moves no other'(page) {
+    const measure = () =>
+      page.evaluate(async () => {
+        const out = {};
+        document.head.insertAdjacentHTML('beforeend', '<style>@layer utilities{.wide{width:500px}}</style>');
+        for (const dir of ['ltr', 'rtl'])
+          for (const position of ['bottom-right', 'top-left', 'bottom-center']) {
+            render(h(Toaster, { position, dir, expand: true, key: dir + position }));
+            await sleep(50);
+            toast('Plain', { duration: Infinity });
+            toast('Wide', { duration: Infinity, className: 'wide' });
+            toast('Narrow', { duration: Infinity, style: { width: 200 } });
+            await until(() => cards().length === 3);
+            await sleep(100);
+            const all = {};
+            for (const card of cards()) {
+              const { left, right } = card.getBoundingClientRect();
+              const name = card.querySelector('[data-title]').textContent;
+              all[name] = [Math.round(left), Math.round(innerWidth - right)];
+            }
+            out[dir + ' ' + position] = all;
+            toast.dismiss();
+            await until(() => !cards().length);
+          }
+        return out;
+      });
+    await page.setViewportSize({ width: 1000, height: 800 });
+    const wide = await measure();
+    for (const dir of ['ltr', 'rtl']) {
+      assert.deepEqual(wide[dir + ' bottom-right'], { Plain: [620, 24], Wide: [476, 24], Narrow: [776, 24] });
+      assert.deepEqual(wide[dir + ' top-left'], { Plain: [24, 620], Wide: [24, 476], Narrow: [24, 776] });
+      assert.deepEqual(wide[dir + ' bottom-center'], { Plain: [322, 322], Wide: [250, 250], Narrow: [400, 400] });
+    }
+    await page.setViewportSize({ width: 375, height: 800 });
+    const phone = await measure();
+    for (const [name, all] of Object.entries(phone)) assert.deepEqual(all.Plain, [16, 16], name);
+  },
+  async 'a toast of your own keeps its description, its icon and its buttons'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster, { closeButton: true }));
+      await sleep(50);
+      window.mounts = 0;
+      let undone = 0;
+      const extras = { icon: '★', description: 'Row 5', cancel: { label: 'Keep' }, duration: Infinity };
+      const id = toast.custom(() => h(Reply), { ...extras, action: { label: 'Undo', onClick: () => undone++ } });
+      await until(() => cards().length === 1);
+      const [card] = cards();
+      const words = card.textContent;
+      const names = [...card.children].map((el) => Object.keys(el.dataset)[0] ?? el.localName);
+      toast.custom(() => h(Reply), { id, description: undefined });
+      await sleep(50);
+      const after = card.textContent;
+      card.querySelector('[data-action]').click();
+      return { words, names, after, undone, mounts: window.mounts };
+    });
+    assert.deepEqual(result, {
+      words: '★Row 5KeepUndo',
+      names: ['icon', 'input', 'description', 'button', 'button'],
+      after: '★KeepUndo',
+      undone: 1,
+      mounts: 1,
+    });
+  },
+  async 'a toast that leaves is out of useSonner at once'(page) {
+    const result = await page.evaluate(async () => {
+      const seen = [];
+      // biome-ignore lint/correctness/noComponentHookFactories: the page of the test draws it once.
+      const List = () => {
+        seen.push(
+          useSonner()
+            .toasts.map((item) => item.id)
+            .join(),
+        );
+        return h(Toaster, { id: '' });
+      };
+      render(h(List));
+      await sleep(50);
+      toast('One', { id: 'one', toasterId: '', duration: Infinity, description: false });
+      await until(() => cards().length === 1);
+      const blank = !!document.querySelector('[data-description]');
+      toast.dismiss('one');
+      await sleep(50);
+      return { last: seen.at(-1), leaving: document.querySelectorAll('[data-removed=true]').length, blank };
+    });
+    assert.deepEqual(result, { last: '', leaving: 1, blank: false });
   },
   async 'a toast that reuses the id of a swiped one is on the screen'(page) {
     await page.evaluate(async () => {
@@ -746,8 +837,8 @@ const tests = {
     assert.match(dark, /^#232427/);
     assert.deepEqual(surfaces['dark solid'], [dark, light]);
     const [lightGlass, darkGlass] = surfaces['light glass'];
-    assert.match(lightGlass, /#ffffff80/);
-    assert.match(darkGlass, /#13132885/);
+    assert.match(lightGlass, /#ffffffe0/);
+    assert.match(darkGlass, /#131328e0/);
     assert.deepEqual(surfaces['dark glass'], [darkGlass, lightGlass]);
   },
   async 'the history keeps a card whose id has a dot'(page) {
@@ -2019,7 +2110,7 @@ const tests = {
     await phone.goto(origin);
     await phone.evaluate(outputFiles[0].text);
     const out = [await look(phone)];
-    await phone.getByRole('button', { name: 'Dismiss notification' }).tap();
+    await phone.getByRole('button', { name: 'Close toast' }).tap();
     await phone.waitForTimeout(600);
     out.push(await phone.evaluate(() => cards().length));
     await context.close();
@@ -2352,8 +2443,9 @@ const tests = {
   },
   async 'a result stays when its connection component leaves'(page) {
     const left = await page.evaluate(async () => {
-      window.EventSource = class {
+      window.EventSource = class extends EventTarget {
         constructor() {
+          super();
           window.source = this;
         }
         close() {}
@@ -2382,9 +2474,10 @@ const tests = {
   },
   async 'one outage is reported once, however often the browser retries'(page) {
     const errors = await page.evaluate(async () => {
-      window.EventSource = class {
+      window.EventSource = class extends EventTarget {
         readyState = 0;
         constructor() {
+          super();
           window.source = this;
         }
         close() {}
@@ -2743,12 +2836,1246 @@ const tests = {
     });
     assert.equal(count, 1);
   },
+  async 'a modal can replace its content while a toast is in it'(page) {
+    const result = await page.evaluate(async () => {
+      const out = [];
+      render(h('div', null, h('p', null, 'My page'), h(Toaster)));
+      await sleep(50);
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+      toast('First', { duration: Infinity });
+      await sleep(100);
+      for (const text of ['one', 'two']) {
+        dialog.innerHTML = '<p>' + text + '</p>';
+        await sleep(100);
+        out.push(cards().map((el) => [el.textContent, dialog.contains(el), el.parentElement.matches(':popover-open')]));
+      }
+      dialog.close();
+      await sleep(100);
+      const left = dialog.children.length;
+      dialog.remove();
+      await sleep(100);
+      return [...out, left, cards().map((el) => dialog.contains(el)), document.querySelector('main').textContent];
+    });
+    assert.deepEqual(result.slice(0, 4), [[['First', true, true]], [['First', true, true]], 1, [false]]);
+    assert.match(result[4], /^My page.*First$/s);
+  },
+  async 'a dialog of React that only holds text can change it'(page) {
+    const text = await page.evaluate(async () => {
+      render(h(Talk));
+      await sleep(50);
+      toast('First', { duration: Infinity });
+      await sleep(100);
+      change('two');
+      await sleep(100);
+      const during = cards().length;
+      change('');
+      await sleep(100);
+      return [during, cards().length];
+    });
+    assert.deepEqual(text, [1, 1]);
+  },
+  async 'a stack that a tap opened waits until it is closed'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster, { duration: 700 }));
+      await sleep(50);
+      const out = [];
+      for (const send of [(title) => toast(title), (title) => showCard(card(title))]) {
+        for (const title of ['One', 'Two', 'Three']) send(title);
+        await sleep(100);
+        const list = document.querySelector('ol'),
+          touch = (type) => new PointerEvent(type, { pointerType: 'touch', bubbles: type !== 'pointerenter' });
+        list.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'touch', bubbles: true }));
+        list.toggleAttribute('data-touch', true);
+        cards()[0].querySelector('[data-title],.json-block-title').click();
+        await sleep(1200);
+        out.push(cards().length);
+        document.body.dispatchEvent(touch('pointerdown'));
+        await sleep(1300);
+        out.push(cards().length);
+      }
+      return out;
+    });
+    assert.deepEqual(result, [3, 0, 3, 0]);
+  },
+  async 'a card waits while its details are open'(page) {
+    for (const kind of ['react', 'web']) {
+      const result = await page.evaluate(async (kind) => {
+        const more = { kind: 'expandable', label: 'Details', children: [{ kind: 'text', text: 'Long' }] };
+        // One in sight, and one that folds away with its section.
+        const doc = card('Order', { behavior: { duration: 500, pauseOnExpand: false }, expanded: [more] }, [more]);
+        let root = document;
+        if (kind === 'web') {
+          const element = host();
+          root = element.shadowRoot;
+          element.show(doc);
+        } else {
+          render(h(GlassToaster));
+          await sleep(50);
+          showCard(doc);
+        }
+        const count = () => root.querySelectorAll('.qa-toggle').length;
+        await until(count);
+        const [first, second] = root.querySelectorAll('details');
+        first.open = true;
+        await sleep(1000);
+        const seen = [count()];
+        const toggle = root.querySelector('.qa-toggle');
+        toggle.click();
+        second.open = true;
+        first.open = false;
+        await sleep(1000);
+        seen.push(count());
+        toggle.click();
+        await sleep(1200);
+        return [...seen, count()];
+      }, kind);
+      assert.deepEqual(result, [1, 1, 0], kind);
+    }
+  },
+  async 'a solid button can be read in a card without a design'(page) {
+    const ratios = await page.evaluate(async () => {
+      const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const light = (color) => {
+        paint.fillStyle = color;
+        paint.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].map((v) =>
+          v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+        );
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const out = [];
+      for (const theme of ['light', 'dark']) {
+        const stop = mount(h(Toaster, { theme, visibleToasts: 4 }));
+        await sleep(50);
+        for (const type of ['success', 'info', 'warning', 'error'])
+          showCard({
+            version: 1,
+            type,
+            content: [
+              { kind: 'title', text: type },
+              { kind: 'actions', items: [{ type: 'dismiss', label: 'Close', variant: 'solid' }] },
+            ],
+          });
+        await sleep(150);
+        for (const button of document.querySelectorAll('.qa-solid')) {
+          const { color, backgroundColor } = getComputedStyle(button);
+          const [a, b] = [light(color), light(backgroundColor)].sort((x, y) => y - x);
+          out.push((a + 0.05) / (b + 0.05));
+        }
+        toast.dismiss();
+        await sleep(500);
+        stop();
+      }
+      return out;
+    });
+    assert.equal(ratios.length, 8);
+    assert.ok(Math.min(...ratios) >= 4.5, ratios.map((x) => x.toFixed(2)).join(' '));
+  },
+  async 'the longest duration keeps a card'(page) {
+    const count = await page.evaluate(async () => {
+      render(h(Toaster, { duration: Number.MAX_SAFE_INTEGER }));
+      await sleep(50);
+      showCard(card('Saved'));
+      await sleep(300);
+      return cards().length;
+    });
+    assert.equal(count, 1);
+  },
+  async 'a card with its own design keeps it in an unstyled Toaster'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster, { toastOptions: { unstyled: true } }));
+      await sleep(50);
+      showCard(card('Designed', { appearance: { preset: 'solid' } }));
+      showCard(card('Plain'));
+      await sleep(100);
+      return cards().map((el) => [el.dataset.styled, getComputedStyle(el).paddingTop !== '0px']);
+    });
+    assert.deepEqual(result, [
+      ['false', false],
+      ['true', true],
+    ]);
+  },
+  async 'an icon of one color is visible in high contrast'(page) {
+    // Safari does not have this mode.
+    if (name === 'webkit') return;
+    await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+    const colors = await page.evaluate(async () => {
+      render(h(Toaster, { theme: 'light' }));
+      const web = document.createElement('sonner-notifications');
+      document.body.append(web);
+      await sleep(50);
+      const doc = card('Icon', { appearance: { preset: 'solid', theme: 'light' } }, [
+        { kind: 'icon', svg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 2h20v20H2z"/></svg>' },
+      ]);
+      showCard(doc);
+      web.show(doc);
+      await sleep(100);
+      const canvas = document.createElement('i');
+      canvas.style.background = 'CanvasText';
+      canvas.style.forcedColorAdjust = 'none';
+      document.body.append(canvas);
+      return [canvas, document.querySelector('span.json-icon'), web.shadowRoot.querySelector('span.json-icon')].map(
+        (el) => getComputedStyle(el).backgroundColor,
+      );
+    });
+    assert.equal(colors[1], colors[0]);
+    assert.equal(colors[2], colors[0]);
+  },
+  async 'Escape on the button of a toast leaves the dialog open'(page) {
+    await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const dialog = document.createElement('dialog');
+      dialog.innerHTML = '<input>';
+      document.body.append(dialog);
+      dialog.showModal();
+      toast('Saved', { duration: Infinity, action: { label: 'Undo' } });
+      await sleep(200);
+      document.querySelector('[data-action]').focus();
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    const result = await page.evaluate(() => [
+      document.querySelector('dialog').open,
+      cards().filter((el) => el.dataset.removed !== 'true').length,
+    ]);
+    assert.deepEqual(result, [true, 0]);
+  },
+  async 'a margin of "0" is a margin'(page) {
+    const gaps = await page.evaluate(async () => {
+      render(h(Toaster, { offset: '0', mobileOffset: { bottom: '0' } }));
+      await sleep(50);
+      toast('Saved', { duration: Infinity });
+      await sleep(600);
+      const { right, bottom } = cards()[0].getBoundingClientRect();
+      return [innerWidth - right, innerHeight - bottom].map((gap) => Math.abs(Math.round(gap)));
+    });
+    assert.deepEqual(gaps, [0, 0]);
+  },
+  async 'the hotkey goes through the toasts of every Toaster'(page) {
+    await page.evaluate(async () => {
+      render(h('div', null, h(Toaster), h(Toaster, { id: 'panel', position: 'top-left' })));
+      await sleep(50);
+      toast('Main', { duration: Infinity });
+      toast('Panel', { duration: Infinity, toasterId: 'panel' });
+      await sleep(100);
+    });
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Alt+KeyT');
+      seen.push(await page.evaluate(() => document.activeElement.textContent));
+    }
+    assert.deepEqual(seen, ['Main', 'Panel', 'Main', 'Panel']);
+  },
+  async 'a mouse only drags a card to the sides that the Toaster allows'(page) {
+    const drag = async (swipeDirections, by) => {
+      const box = await page.evaluate(async (swipeDirections) => {
+        window.leave?.();
+        window.leave = mount(h(Toaster, { swipeDirections }));
+        await sleep(50);
+        showCard(card('Saved', { behavior: { sticky: true } }));
+        await sleep(600);
+        const { x, y, width, height } = cards()[0].querySelector('.json-body').getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      }, swipeDirections);
+      await page.mouse.move(box.x, box.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + by, box.y, { steps: 4 });
+      await page.mouse.up();
+      return page.evaluate(() => cards().filter((el) => el.dataset.removed !== 'true').length);
+    };
+    assert.deepEqual([await drag([], 120), await drag(['left'], 120), await drag(['left'], -120)], [1, 1, 0]);
+  },
+  async 'an empty id is no id'(page) {
+    const count = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('One', { id: '' });
+      toast('Two', { id: '' });
+      await sleep(100);
+      return cards().length;
+    });
+    assert.equal(count, 2);
+  },
+  async 'a card taller than the screen scrolls by touch, in React and in the Web Component'(page) {
+    await page.setViewportSize({ width: 667, height: 375 });
+    const client = await page
+      .context()
+      .newCDPSession(page)
+      .catch(() => undefined);
+    // Only Chromium can send the touch of a finger.
+    if (!client) return;
+    await client.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const text = 'A long sentence that explains the change to the person who has to approve it. '.repeat(5);
+    for (const web of [false, true]) {
+      const measure = () =>
+        page.evaluate((web) => {
+          const root = web ? document.querySelector('sonner-notifications').shadowRoot : document;
+          const el = root.querySelector('.qa-card:not(.qa-ghost)'),
+            { top, bottom, left, width } = el.getBoundingClientRect();
+          return { top, bottom, x: left + width / 2, scroll: el.scrollTop, open: !el.querySelector('.fold')?.inert };
+        }, web);
+      await page.evaluate(
+        async ([web, text]) => {
+          toast.dismiss();
+          const doc = card('Deploy', { behavior: { sticky: true, startExpanded: true } }, [
+            { kind: 'text', text },
+            { kind: 'text', text },
+          ]);
+          doc.expanded = [{ kind: 'actions', items: [{ type: 'dismiss', label: 'Approve' }] }];
+          if (web) document.body.append(document.createElement('sonner-notifications'));
+          else render(h(Toaster));
+          await sleep(50);
+          if (web) document.querySelector('sonner-notifications').show(doc);
+          else showCard(doc);
+          await sleep(900);
+        },
+        [web, text],
+      );
+      const before = await measure();
+      assert.ok(before.top >= 0 && before.bottom <= 375, JSON.stringify(before));
+      const send = (type, y) =>
+        client.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: before.x, y }] : [] });
+      await send('touchStart', 250);
+      for (let y = 235; y >= 100; y -= 15) await send('touchMove', y);
+      await send('touchEnd');
+      await page.waitForTimeout(500);
+      const after = await measure();
+      assert.ok(after.scroll > before.scroll + 50 && after.open, JSON.stringify([web, before, after]));
+    }
+  },
+  async 'a Web Component that moves in the page keeps its cards, and does not bring a closed one back'(page) {
+    const result = await page.evaluate(async () => {
+      const web = host(),
+        texts = () => cards(web.shadowRoot).map((el) => el.querySelector('.json-block-title').textContent);
+      web.show(card('Kept', { behavior: { sticky: true } }));
+      web.notification = card('Bound', { id: 'bound', behavior: { sticky: true } });
+      await sleep(100);
+      const place = document.createElement('div');
+      document.body.append(place);
+      place.append(web);
+      await sleep(400);
+      const moved = texts();
+      web.dismiss('bound');
+      document.body.append(web);
+      await sleep(400);
+      const closed = texts();
+      web.remove();
+      await sleep(50);
+      return [moved, closed, texts(), web.notification];
+    });
+    assert.deepEqual(result, [['Bound', 'Kept'], ['Kept'], [], null]);
+  },
+  async 'the Web Component follows the newest flow with the same id'(page) {
+    const title = await page.evaluate(async () => {
+      const web = host(),
+        flow = (next) => ({
+          version: 1,
+          initial: 'ask',
+          states: {
+            ask: {
+              notification: card('Ask', { behavior: { sticky: true } }, [
+                { kind: 'actions', items: [{ type: 'custom', value: 'go', label: 'Go', close: false }] },
+              ]),
+              on: { go: next },
+            },
+            old: { notification: card('Old', { behavior: { sticky: true } }), on: {} },
+            new: { notification: card('New', { behavior: { sticky: true } }), on: {} },
+          },
+        });
+      web.play(flow('old'), 'job');
+      web.play(flow('new'), 'job');
+      await sleep(50);
+      web.shadowRoot.querySelector('.qa-buttons button').click();
+      await sleep(700);
+      return cards(web.shadowRoot)[0].querySelector('.json-block-title').textContent;
+    });
+    assert.equal(title, 'New');
+  },
+  async 'showing a card again keeps what a person does in it'(page) {
+    const result = await page.evaluate(async () => {
+      const web = host(),
+        root = web.shadowRoot,
+        out = [];
+      let calls = 0,
+        finish;
+      web.addEventListener('sonner-action', (e) => {
+        calls++;
+        e.preventDefault();
+        e.detail.result = new Promise((done) => (finish = done));
+      });
+      const show = (text, extra = []) =>
+        web.show(
+          card(text, { id: 'one', behavior: { sticky: true } }, [
+            { kind: 'expandable', label: 'Details', children: [{ kind: 'text', text: 'Long' }] },
+            ...extra,
+            { kind: 'actions', items: [{ type: 'custom', value: 'pay', label: 'Pay', close: false }] },
+          ]),
+        );
+      show('One');
+      await sleep(50);
+      root.querySelector('details').open = true;
+      root.querySelector('summary').focus();
+      root.querySelector('.qa-buttons button').click();
+      const first = cards(root)[0];
+      show('Two');
+      await sleep(50);
+      out.push(first === cards(root)[0]);
+      // Another shape needs a new card.
+      show('Three', [{ kind: 'text', text: 'More' }]);
+      await sleep(700);
+      out.push(root.querySelector('details').open, root.activeElement?.tagName);
+      root.querySelector('.qa-buttons button').click();
+      out.push(calls);
+      finish();
+      await sleep(50);
+      root.querySelector('.qa-buttons button').click();
+      out.push(calls);
+      return out;
+    });
+    assert.deepEqual(result, [true, true, 'SUMMARY', 1, 2]);
+  },
+  async 'the Web Component never leaves the focus on something hidden'(page) {
+    await page.evaluate(async () => {
+      document.body.insertAdjacentHTML('beforeend', '<input id=before>');
+      const web = host();
+      window.web = web;
+      const doc = (label, startExpanded) => ({
+        ...card('Card', { id: 'one', behavior: { sticky: true, startExpanded } }),
+        expanded: [{ kind: 'actions', items: [{ type: 'dismiss', label }] }],
+      });
+      web.show(doc('Approve', true));
+      await sleep(50);
+      before.focus();
+      web.shadowRoot.querySelector('.fold button').focus();
+      web.show(doc('Delete', false));
+      await sleep(50);
+    });
+    const at = () =>
+      page.evaluate(() => {
+        const el = web.shadowRoot.activeElement;
+        return el ? [el.ariaLabel, !el.closest('[inert],[hidden]')] : document.activeElement.id;
+      });
+    assert.deepEqual(await at(), ['Expand notification', true]);
+    // More cards than fit do not hide the one that a person is in.
+    await page.evaluate(async () => {
+      for (const title of ['A', 'B', 'C', 'D']) web.show(card(title, { behavior: { sticky: true } }));
+      await sleep(50);
+    });
+    assert.deepEqual(await at(), ['Expand notification', true]);
+    // Back from another tab, the browser gives the focus without telling where it was.
+    await page.evaluate(() => {
+      const key = web.shadowRoot.activeElement;
+      key.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+      web.dismiss('one');
+    });
+    assert.equal(await at(), 'before');
+  },
+  async 'Escape in the Web Component leaves the dialog around it open'(page) {
+    await page.evaluate(async () => {
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      const web = host();
+      window.web = web;
+      dialog.append(web);
+      dialog.showModal();
+      web.show(card('Saved', { behavior: { sticky: true } }));
+      await sleep(50);
+      web.shadowRoot.querySelector('button').focus();
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    const result = await page.evaluate(() => [document.querySelector('dialog').open, cards(web.shadowRoot).length]);
+    assert.deepEqual(result, [true, 0]);
+  },
+  async 'a bad property of the Web Component is an event, and the others go on'(page) {
+    const result = await page.evaluate(async () => {
+      const errors = [];
+      document.addEventListener('sonner-error', (e) => errors.push(e.detail.message));
+      const Host = customElements.get('sonner-notifications');
+      // As when a framework sets the properties before the code of the element loads.
+      const web = document.createElement('sonner-notifications');
+      for (const [key, value] of Object.entries({ src: 'https://example.com/live', notification: '{oops' }))
+        Object.defineProperty(web, key, { value, configurable: true, enumerable: true, writable: true });
+      document.body.append(web);
+      web.show(card('Works'));
+      await sleep(50);
+      const later = new Host();
+      document.body.append(later);
+      later.notification = undefined;
+      return [errors.length, cards(web.shadowRoot).length, later.notification];
+    });
+    assert.deepEqual(result, [2, 1, null]);
+  },
+  async 'sharing uses the words on the card'(page) {
+    const title = await page.evaluate(async () => {
+      let shared;
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => (shared = data.title) });
+      const web = host(),
+        tick = (seq, text) =>
+          web.receive({
+            id: 'job',
+            seq,
+            state: 'running',
+            sentAt: Date.now(),
+            done: false,
+            notification: card(text, {}, [
+              { kind: 'actions', items: [{ type: 'share', label: 'Share', url: '/x', close: false }] },
+            ]),
+          });
+      tick(1, 'One');
+      tick(2, 'Two');
+      await sleep(50);
+      web.shadowRoot.querySelector('.qa-buttons button').click();
+      await sleep(50);
+      return shared;
+    });
+    assert.equal(title, 'Two');
+  },
+  async 'the Inbox keeps the focus on its item, and signing out never fails'(page) {
+    const result = await page.evaluate(async () => {
+      const el = document.createElement('div');
+      document.body.append(el);
+      mountInbox(el, defaultInbox, { scope: 'focus' });
+      const send = (id, title) =>
+        window.dispatchEvent(new CustomEvent('sonner-ssr:inbox', { detail: { scope: 'focus', item: { id, title } } }));
+      send('1', 'First');
+      const buttons = () => [...el.shadowRoot.querySelectorAll('article button')];
+      buttons()[1].focus();
+      send('2', 'Second');
+      const label = el.shadowRoot.activeElement.getAttribute('aria-label');
+      Object.defineProperty(window, 'localStorage', {
+        get() {
+          throw new DOMException('blocked', 'SecurityError');
+        },
+      });
+      clearInbox('focus');
+      return [label, buttons().length];
+    });
+    assert.deepEqual(result, ['Mark read First', 0]);
+  },
+  async 'an agent panel keeps the focus and its heading while the job goes on'(page) {
+    const result = await page.evaluate(async () => {
+      const el = document.createElement('div');
+      document.body.append(el);
+      const design = agentTemplate('reply'),
+        flow = agentFlow(design);
+      let receive;
+      mountAgent(el, design, {
+        scope: 'a',
+        subscribe(next) {
+          receive = next;
+          return () => {};
+        },
+        respond: async () => {},
+      });
+      const frame = (seq, state, value) => {
+        const notification = structuredClone(flow.states[state].notification);
+        if (value) notification.content.push({ kind: 'progress', value });
+        receive({ id: 'job', seq, state, notification, sentAt: Date.now(), done: false });
+      };
+      frame(1, 'running', 10);
+      const root = el.shadowRoot,
+        heading = root.querySelector('h3'),
+        meter = root.querySelector('progress');
+      frame(2, 'running', 20);
+      const out = [root.querySelector('progress') === meter, meter.value, meter.previousSibling.textContent];
+      frame(3, 'review');
+      const field = root.querySelector('textarea,input');
+      field.value = 'typed';
+      field.focus();
+      frame(4, 'review');
+      out.push(root.activeElement === field, root.querySelector('textarea,input').value);
+      // The next step has other controls, and starts at its title.
+      frame(5, 'running', 5);
+      out.push(root.querySelector('h3') === heading, root.activeElement === heading);
+      return out;
+    });
+    assert.deepEqual(result, [true, 20, '20%', true, 'typed', true, true]);
+  },
+  async 'hiding a task keeps the focus in the workspace'(page) {
+    const inside = await page.evaluate(async () => {
+      const el = document.createElement('div');
+      document.body.append(el);
+      window.fetch = () => new Promise(() => {});
+      const design = agentTemplate('approval');
+      mountWorkspace(el, { scope: 'w', design, jobs: [{ id: 'a', url: '/a' }] });
+      const hide = [...el.querySelectorAll('button')].find((key) => key.textContent === 'Hide');
+      hide.focus();
+      hide.click();
+      await sleep(100);
+      return el.contains(document.activeElement);
+    });
+    assert.equal(inside, true);
+  },
+  async 'a clip path does not take the color of an icon away'(page) {
+    const count = await page.evaluate(async () => {
+      const web = host();
+      web.show(
+        card('Icon', {}, [
+          {
+            kind: 'icon',
+            svg: '<svg viewBox="0 0 24 24" fill="none"><g clip-path="url(#a)"><path fill="currentColor" d="M2 2h20v20H2z"/></g><defs><clipPath id="a"><rect width="24" height="24" fill="white"/></clipPath></defs></svg>',
+          },
+        ]),
+      );
+      return web.shadowRoot.querySelectorAll('span.json-icon').length;
+    });
+    assert.equal(count, 1);
+  },
+  async 'a theme reads the ways in which CSS writes an opaque color'(page) {
+    const colors = await page.evaluate(() =>
+      [
+        'hsl(222deg 47% 11%)',
+        'hsl(222 47% 11% / 1)',
+        'rgb(17 34 51 / 100%)',
+        'rgba(17, 34, 51, 1)',
+        'oklch(0.21 0.03 260deg)',
+        '222deg 47% 11%',
+        'rgb(17 34 51 / 50%)',
+        '#112233ff',
+        'white',
+      ].map((value) => readTheme({ background: value }).background),
+    );
+    for (const color of [...colors.slice(0, 6), ...colors.slice(7)]) assert.match(color ?? '', /^#[a-f\d]{6}$/);
+    assert.deepEqual([colors[0], colors[2], colors[3], colors[6]], [colors[1], '#112233', '#112233', undefined]);
+  },
+  async 'the focus stays on the same button when a card changes its state'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster, { expand: true }));
+      await sleep(50);
+      const actions = (...labels) => ({
+        kind: 'actions',
+        items: labels.map((label) => ({ type: 'custom', label, value: label, close: false })),
+      });
+      const focused = () => document.activeElement.ariaLabel ?? document.activeElement.textContent;
+      const find = (label) => [...document.querySelectorAll('.qa-card button')].find((key) => key.ariaLabel === label);
+      const receive = createLiveReceiver({ onAction: () => {} });
+      const frame = (seq, state, labels) =>
+        receive({
+          id: 'job',
+          seq,
+          state,
+          sentAt: 1,
+          done: false,
+          notification: card(state, { behavior: { sticky: true } }, labels.length ? [actions(...labels)] : []),
+        });
+      const said = [];
+      frame(1, 'one', ['Pause', 'Stop']);
+      await until(() => find('Pause'));
+      find('Pause').focus();
+      frame(2, 'two', ['Stop', 'Pause']);
+      await sleep(60);
+      said.push(focused());
+      frame(3, 'three', ['Retry', 'Leave']);
+      await sleep(60);
+      said.push(focused());
+      const opener = document.body.appendChild(
+        Object.assign(document.createElement('button'), { textContent: 'Opener' }),
+      );
+      opener.focus();
+      find('Leave').focus();
+      frame(4, 'four', []);
+      await sleep(60);
+      said.push(focused());
+      return said;
+    });
+    assert.deepEqual(result, ['Pause', 'Leave', 'Opener']);
+  },
+  async 'a toast that moves or loses its button keeps the focus or gives it back'(page) {
+    const result = await page.evaluate(async () => {
+      const opener = document.body.appendChild(
+        Object.assign(document.createElement('button'), { textContent: 'Opener' }),
+      );
+      render(h(Toaster));
+      await sleep(50);
+      const said = [];
+      const step = async () => {
+        await sleep(80);
+        said.push(document.activeElement.textContent);
+      };
+      const action = { label: 'Undo', onClick() {} };
+      toast('Moves', { id: 'a', action, duration: Infinity });
+      await sleep(50);
+      opener.focus();
+      document.querySelector('[data-action]').focus();
+      toast('Moves', { id: 'a', action, duration: Infinity, position: 'top-left' });
+      await step();
+      toast.success('Done', { id: 'a', action: undefined, duration: Infinity });
+      await step();
+      return said;
+    });
+    assert.deepEqual(result, ['Undo', 'Opener']);
+  },
+  async 'a toast in use is not pushed out by newer ones'(page) {
+    const result = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('First', { id: 'first', duration: Infinity, action: { label: 'Undo', onClick() {} } });
+      await sleep(50);
+      document.querySelector('[data-action]').focus();
+      for (const name of ['b', 'c', 'd', 'e']) toast(name, { id: name, duration: Infinity });
+      await sleep(100);
+      const during = [document.activeElement.textContent, cards().length];
+      document.activeElement.blur();
+      await sleep(100);
+      return [...during, cards().length, cards().some((el) => el.dataset.toastId === 'first')];
+    });
+    assert.deepEqual(result, ['Undo', 4, 3, false]);
+  },
+  async 'Escape in an open section leaves the focus on its button'(page) {
+    const names = [];
+    for (const kind of ['react', 'web']) {
+      await page.evaluate(async (kind) => {
+        document.querySelector('sonner-notifications')?.remove();
+        const doc = card('Open', {
+          behavior: { startExpanded: true, sticky: true },
+          expanded: [{ kind: 'actions', items: [{ type: 'custom', label: 'Inside', value: 'x', close: false }] }],
+        });
+        if (kind === 'web') host().show(doc);
+        else {
+          render(h(Toaster));
+          await sleep(50);
+          showCard(doc);
+        }
+        const root = () => (kind === 'web' ? document.querySelector('sonner-notifications').shadowRoot : document);
+        await until(() => root().querySelector('.fold button'));
+        root().querySelector('.fold button').focus();
+      }, kind);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(60);
+      names.push(
+        await page.evaluate(() => {
+          const active = document.activeElement.shadowRoot?.activeElement ?? document.activeElement;
+          const name = active.ariaLabel;
+          active.blur?.();
+          return name;
+        }),
+      );
+    }
+    assert.deepEqual(names, ['Expand notification', 'Expand notification']);
+  },
+  async 'a card still closes when an update takes the button in use or the open details'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(Toaster, { expand: true }));
+      await sleep(50);
+      const button = { kind: 'actions', items: [{ type: 'custom', label: 'Go', value: 'x', close: false }] };
+      const details = { kind: 'expandable', label: 'More', children: [{ kind: 'text', text: 'x' }] };
+      showCard(card('One', { id: 'one', behavior: { duration: 60000 } }, [button]));
+      showCard(card('Two', { id: 'two', behavior: { duration: 60000 } }, [details]));
+      await until(() => document.querySelector('.qa-buttons button') && document.querySelector('details'));
+      document.querySelector('details').open = true;
+      await sleep(50);
+      document.querySelector('.qa-buttons button').focus();
+      await sleep(50);
+      showCard(card('One', { id: 'one', behavior: { duration: 300 } }));
+      showCard(card('Two', { id: 'two', behavior: { duration: 300 } }));
+      await sleep(900);
+      return cards().length;
+    });
+    assert.equal(left, 0);
+  },
+  async 'keyboard focus or a finger on one card holds its neighbors'(page) {
+    const left = [];
+    for (const kind of ['react', 'web'])
+      for (const use of ['focus', 'finger']) {
+        left.push(
+          await page.evaluate(
+            async ([kind, use]) => {
+              document.querySelector('sonner-notifications')?.remove();
+              const main = document.body.appendChild(document.createElement('main'));
+              document.querySelector('main').replaceWith(main);
+              const element = kind === 'web' ? host() : undefined;
+              const leave = element ? undefined : mount(h(Toaster, { expand: true }));
+              await sleep(50);
+              const show = element ? (doc) => element.show(doc) : showCard;
+              const root = element?.shadowRoot ?? document;
+              const button = { kind: 'actions', items: [{ type: 'custom', label: 'Go', value: 'x', close: false }] };
+              for (const id of ['a', 'b', 'c']) show(card(id, { id, behavior: { duration: 700 } }, [button]));
+              await until(() => cards(root).length === 3);
+              const key = root.querySelector('.qa-buttons button');
+              const finger = (type) =>
+                root.querySelector('.json-body').dispatchEvent(
+                  new PointerEvent(type, {
+                    bubbles: true,
+                    composed: true,
+                    pointerType: 'touch',
+                    isPrimary: true,
+                    pointerId: 1,
+                  }),
+                );
+              if (use === 'focus') key.focus({ focusVisible: true });
+              else finger('pointerdown');
+              await sleep(1100);
+              const during = cards(root).length;
+              if (use === 'focus') key.blur();
+              else finger('pointerup');
+              await sleep(1300);
+              const after = cards(root).length;
+              leave?.();
+              return [during, after];
+            },
+            [kind, use],
+          ),
+        );
+      }
+    assert.deepEqual(left, Array(4).fill([3, 0]));
+  },
+  async 'a designed card has an edge in high contrast'(page) {
+    await page.emulateMedia({ forcedColors: 'active' });
+    const widths = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      showCard(card('Edge', { appearance: { preset: 'glass' } }));
+      await until(() => cards().length);
+      const style = getComputedStyle(cards()[0]);
+      return [style.borderTopStyle, parseFloat(style.borderTopWidth) > 0];
+    });
+    assert.deepEqual(widths, ['solid', true]);
+  },
+  async 'the glass card is readable over any page'(page) {
+    const least = await page.evaluate(async () => {
+      render(h(Toaster));
+      const element = host();
+      await sleep(50);
+      const read = [];
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const rgb = (color, under) => {
+        canvas.globalCompositeOperation = 'source-over';
+        for (const paint of [under, color]) {
+          canvas.fillStyle = paint;
+          canvas.fillRect(0, 0, 1, 1);
+        }
+        return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      };
+      const light = (bytes) => {
+        const [r, g, b] = bytes.map((n) => (n / 255 <= 0.04045 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      for (const theme of ['light', 'dark'])
+        for (const show of [showCard, (doc) => element.show(doc)]) {
+          const id = theme + read.length;
+          show({
+            version: 1,
+            id,
+            type: 'success',
+            appearance: { preset: 'glass', theme },
+            content: [
+              { kind: 'title', text: 'Title' },
+              { kind: 'description', text: 'Description' },
+              { kind: 'badge', text: 'Badge' },
+              { kind: 'actions', items: [{ type: 'dismiss', label: 'Go', variant: 'outline' }] },
+            ],
+          });
+          const roots = [document, element.shadowRoot];
+          const find = () =>
+            roots
+              .map((root) =>
+                root.querySelector('[data-toast-id="' + id + '"], [data-id="' + id + '"] [data-sonner-toast]'),
+              )
+              .find(Boolean);
+          await until(find);
+          const panel = find();
+          const surface = getComputedStyle(panel).backgroundColor;
+          for (const page of ['white', 'black'])
+            for (const words of panel.querySelectorAll(
+              '.json-block-title span, .json-block-description span, .json-block-badge span, .qa-outline',
+            )) {
+              const under = 'rgb(' + rgb(surface, page) + ')';
+              const own = getComputedStyle(words);
+              const back = 'rgb(' + rgb(own.backgroundColor, under) + ')';
+              const [a, b] = [light(rgb(own.color, back)), light(rgb(back, back))].sort((x, y) => y - x);
+              read.push([(a + 0.05) / (b + 0.05), theme, page, words.textContent]);
+            }
+        }
+      return read.sort((a, b) => a[0] - b[0])[0];
+    });
+    assert.ok(least[0] >= 4.5, least.join(' '));
+  },
+  async 'the labels of buttons do not break inside a word'(page) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const broken = await page.evaluate(async () => {
+      const element = host();
+      render(h(Toaster));
+      await sleep(50);
+      const wrong = [];
+      const rows = [
+        ['Download', 'Share', 'Copy link'],
+        ['Descargar', 'Compartir', 'Copiar', 'Cerrar'],
+        ['Download', 'Share'],
+      ];
+      for (const labels of rows)
+        for (const layout of ['bottom', 'inline'])
+          for (const variant of ['outline', 'soft', 'plain'])
+            for (const show of [showCard, (doc) => element.show(doc)]) {
+              const id = 'n' + wrong.length + Math.random().toString(36).slice(2);
+              show(
+                card('Ready', { id, behavior: { sticky: true } }, [
+                  {
+                    kind: 'actions',
+                    layout,
+                    items: labels.map((label) => ({ type: 'custom', label, value: 'x', variant })),
+                  },
+                ]),
+              );
+              const find = () =>
+                document.querySelector('[data-toast-id="' + id + '"]') ??
+                element.shadowRoot.querySelector('[data-id="' + id + '"]');
+              await until(() => find()?.querySelector('.qa-buttons'));
+              for (const key of find().querySelectorAll('.qa-buttons button')) {
+                const text = [...key.childNodes].find((node) => node.nodeType === 3);
+                const range = document.createRange();
+                // Each word stays on one line.
+                let at = 0;
+                for (const word of text.data.split(' ')) {
+                  range.setStart(text, at);
+                  range.setEnd(text, at + word.length);
+                  if (range.getClientRects().length > 1) wrong.push(layout + ' ' + variant + ' ' + word);
+                  at += word.length + 1;
+                }
+                const icon = key.querySelector('svg').getBoundingClientRect();
+                if (icon.width < 16) wrong.push('icon ' + icon.width);
+              }
+              toast.dismiss(id);
+              element.dismiss(id);
+            }
+      return wrong;
+    });
+    assert.deepEqual(broken, []);
+  },
+  async 'a button without its icon keeps its label, and icons have one size in both renderers'(page) {
+    const result = await page.evaluate(async () => {
+      const element = host();
+      render(h(Toaster));
+      await sleep(50);
+      const doc = card(
+        'Icons',
+        { id: 'x' },
+        [
+          { kind: 'icon', url: 'data:image/svg+xml,<svg/>' },
+          { kind: 'icon', name: 'info' },
+          { kind: 'actions', labels: false, items: [{ type: 'custom', label: 'Go', value: 'x', icon: 'none' }] },
+        ].slice(1),
+      );
+      doc.content.unshift({
+        kind: 'icon',
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>',
+      });
+      showCard(doc);
+      element.show(doc);
+      await until(() => document.querySelector('.qa-buttons'));
+      return [document, element.shadowRoot].map((root) => [
+        root.querySelector('.qa-buttons button').textContent,
+        ...[...root.querySelectorAll('.json-block-icon')].map((el) => el.offsetHeight),
+        root.querySelector('.json-icon').offsetWidth,
+      ]);
+    });
+    assert.deepEqual(result, [
+      ['Go', 22, 22, 22],
+      ['Go', 22, 22, 22],
+    ]);
+  },
+  async 'an update in the Web Component stays in its place and keeps the open section'(page) {
+    const result = await page.evaluate(async () => {
+      const element = host();
+      const order = () => [...element.shadowRoot.querySelectorAll('.entry:not([inert])')].map((el) => el.dataset.id);
+      const open = { expanded: [{ kind: 'text', text: 'More' }], behavior: { sticky: true } };
+      for (const id of ['a', 'b', 'c']) element.show(card(id, { id, ...open }));
+      element.show(card('a again', { id: 'a', ...open }, [{ kind: 'badge', text: 'New' }]));
+      const first = order();
+      element.dismiss();
+      const frame = (seq, state, label) =>
+        element.receive({
+          id: 'job',
+          seq,
+          state,
+          sentAt: 1,
+          done: false,
+          notification: card('Job', { ...open }, [{ kind: 'progress', value: 10, label }]),
+        });
+      frame(1, 'run', '1 of 9');
+      const toggle = () => element.shadowRoot.querySelector('.entry:not([inert]) .qa-toggle');
+      toggle().click();
+      frame(2, 'run', '2 of 9');
+      const same = toggle().ariaExpanded;
+      frame(3, 'end', '3 of 9');
+      return [first, same, toggle().ariaExpanded];
+    });
+    assert.deepEqual(result, [['c', 'b', 'a'], 'true', 'false']);
+  },
+  async 'a result stays in the Web Component when its address goes or changes'(page) {
+    const result = await page.evaluate(async () => {
+      const element = host();
+      const titles = () =>
+        [...element.shadowRoot.querySelectorAll('.entry:not([inert]) .json-block-title')].map((el) => el.textContent);
+      const frame = (id, done) =>
+        'data: ' +
+        JSON.stringify({
+          id,
+          seq: 1,
+          state: 's',
+          sentAt: 1,
+          done: !!done,
+          notification: card(id, { behavior: { sticky: true } }),
+        }) +
+        '\n\n';
+      window.fetch = async (url) =>
+        new Response(
+          new ReadableStream({
+            start: (control) =>
+              control.enqueue(
+                new TextEncoder().encode(frame(new URL(url).pathname.slice(1), String(url).includes('done'))),
+              ),
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      window.EventSource = class extends EventTarget {
+        constructor(url) {
+          super();
+          const { pathname } = new URL(url);
+          setTimeout(() => {
+            const event = new MessageEvent('message', {
+              data: frame(pathname.slice(1), pathname.includes('done')).slice(6, -2),
+            });
+            this.onmessage?.(event);
+            this.dispatchEvent(event);
+          }, 10);
+        }
+        close() {}
+      };
+      element.src = '/done';
+      await until(() => titles().length);
+      element.removeAttribute('src');
+      const after = titles();
+      element.dismiss();
+      element.src = '/work';
+      await until(() => titles().length);
+      element.removeAttribute('src');
+      return [after, titles()];
+    });
+    assert.deepEqual(result, [['done'], []]);
+  },
+  async 'the Web Component refuses a stale frame from before it was in the page'(page) {
+    const result = await page.evaluate(async () => {
+      const element = document.createElement('sonner-notifications');
+      const frame = (seq, value) => ({
+        id: 'job',
+        seq,
+        state: 's',
+        sentAt: 1,
+        done: false,
+        notification: card('Job', {}, [{ kind: 'progress', value }]),
+      });
+      const first = element.receive(frame(7, 70));
+      document.body.append(element);
+      const second = element.receive(frame(3, 30));
+      return [first, second, element.shadowRoot.querySelector('progress').value];
+    });
+    assert.deepEqual(result, [true, false, 70]);
+  },
+  async 'a card of the Web Component that waited gets its whole reading time'(page) {
+    const left = await page.evaluate(async () => {
+      const element = host();
+      const one = { appearance: { limit: 1 } };
+      element.show(card('First', { id: 'first', ...one, behavior: { duration: 1500 } }));
+      await sleep(1000);
+      element.show(card('Second', { id: 'second', ...one, behavior: { sticky: true } }));
+      await sleep(100);
+      element.dismiss('second');
+      await sleep(900);
+      return element.shadowRoot.querySelectorAll('.entry:not([inert])').length;
+    });
+    assert.equal(left, 1);
+  },
+  async 'a tick of the Web Component writes only the words that change'(page) {
+    const added = await page.evaluate(async () => {
+      const element = host();
+      const show = (value) =>
+        element.show(
+          card('Uploading', { id: 'job' }, [
+            { kind: 'text', text: 'photo.zip' },
+            { kind: 'badge', text: value + '%' },
+          ]),
+        );
+      show(1);
+      const said = [];
+      new MutationObserver((records) => {
+        for (const record of records)
+          for (const node of record.addedNodes) if (!node.closest?.('.qa-ghost')) said.push(node.textContent);
+      }).observe(element.shadowRoot.querySelector('.json-body'), { childList: true, subtree: true });
+      show(2);
+      await sleep(50);
+      return said.filter((text) => text === 'Uploading' || text === 'photo.zip');
+    });
+    assert.deepEqual(added, []);
+  },
+  async 'the right button of the mouse does not open a card'(page) {
+    const state = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      showCard(card('Card', { expanded: [{ kind: 'text', text: 'More' }] }));
+      await until(() => document.querySelector('.json-body'));
+      document.querySelector('.json-body').dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          button: 2,
+          isPrimary: true,
+          pointerType: 'mouse',
+          pointerId: 1,
+        }),
+      );
+      await sleep(700);
+      return document.querySelector('.qa-toggle').ariaExpanded;
+    });
+    assert.equal(state, 'false');
+  },
+  async 'the list of notifications keeps the focus when an item leaves it'(page) {
+    const names = await page.evaluate(async () => {
+      render(h('div', null, h(Toaster), h(NotificationCenter, { limit: 2 })));
+      await sleep(50);
+      const add = (title) =>
+        window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail: createFlash('info', title) }));
+      add('One');
+      add('Two');
+      await sleep(50);
+      const center = document.querySelector('.ssr-center');
+      center.open = true;
+      const items = () => [...center.querySelectorAll(':scope > button')];
+      const select = center.querySelector('select');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'unread');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(50);
+      items()[0].focus();
+      items()[0].click();
+      await sleep(80);
+      const first = document.activeElement.textContent;
+      items()[0].click();
+      await sleep(80);
+      const second = document.activeElement.tagName;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'all');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(50);
+      items()[1].focus();
+      add('Three');
+      await sleep(80);
+      return [first, second, document.activeElement.textContent];
+    });
+    assert.deepEqual(names, ['● One', 'SELECT', 'Two']);
+  },
+  async 'the Web Component notices when the keyboard goes from one card to another'(page) {
+    const result = await page.evaluate(async () => {
+      const element = host();
+      const button = { kind: 'actions', items: [{ type: 'custom', label: 'Go', value: 'x', close: false }] };
+      const opener = document.body.appendChild(
+        Object.assign(document.createElement('button'), { textContent: 'Opener' }),
+      );
+      const show = (id, more) => element.show(card(id, { id, ...more }, [button]));
+      show('left', { appearance: { position: 'top-left' }, behavior: { duration: 600 } });
+      show('right', { behavior: { sticky: true } });
+      const key = (id) => element.shadowRoot.querySelector('[data-id=' + id + '] .qa-buttons button');
+      opener.focus();
+      key('left').focus();
+      key('right').focus();
+      await sleep(1000);
+      const left = !!element.shadowRoot.querySelector('[data-id=left]:not([inert])');
+      element.dismiss('right');
+      return [left, document.activeElement.textContent];
+    });
+    assert.deepEqual(result, [false, 'Opener']);
+  },
+  async 'the focus or a press can go from one button to another of a toast that newer ones would push out'(page) {
+    for (const kind of ['react', 'web'])
+      for (const way of ['Tab', 'click']) {
+        await page.evaluate(async (kind) => {
+          document.querySelector('sonner-notifications')?.remove();
+          toast.dismiss();
+          window.pressed = [];
+          if (kind === 'web') {
+            const element = host();
+            const press = (label) => ({ type: 'custom', label, value: label, close: false, variant: 'soft' });
+            element.addEventListener('sonner-action', (e) => {
+              e.preventDefault();
+              window.pressed.push(e.detail.action.label);
+            });
+            element.show(
+              card(
+                'First',
+                {
+                  id: 'first',
+                  behavior: { sticky: true },
+                  expanded: undefined,
+                },
+                [{ kind: 'actions', items: [press('One'), press('Two')] }],
+              ),
+            );
+            element.shadowRoot.querySelector('.qa-buttons button').focus();
+            for (const id of ['b', 'c', 'd']) element.show(card(id, { id, behavior: { sticky: true } }));
+          } else {
+            render(h(Toaster, { expand: true }));
+            await sleep(50);
+            const press = (label) => ({
+              label,
+              onClick: (e) => {
+                e.preventDefault();
+                window.pressed.push(label);
+              },
+            });
+            toast('First', { id: 'first', duration: Infinity, cancel: press('One'), action: press('Two') });
+            await sleep(50);
+            document.querySelector('[data-cancel]').focus();
+            for (const name of ['b', 'c', 'd']) toast(name, { id: name, duration: Infinity });
+          }
+          await sleep(600);
+        }, kind);
+        const two = page.getByRole('button', { name: 'Two' });
+        if (way === 'Tab') {
+          await page.keyboard.press('Tab');
+          await page.keyboard.press('Enter');
+        } else await two.click({ timeout: 2000 });
+        await page.waitForTimeout(100);
+        assert.deepEqual(await page.evaluate(() => window.pressed), ['Two'], kind + ' ' + way);
+      }
+  },
+  async 'another button of the mouse does not use the place of an older click'(page) {
+    await page.evaluate(async () => {
+      render(h(GlassToaster));
+      await sleep(50);
+      showCard(card('Still here', { behavior: { sticky: true, gestures: true } }));
+      await until(() => cards().length);
+      await sleep(500);
+    });
+    const box = await page.locator('.qa-card').boundingBox();
+    const y = box.y + 6;
+    await page.mouse.click(box.x + 20, y);
+    await page.mouse.click(box.x + 220, y, { button: 'middle' });
+    await page.waitForTimeout(600);
+    assert.equal(await page.evaluate(() => cards().length), 1);
+  },
+  async 'a card closes in time after its open details were folded away'(page) {
+    const left = await page.evaluate(async () => {
+      render(h(GlassToaster));
+      await sleep(50);
+      const more = { kind: 'expandable', label: 'Details', children: [{ kind: 'text', text: 'More' }] };
+      showCard(card('Folded', { behavior: { duration: 700, startExpanded: true }, expanded: [more] }));
+      await until(() => document.querySelector('details'));
+      document.querySelector('summary').click();
+      await sleep(1000);
+      const open = cards().length;
+      document.querySelector('.qa-toggle').click();
+      document.activeElement.blur?.();
+      await sleep(1600);
+      return [open, cards().length];
+    });
+    assert.deepEqual(left, [1, 0]);
+  },
 };
 const name = process.env.BROWSER ?? 'chromium';
 const browser = await { chromium, firefox, webkit }[name].launch();
 let failed = 0;
-const only = process.argv[2];
-const queue = Object.entries(tests).filter(([title]) => !only || title.includes(only));
+const only = process.argv.slice(2);
+const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
   await Promise.all(
     Array.from({ length: 4 }, async () => {

@@ -115,7 +115,7 @@ test('the default delivery uses localized messages, routing, and per-event durat
   const options = { durations: { error: 9000 }, translate: (key, metadata) => metadata.lang + '-' + key };
   deliver(createFlash('error', 'missing', { id: 'missing', toasterId: 'account', metadata: { lang: 'es' } }), options);
   deliver(createFlash('error', 'invalid', { id: 'invalid', metadata: { lang: 'en' }, duration: 3210 }), options);
-  const [a, b] = toast.getToasts().reverse().slice(-2);
+  const [a, b] = toast.getToasts().slice(-2);
   assert.deepEqual([a.title, a.toasterId, a.duration, b.duration], ['es-missing', 'account', 9000, 3210]);
 });
 test('an unrelated full queue cannot interrupt the redirect after a save', async () => {

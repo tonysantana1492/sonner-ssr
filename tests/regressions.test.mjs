@@ -284,6 +284,7 @@ test('channels hide nothing in their text and keep their address to themselves',
   assert.equal(sent[0], '\\[Reset your password\\]\\(https://evil.test\\) \\*\\*now\\*\\*');
   await notify({ ...doc, content: [{ kind: 'title', text: 'Hi\r\nBcc: all@test' }] }, ['email']);
   assert.equal(mails[0].subject, 'Hi Bcc: all@test');
+  assert.equal(mails[0].text, 'Hi\r\nBcc: all@test');
   assert.throws(
     () => webhook('slack', 'hooks.test/SECRET'),
     (error) => !error.message.includes('SECRET'),

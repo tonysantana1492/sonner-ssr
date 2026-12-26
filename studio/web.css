@@ -13,8 +13,7 @@
 [data-close-button]{cursor:pointer;font-size:19px}
 button[aria-disabled=true]{cursor:wait}
 button:active{opacity:.6}
-@media(forced-colors:active){.demo-toast,button{border:1px solid ButtonText!important}}
-.json-block-icon svg{stroke:var(--tone);height:auto}
+.json-block-icon svg{stroke:var(--mark);height:auto}
 
 .entry:not(:hover) [data-close-button]:not(:focus-visible){opacity:0;pointer-events:none}
 @media(hover:none){.entry:has(.qa-touch) [data-close-button]:not(:focus-visible){opacity:0;pointer-events:none}}

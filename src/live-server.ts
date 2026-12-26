@@ -1,6 +1,6 @@
 import { parseFrame, parseFlow, actions, transition, progress, validId, validName, type Frame } from './flow.js';
 import { readCommand } from './body.js';
-import { parseNotification, composeNotification, type NotificationJSON, type MessageInput } from './json.js';
+import { parseNotification, composeNotification, titled, type NotificationJSON, type MessageInput } from './json.js';
 
 export function createJob(
   input: unknown,
@@ -178,7 +178,7 @@ export function createJob(
               if (!ok) close();
             }, close);
           }
-          if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode(': keepalive\n\n'));
+          if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode('event: ping\ndata: 15000\n\n'));
         }, 15000);
         subscribe(emit);
       },
@@ -229,12 +229,14 @@ export function createJob(
     /**
      * Without an answer of `handle` in `timeoutMs`, the action fails for the person and the job goes on.
      * The same action waits for that answer again. The others wait until it is known.
+     * `onLate` gets what fails after the limit: by then the click has its answer and nobody else would hear it.
      */
     async dispatch(
       event: string,
       seq: number,
       handle: (event: string, frame: Frame) => Promise<void>,
       timeoutMs = 60_000,
+      onLate?: (error: unknown) => void,
     ) {
       if (!late || late.event !== event) check(event, seq);
       const work = late?.done ?? answer(event, handle);
@@ -245,6 +247,7 @@ export function createJob(
             // It may have settled in the same turn.
             if (pending) {
               late = { event, done: work };
+              if (onLate) void work.catch(onLate);
               pending = false;
               const updates = waiting;
               waiting = [];
@@ -292,14 +295,21 @@ export function live(title: string) {
     version: 1,
     initial: 'working',
     states: {
-      working: { notification: composeNotification({ type: 'info', title, behavior: { sticky: true } }), on: {} },
+      working: {
+        notification: composeNotification({
+          type: 'info',
+          title: titled(title, 'Loading'),
+          behavior: { sticky: true },
+        }),
+        on: {},
+      },
     },
   });
   const finish =
-    (type: 'success' | 'error') =>
+    (type: 'success' | 'error', name: string) =>
     (message: string, opts: Omit<MessageInput, 'type' | 'title'> = {}) =>
-      job.finish(composeNotification({ ...opts, type, title: message }));
-  return { ...job, success: finish('success'), error: finish('error') };
+      job.finish(composeNotification({ ...opts, type, title: titled(message, name) }));
+  return { ...job, success: finish('success', 'Success'), error: finish('error', 'Error') };
 }
 
 export type LiveJob = ReturnType<typeof createJob>;
@@ -322,21 +332,6 @@ export async function openStream(
       return false;
     }
   });
-}
-/** Report what an action throws once `late` is set: by then the click has its answer and nobody else would. */
-export function logged<T extends unknown[]>(handle: (...input: T) => Promise<void>, onError: (error: unknown) => void) {
-  const run = Object.assign(
-    async (...input: T) => {
-      try {
-        await handle(...input);
-      } catch (error) {
-        if (run.late) onError(error);
-        throw error;
-      }
-    },
-    { late: false },
-  );
-  return run;
 }
 // The application resolves ownership, not a browser-supplied account identifier.
 export function liveRoutes({
@@ -374,15 +369,14 @@ export function liveRoutes({
         return new Response(null, { status: 400 });
       // Before this, an error only means that the click came too late.
       let handled = false;
-      const run = logged((event: string, frame: Frame) => {
+      const run = (event: string, frame: Frame) => {
         handled = true;
         return handle(req, event, frame);
-      }, onError);
+      };
       try {
-        await job.dispatch(command.event, command.seq, run, timeoutMs);
+        await job.dispatch(command.event, command.seq, run, timeoutMs, onError);
         return new Response(null, { status: 204 });
       } catch (error) {
-        run.late = true;
         if (handled) onError(error);
         return new Response(null, { status: 409 });
       }
@@ -412,6 +406,8 @@ export function redisPublisher(
       try {
         await client.publish(channel, JSON.stringify(frame));
       } catch (error) {
+        // A client that throws at once would otherwise end this before `busy` is set.
+        await null;
         onError(error);
       }
     }

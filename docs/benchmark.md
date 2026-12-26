@@ -4,15 +4,15 @@ Run `npm run build && npm run bench:compare` to repeat this test. The script ins
 
 | Browser entry | Exports | Minified bytes | gzip bytes |
 | --- | --- | ---: | ---: |
-| Sonner SSR 2.6.0 | toast, Toaster | 23,157 | 9,045 |
+| Sonner SSR 2.6.0 | toast, Toaster | 24,937 | 9,748 |
 | Sonner SSR 2.5.1 | toast, Toaster | 16,797 | 6,842 |
 | Sonner 2.0.8 | toast, Toaster | 34,339 | 9,754 |
 | React Toastify 11.0.5 | toast, ToastContainer | 31,097 | 9,547 |
-| Sonner SSR agent client | mountAgent | 21,087 | 7,941 |
-| Sonner SSR Inbox | mountInbox | 13,577 | 5,485 |
-| Sonner SSR agent client with Inbox | mountWorkspace | 26,420 | 9,968 |
+| Sonner SSR agent client | mountAgent | 21,987 | 8,253 |
+| Sonner SSR Inbox | mountInbox | 13,851 | 5,581 |
+| Sonner SSR agent client with Inbox | mountWorkspace | 27,553 | 10,312 |
 
-Local sample with Node 24.22.1 and esbuild 0.28.2, minified browser ESM, React and React DOM external, default Node gzip. Includes inline styles shipped by each entry. Other assets, application code, server code and external peer packages are excluded. The last three rows are optional standalone imports with overlapping code. The sizes should not be added. The renderer-only size budget uses a different entry point. The figures count the first download, with code splitting, as Next.js, Vite and webpack do. The first card loads another 16,615 bytes gzip after the page, with its styles. A `Toaster` with `realtime` loads 50,126 bytes, 18,867 gzip, with the cards included. A bundler that writes a single file includes that code from the start, about 28 kB gzip in total. Since 2.5.1 the first download grew by 2,203 bytes gzip: the theme variables of Sonner, updates that keep what they do not mention, styled action buttons, the realtime option, `toast.send`, styles under a strict content security policy, `appearance`, `mobile` and `durations` for every message, and toasts that keep the state of their content. `npm run size` fails when `toast` and `Toaster` pass 9,100 bytes gzip.
+Local sample with Node 24.22.1 and esbuild 0.28.2, minified browser ESM, React and React DOM external, default Node gzip. Includes inline styles shipped by each entry. Other assets, application code, server code and external peer packages are excluded. The last three rows are optional standalone imports with overlapping code. The sizes should not be added. The renderer-only size budget uses a different entry point. The figures count the first download, with code splitting, as Next.js, Vite and webpack do. The first card loads another 17,120 bytes gzip after the page, with its styles. A `Toaster` with `realtime` loads 51,931 bytes, 19,624 gzip, with the cards included. A bundler that writes a single file includes that code from the start, about 28 kB gzip in total. Since 2.5.1 the first download grew by 2,203 bytes gzip: the theme variables of Sonner, updates that keep what they do not mention, styled action buttons, the realtime option, `toast.send`, styles under a strict content security policy, `appearance`, `mobile` and `durations` for every message, and toasts that keep the state of their content. `npm run size` fails when `toast` and `Toaster` pass 9,100 bytes gzip.
 
 The figures of [earlier versions](benchmarks.md) are on their own page.
 

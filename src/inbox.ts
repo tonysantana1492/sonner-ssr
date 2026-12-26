@@ -28,9 +28,10 @@ const prefix = 'sonner-ssr:inbox:';
 export function clearInbox(scope: string) {
   try {
     localStorage.removeItem(prefix + scope);
-  } finally {
-    window.dispatchEvent(new CustomEvent('sonner-ssr:clear', { detail: scope }));
+  } catch {
+    // Without storage there is nothing to remove. Signing out goes on.
   }
+  window.dispatchEvent(new CustomEvent('sonner-ssr:clear', { detail: scope }));
 }
 function valid(x: InboxItem) {
   return (
@@ -55,7 +56,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     `
  header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header h3{flex:1}header span{padding:2px 8px;border-radius:20px;background:var(--wash);color:var(--tint)}
  nav{margin-top:8px}nav button,header button{font-size:12px}button[aria-pressed=true]{background:var(--wash)}
- main{max-height:350px;overflow:auto;margin-top:8px}article{display:flex;align-items:center;border-top:1px solid var(--line);gap:6px}article button:first-child{flex:1;text-align:left;color:inherit;font-weight:500}article button:last-child{padding:10px}small{display:block;font-weight:400}h4{margin:12px 0 4px;font-size:12px;color:var(--muted)}p{padding:14px 0}
+ .list{max-height:350px;overflow:auto;margin-top:8px}article{display:flex;align-items:center;border-top:1px solid var(--line);gap:6px}article button:first-child{flex:1;text-align:left;color:inherit;font-weight:500}article button:last-child{padding:10px}small{display:block;font-weight:400}h4{margin:12px 0 4px;font-size:12px;color:var(--muted)}p{padding:14px 0}
  `,
   );
   let items: InboxItem[] = [],
@@ -64,7 +65,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     badge = el('span'),
     search = el('input'),
     nav = el('nav'),
-    list = el('main');
+    list = el('div', '', 'list');
   badge.setAttribute('aria-live', 'polite');
   search.type = 'search';
   search.placeholder = 'Search notifications';
@@ -97,7 +98,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       if (tab.textContent !== 'Clear') tab.setAttribute('aria-pressed', String(tab.textContent === filter));
     // Drawing again removes the button that has the focus.
     const root = list.getRootNode() as Document | ShadowRoot;
-    const at = Array.from(list.querySelectorAll('button')).indexOf(root.activeElement as HTMLButtonElement);
+    const from = root.activeElement as HTMLButtonElement;
+    const at = Array.from(list.querySelectorAll('button')).indexOf(from);
     list.replaceChildren();
     const groups = new Map<string, InboxItem[]>();
     for (const item of items) {
@@ -139,13 +141,17 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
           save();
         });
         toggle.setAttribute('aria-label', (item.read ? 'Mark unread ' : 'Mark read ') + item.title);
+        open.dataset.item = toggle.dataset.item = item.id;
         row.append(open, toggle);
         list.append(row);
       }
     }
     if (at >= 0) {
-      const buttons = list.querySelectorAll('button');
-      (buttons[Math.min(at, buttons.length - 1)] ?? search).focus();
+      const buttons = Array.from(list.querySelectorAll('button'));
+      const same = buttons.filter((key) => key.dataset.item === from.dataset.item)[
+        from.matches(':first-child') ? 0 : 1
+      ];
+      (same ?? buttons[Math.min(at, buttons.length - 1)] ?? search).focus();
     }
   }
   function load() {
