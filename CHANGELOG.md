@@ -89,6 +89,7 @@ Realtime and delivery
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
+- A guide for [realtime on Vercel](docs/vercel.md), with Redis, time limits and costs.
 - The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.0 kB gzip, and a check keeps it under 8.1. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards

@@ -130,7 +130,7 @@ Optional attributes are `src` and `session-key`. Remove the element on logout. W
 | PostgreSQL | Query client, dedicated LISTEN connection and migration | 64 frames per recipient, ignored after five idle minutes |
 | Custom | Implement RealtimeBroker | Depends on adapter |
 
-Memory cannot bridge isolated workers, serverless instances or restarts. Configure the same broker namespace for senders and gateways in each deployment. Give different applications and environments distinct namespaces. Use trusted stores with access controls. The library adds no database driver dependency.
+On Vercel, follow [its own guide](vercel.md). Memory cannot bridge isolated workers, serverless instances or restarts. Configure the same broker namespace for senders and gateways in each deployment. Give different applications and environments distinct namespaces. Use trusted stores with access controls. The library adds no database driver dependency.
 
 ```ts
 import { redisStreamsBroker, defineConfig } from 'sonner-ssr/realtime';
