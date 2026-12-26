@@ -215,22 +215,50 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       // Not a package that this project can load.
     }
   }
+  /** The opening tags of a component: where the name ends, its own properties without their values, and what it spreads. */
+  function tags(code, local) {
+    const found = [];
+    for (const hit of code.matchAll(new RegExp('<' + local.replace(/[$.]/g, '\\$&') + '(?=[\\s/>])', 'g'))) {
+      const at = hit.index + hit[0].length;
+      let depth = 0,
+        own = '';
+      // A value can hold > in a comparison, in a text or in another element.
+      for (const [part] of code.slice(at).matchAll(/(['"])(?:\\.|(?!\1)[^\\\n])*\1|`(?:\\.|[^`\\])*`|[\s\S]/g)) {
+        if (part === '{') depth++;
+        if (!depth && part === '>') break;
+        if (!depth) own += part.length > 1 ? '""' : part;
+        else if (depth === 1 && part.length === 1) own += part;
+        if (part === '}') depth--;
+      }
+      const spread = /\{\s*\.\.\.[^}]*\}/.test(own);
+      found.push({ at, spread, realtime: /\srealtime(?=[\s=/]|$)/.test(own.replace(/\{[^}]*\}/g, ' {} ')) });
+    }
+    return found;
+  }
   const external = [],
-    rejecting = [];
+    rejecting = [],
+    calls = [];
   // sonner-ssr has every name of Sonner, so only the package name changes. The wrapper of shadcn/ui, hooks
   // and tests live outside the app folder. On the server the toast is another one, with its own import.
   if (command === 'migrate') {
     // Files of actions, components with an action inside that import the toast, and the helpers that they call.
-    const server = new Set();
+    const server = new Set(),
+      near = new Set();
+    // The browser can be the only one that calls the toast of such a file, so its author decides.
     const mark = (file) => {
-      if (!file || server.has(file) || /^\s*['"]use client['"]/.test(parsed(file))) return;
-      server.add(file);
-      for (const [, from] of parsed(file).matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)) mark(source(file, from));
+      if (!file || near.has(file) || /^\s*['"]use client['"]/.test(parsed(file))) return;
+      near.add(file);
+      for (const [, type, from] of parsed(file).matchAll(
+        /\b(?:import|export)\s*(type\s+[\w{*])?[^'";]*?\bfrom\s*['"]([^'"]+)['"]/g,
+      ))
+        if (!type) mark(source(file, from));
     };
     for (const file of scan('.')) {
       const code = parsed(file);
-      if (/^\s*['"]use server['"]/.test(code)) mark(file);
-      else if (/^\s*['"]use server['"]/m.test(code) && /\{[^}]*\btoast\b[^}]*\}\s*from\s*['"]sonner['"]/.test(code))
+      if (/^\s*['"]use server['"]/.test(code)) {
+        server.add(file);
+        mark(file);
+      } else if (/^\s*['"]use server['"]/m.test(code) && /\{[^}]*\btoast\b[^}]*\}\s*from\s*['"]sonner['"]/.test(code))
         server.add(file);
       for (const hit of code.matchAll(/(?:\bawait|\breturn|=>)\s*toast\.promise\s*\(/g))
         rejecting.push(file + ':' + code.slice(0, hit.index).split('\n').length);
@@ -247,6 +275,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       if (updated === code) continue;
       if (server.has(file)) external.push(file);
       else migrations.set(file, updated);
+      if (!server.has(file) && near.has(file)) calls.push(file);
     }
   }
   // Styles and texts with code, or a way to load it that this command does not know.
@@ -261,6 +290,11 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     stop(
       'No files changed. Server Actions send toasts with sonner-ssr/server. Change the import from sonner in ' +
         external.join(', '),
+    );
+  if (calls.length)
+    console.log(
+      'A Server Action imports these. If it calls their toast, use the one of sonner-ssr/server there:',
+      ...calls,
     );
   if (rejecting.length)
     console.log('Review toast.promise. It returns the result, and rejects when the operation fails:', ...rejecting);
@@ -285,6 +319,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     }
     process.exit(0);
   }
+  const ours = /^sonner(-ssr(\/next)?)?$/;
   /** The local names of a file, and where each one comes from. */
   function imports(code) {
     const found = [];
@@ -305,13 +340,22 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     for (const [, local, from, rest] of code.matchAll(
       /\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:[\w$]+\.)?(?:dynamic|lazy)\b[^;]*?\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)([^;\n]*)/g,
     ))
-      found.push({ name: /\.(?!then\b)([\w$]+)/.exec(rest)?.[1] ?? 'default', local, from });
+      found.push({
+        // The package has no default export, so whatever this loads from it is drawn as the Toaster.
+        name: ours.test(from) ? 'Toaster' : (/\.(?!then\b)([\w$]+)/.exec(rest)?.[1] ?? 'default'),
+        local,
+        from,
+      });
+    // const Notifications = Toaster
+    for (const [, local, name] of code.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*([\w$]+)\s*(?:;|$)/gm)) {
+      const same = found.find((item) => item.local === name);
+      if (same) found.push({ ...same, local });
+    }
     return found;
   }
   // <Toaster />, or createElement(Toaster).
   const mounted = (code, local) =>
     new RegExp('(?:<|\\bcreateElement\\s*\\(\\s*)' + local.replace(/[$.]/g, '\\$&') + '(?=[\\s/>,)])').test(code);
-  const ours = /^sonner(-ssr(\/next)?)?$/;
   /** The file that defines a name, through the index files on the way. */
   function origin(file, name, seen = new Set()) {
     if (!file || seen.has(file)) return;
@@ -467,8 +511,19 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       const ours = name === 'Toaster' && /^sonner-ssr(\/next)?$/.test(from);
       const inner = ours ? undefined : origin(source(file, from), name);
       if (!ours && !renders(inner)) return false;
-      const tag = '<' + local.replaceAll('$', '\\$') + '(?=\\s)(?:=>|[^>])*?\\srealtime(?=[\\s=/>])';
-      return new RegExp(tag).test(code) || connected(inner, seen);
+      return (tags(code, local).some((tag) => tag.realtime) && (ours || passes(inner))) || connected(inner, seen);
+    });
+  }
+  /** Whether a component gives its properties to the Toaster that it mounts. */
+  function passes(file, seen = new Set()) {
+    if (!file || seen.has(file)) return false;
+    seen.add(file);
+    const code = parsed(file);
+    return imports(code).some(({ name, local, from }) => {
+      if (!tags(code, local).some((tag) => tag.spread)) return false;
+      return name === 'Toaster' && from.startsWith('sonner-ssr')
+        ? true
+        : passes(origin(source(file, from), name), seen);
     });
   }
   const hasReceiver = connected(layout);
@@ -565,21 +620,14 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
             const wrapper = origin(source(layout, from), name);
             if (!renders(wrapper)) continue;
             // The wrapper of shadcn/ui passes its props on, so the setting goes on the Toaster of the layout.
-            const code = content(wrapper);
-            const passes = imports(code).some(
-              (inner) =>
-                inner.name === 'Toaster' &&
-                inner.from.startsWith('sonner-ssr') &&
-                new RegExp('<' + inner.local + '\\b[^<]*\\{\\s*\\.\\.\\.\\w+\\s*\\}').test(code),
-            );
-            if (!passes) stop('No files changed. Pass the props of Toaster on, or add realtime to it, in ' + wrapper);
+            if (!passes(wrapper))
+              stop('No files changed. Pass the props of Toaster on, or add realtime to it, in ' + wrapper);
           }
-          for (const match of visible.matchAll(new RegExp('<' + local + '(?=[\\s/>])', 'g'))) candidates.push(match);
+          candidates.push(...tags(visible, local));
         }
         if (candidates.length !== 1)
           stop('Enable realtime on one Toaster of sonner-ssr in the shared layout. No files changed.');
-        const hit = candidates[0],
-          at = hit.index + hit[0].length;
+        const [{ at }] = candidates;
         updated = updated.slice(0, at) + ' realtime' + updated.slice(at);
         console.log('Enable realtime in', layout);
       }

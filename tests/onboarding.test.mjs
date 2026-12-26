@@ -597,15 +597,18 @@ test('migrate changes the imports of a project without the App Router', (t) => {
   assert.equal(existsSync(join(app.cwd, '.env.local')), false);
   assert.equal(app.run('init').status, 1);
 });
-test('migrate stops at a helper that an action calls', (t) => {
+test('migrate goes on when an action only reaches a file with a toast, and names it', (t) => {
   const app = project(t, page('sonner'), {
-    'app/actions.ts': `'use server';\nimport { tell } from '../lib/tell';\nexport async function save() { tell(); }`,
-    'lib/tell.ts': `import { toast } from 'sonner';\nexport const tell = () => toast('Saved');`,
+    'app/actions.ts': `'use server';\nimport { getErrorMessage } from '../lib/errors';\nimport type { Values } from '../components/form';\nexport async function save() { return getErrorMessage(); }`,
+    'lib/errors.ts': `import { toast } from 'sonner';\nexport const getErrorMessage = () => 'x';\nexport const showError = () => toast.error('x');`,
+    'components/form.tsx': `import { toast } from 'sonner';\nexport type Values = {};\nexport const Form = () => <button onClick={() => toast('Hi')} />;`,
   });
-  const { status, stderr } = app.run('migrate');
-  assert.equal(status, 1);
-  assert.match(stderr, /lib\/tell\.ts/);
-  assert.equal(app.layout(), page('sonner'));
+  const { status, stdout, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /sonner-ssr\/server.*lib\/errors\.ts/);
+  assert.doesNotMatch(stdout, /sonner-ssr\/server.*form/);
+  for (const file of ['lib/errors.ts', 'components/form.tsx'])
+    assert.match(readFileSync(join(app.cwd, file), 'utf8'), /from 'sonner-ssr'/);
 });
 test('init keeps the comments that open a layout, its children and a secret of production', (t) => {
   const body = 'export default function L({ children }){return <html><body>{children}</body></html>}';
@@ -766,4 +769,89 @@ test('init and doctor find the package in a project of Yarn without node_modules
   const report = run('doctor');
   assert.equal(report.status, 0, report.stderr);
   assert.match(report.stdout, /sonner-ssr 2\.6\.0/);
+});
+
+// The file that shadcn/ui adds today.
+const shadcn = (more = '') => `"use client"
+
+import { CircleCheckIcon, InfoIcon, Loader2Icon } from "lucide-react"
+import { useTheme } from "next-themes"
+import { Toaster as Sonner, type ToasterProps } from "sonner-ssr"
+
+const Toaster = ({ ...props }: ToasterProps) => {
+  const { theme = "system" } = useTheme()
+
+  return (
+    <Sonner
+      theme={theme as ToasterProps["theme"]}
+      className="toaster group"
+      icons={{
+        success: <CircleCheckIcon className="size-4" />,
+        info: <InfoIcon className="size-4" />,
+        loading: <Loader2Icon className="size-4 animate-spin" />,
+      }}
+      style={
+        {
+          "--normal-bg": "var(--popover)",
+          "--border-radius": "var(--radius)",
+        } as React.CSSProperties
+      }
+      ${more}{...props}
+    />
+  )
+}
+
+export { Toaster }
+`;
+test('realtime init understands the current wrapper of shadcn/ui', (t) => {
+  const app = project(t, page('@/components/ui/sonner'), { 'components/ui/sonner.tsx': shadcn() });
+  const setup = app.run('init', '--realtime');
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.match(app.layout(), /<Toaster realtime \/>/);
+  assert.match(app.run('doctor', '--realtime').stdout, /Realtime receiver: detected/);
+  // The setting can be in the wrapper too, after any other property.
+  const inside = project(t, page('@/components/ui/sonner'), { 'components/ui/sonner.tsx': shadcn('realtime ') });
+  const again = inside.run('init', '--realtime');
+  assert.equal(again.status, 0, again.stderr);
+  assert.doesNotMatch(inside.layout(), /realtime/);
+  assert.match(inside.run('doctor', '--realtime').stdout, /Realtime receiver: detected/);
+});
+test('realtime init never writes the property twice, whatever comes before it', (t) => {
+  for (const props of [
+    'icons={{ success: <Check /> }} realtime',
+    'containerAriaLabel="a > b" realtime',
+    'gap={wide > 3 ? 1 : 2} realtime',
+    "icons={{ info: <b>don't</b> }} realtime={{ sessionKey: `a>${key}` }}",
+  ]) {
+    const layout = page('sonner-ssr/next').replace('<Toaster />', '<Toaster ' + props + ' />');
+    const app = project(t, layout);
+    const { status, stderr } = app.run('init', '--realtime');
+    assert.equal(status, 0, stderr);
+    assert.equal(app.layout(), layout);
+  }
+  // A property of something inside is not a property of the Toaster.
+  const app = project(
+    t,
+    page('sonner-ssr/next').replace('<Toaster />', '<Toaster icons={{ info: <I realtime /> }} />'),
+  );
+  assert.equal(app.run('init', '--realtime').status, 0);
+  assert.match(app.layout(), /<Toaster realtime icons/);
+});
+test('init does not add a second Toaster next to one that loads on demand or has another name', (t) => {
+  for (const mount of [
+    "import dynamic from 'next/dynamic';\nconst Lazy = dynamic(() => import('sonner-ssr').then(({ Toaster }) => Toaster));",
+    "import dynamic from 'next/dynamic';\nconst Lazy = dynamic(() =>\n  import('sonner-ssr').then((mod) => ({\n    default: mod.Toaster,\n  })),\n);",
+    "import { Toaster as Base } from 'sonner-ssr';\nconst Lazy = Base;",
+  ]) {
+    const app = project(
+      t,
+      page('sonner-ssr')
+        .replace(/^import.*\n/, mount + '\n')
+        .replace('<Toaster />', '<Lazy />'),
+    );
+    const { status, stderr } = app.run('init');
+    assert.equal(status, 0, stderr);
+    assert.match(app.layout(), /<FlashReceiver \/>/);
+    assert.doesNotMatch(app.layout(), /<Toaster/);
+  }
 });
