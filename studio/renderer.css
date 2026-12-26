@@ -312,9 +312,10 @@
     transition: opacity 0.4s;
   }
 }
+/* A menu is open, maybe one of a toast. Toasts stay in sight, below what Tailwind and MUI draw. */
 [aria-hidden='true'] .ssr-native,
 [inert] .ssr-native {
-  visibility: hidden;
+  z-index: 40;
 }
 .ssr-native[data-sonner-theme='dark'] li[data-invert='true'] {
   color-scheme: light;

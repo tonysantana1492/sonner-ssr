@@ -82,7 +82,8 @@ export function useFlash(
   const last = useRef<Flash | null>(null);
   useEffect(() => {
     if (!flash || flash === last.current) return;
-    receive(flash, settings, dedupeMs, undefined, flash.id, flash.issuedAt);
+    // Two results can share an id, and the second one updates the first.
+    receive(flash, settings, dedupeMs, undefined, flash.id + ':' + flash.issuedAt, flash.issuedAt);
     last.current = flash;
   });
 }

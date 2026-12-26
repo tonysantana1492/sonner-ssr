@@ -216,6 +216,7 @@ try {
     const running = await flow(page);
     assert.deepEqual(running.slice(0, 2), ['running', true], name + ' keeps the bar alive while it waits');
     // Held at two moments, the light has moved in the filled part and never enters the rest, which is still to do.
+    // The rounded end is out, because its edge can change by a shade.
     const bar = page.locator('progress');
     const strip = async (time) => {
       await bar.evaluate((el, time) => {
@@ -226,7 +227,7 @@ try {
       const { x, y, width, height } = await bar.boundingBox();
       const half = (from, to) =>
         page.screenshot({ clip: { x: x + width * from, y, width: width * (to - from), height } });
-      return [await half(0.06, 0.4), await half(0.45, 1)];
+      return [await half(0.06, 0.4), await half(0.45, 0.97)];
     };
     const [early, late] = [await strip(200), await strip(1100)];
     assert.ok(!early[0].equals(late[0]), name + ' moves light over the filled part');

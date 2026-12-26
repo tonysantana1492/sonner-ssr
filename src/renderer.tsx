@@ -103,6 +103,8 @@ export type Arrangement = {
 };
 // What a card keeps when it mounts again, because it follows a dialog or returns from the queue.
 type Memory = {
+  /** The first version of this toast. An update keeps it. */
+  born: number;
   cue?: string;
   shown?: number;
   time?: { version: number; ms: number; left: number } | undefined;
@@ -190,7 +192,7 @@ const send = (type: Kind) => (title: Content, options?: ToastOptions | null, jsx
   // An update keeps its place and whatever it does not mention.
   const old = items.find((x) => x.id === id && !x.removed);
   const kept = !opts.replace && !old?.replace && old;
-  const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? {} };
+  const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? { born: version } };
   pending.delete(id);
   history.delete(id);
   history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
@@ -418,7 +420,9 @@ function Notice({
       stack = node?.parentElement;
     const leave = () => {
       const active = document.activeElement;
-      if (active && (active === stack || node?.contains(active))) back.current?.focus({ preventScroll: true });
+      // The hotkey focuses the list, which keeps the focus while it has more toasts.
+      if (active && (active === stack ? !stack.querySelector('li:not([data-removed=true])') : node?.contains(active)))
+        back.current?.focus({ preventScroll: true });
     };
     if (item.removed) leave();
     return () => {
@@ -801,14 +805,13 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     const keys = props.hotkey ?? hotkey;
     if (!keys.length) return;
     const focus = (e: KeyboardEvent) => {
-      if (
-        !e.defaultPrevented &&
-        list.current?.childElementCount &&
-        keys.every((k) => e.code === k || e.key === k || Reflect.get(e, k) === true)
-      ) {
-        e.preventDefault();
-        list.current.focus();
-      }
+      if (e.defaultPrevented || !keys.every((k) => e.code === k || e.key === k || Reflect.get(e, k) === true)) return;
+      // Toasts can be at several positions. Each press goes to the next one.
+      const lists = Array.from(list.current?.parentElement?.children ?? []).filter((x) => x.childElementCount);
+      const next = lists[(lists.findIndex((x) => x.contains(document.activeElement)) + 1) % lists.length];
+      if (!next) return;
+      e.preventDefault();
+      (next as HTMLElement).focus();
     };
     document.addEventListener('keydown', focus);
     return () => document.removeEventListener('keydown', focus);
@@ -912,6 +915,13 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           e.stopPropagation();
           setOpened(node);
         }}
+        onKeyDown={(e) => {
+          // A plain toast has nothing to focus, so from the list this closes the one in front.
+          const front = visible.find((item) => !item.removed && item.dismissible !== false);
+          if (e.key !== 'Escape' || e.defaultPrevented || e.target !== e.currentTarget || !front) return;
+          e.preventDefault();
+          expire(front);
+        }}
         data-close={props.closeOnHover === false ? 'always' : 'hover'}
         data-toaster-id={props.id}
         data-sonner-toaster=""
@@ -941,7 +951,8 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           <Notice
             index={item.removed || !visible.includes(item) ? index : depth++}
             waiting={!visible.includes(item)}
-            key={typeof item.id + ':' + item.id}
+            // A toast that reuses the id of one on its way out is another one, without its swipe.
+            key={item.felt.born}
             item={item}
             options={props}
             theme={places.get(item)?.theme}

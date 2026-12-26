@@ -112,6 +112,7 @@ function Body({
   doc,
   event,
   instance,
+  round,
   preview = false,
   simulate,
   anchor,
@@ -120,6 +121,8 @@ function Body({
   doc: NotificationJSON;
   event: Flash;
   instance?: string;
+  /** What an action says belongs to one round. A new one starts clean. */
+  round?: unknown;
   anchor?: Ref<HTMLDivElement> | undefined;
   preview?: boolean;
   simulate?: Simulate | undefined;
@@ -134,6 +137,7 @@ function Body({
       <Quick
         event={event}
         instance={instance}
+        round={round}
         preview={preview}
         simulate={simulate}
         close={(auto) => {
@@ -248,7 +252,8 @@ export function showCard(input: unknown, options: CardOptions = {}) {
         defaults.duration ??
         4000,
     },
-    instance = options.instanceKey ?? event.id + event.issuedAt;
+    // An update keeps the focus and the open section, unless it asks for another start.
+    instance = options.instanceKey ?? event.id + ':' + !!doc.behavior?.startExpanded;
   let expired = false;
   return toast[themed && options.running && doc.type === 'info' ? 'loading' : doc.type](
     <Carry
@@ -257,6 +262,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
         <Body
           key={instance}
           instance={instance}
+          round={options.instanceKey ?? event}
           doc={doc}
           event={event}
           simulate={options.simulate}
