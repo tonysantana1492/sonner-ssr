@@ -45,12 +45,14 @@ const reportJob = await notify(userId).loading('Generating PDF');
 try {
   await reportJob.progress(25);
   await generateReport();
-  await reportJob.success('PDF ready');
 } catch (error) {
   await reportJob.error('Could not generate PDF');
   throw error;
 }
+await reportJob.success('PDF ready');
 ```
+
+`success` is outside the `try`. Inside it, a failure of the delivery would tell the person that the report failed.
 
 If a group send cannot reach someone, the others still get it. The call rejects with an `AggregateError`, and each `ChannelError` in `.errors` names its `recipient`. Send again to those recipients only. A send to one recipient rejects with the error of the broker. When `loading` rejects, the cards that did arrive are dismissed.
 
@@ -98,7 +100,7 @@ Use an opaque, **non-secret** session version unique to each login and tenant to
 
 On sign-out, revoke the application session first. Then call `notifications.invalidate(recipient)`. Every connected page of that recipient, on all devices, asks `auth` again at once. The ones whose session ended clear their cards and stop, and the others come back without losing messages. This does not revoke application credentials. For local sign-out, unmount or change the receiver key. `disconnectRealtime()` from `sonner-ssr` clears all realtime receivers in this window and their sharing peers. Remount to reconnect. Web clients can dispatch `window.dispatchEvent(new Event('sonner-ssr:logout'))`.
 
-The server calls `auth(request)` on connect and every 15 seconds by default. The original request still has its initial cookies. Check current revocation state in your session store. A stateless token check alone cannot detect a later logout. The server rotates the connection after 60 seconds to obtain fresh credentials. The page opens the next connection before the current one closes, so no message falls in between. A page that was connected keeps trying after an outage, at most every 38 seconds, and at once when the network returns or the tab becomes visible. Configure `revalidateMs` and `maxConnectionMs` from 1000 to 300000 ms. Match hosting limits, disable proxy buffering, and enforce your application's connection and rate limits.
+The server calls `auth(request)` on connect and every 15 seconds by default. The original request still has its initial cookies. Check current revocation state in your session store. A stateless token check alone cannot detect a later logout. The server rotates the connection after 60 seconds to obtain fresh credentials. The page opens the next connection before the current one closes, so no message falls in between. A page that was connected keeps trying after an outage, at most every 38 seconds, and at once when the network returns or the tab becomes visible. It also replaces a connection that stays open but silent, as after a computer sleeps. Configure `revalidateMs` and `maxConnectionMs` from 1000 to 300000 ms. Match hosting limits, disable proxy buffering, and enforce your application's connection and rate limits.
 
 **Serve the site over HTTP/2 or newer.** With HTTP/1.1 a browser opens [six connections per site](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events) across all its tabs, and each stream holds one. A few open tabs then block every other request. HTTP/2 shares one connection, 100 streams by default. Most hosts and CDNs enable it with HTTPS. Check that your own proxy does. Run `curl -sI -o /dev/null -w '%{http_version}\n' https://app.example.org`: it should print 2 or 3. If you must stay on HTTP/1.1, use a [session version](#tenants-groups-and-sessions) so the tabs share one stream.
 
@@ -132,7 +134,7 @@ Optional attributes are `src` and `session-key`. Remove the element on logout. W
 
 The window counts frames, not cards, and each step of a progress is one. A page that was away while a job sent more than that gets a `reset`, clears its cards and shows what is still stored. Send progress when it changes something for the person, not for each byte.
 
-On Vercel, follow [its own guide](vercel.md). Memory cannot bridge isolated workers, serverless instances or restarts. Configure the same broker namespace for senders and gateways in each deployment. Give different applications and environments distinct namespaces. Use trusted stores with access controls. The library adds no database driver dependency.
+On Vercel, follow [its own guide](vercel.md). Memory cannot bridge isolated workers, serverless instances or restarts. Configure the same broker namespace for senders and gateways in each deployment. The Redis and PostgreSQL brokers require it. Give different applications and environments distinct namespaces. Use trusted stores with access controls. The library adds no database driver dependency.
 
 ```ts
 import { redisStreamsBroker, defineConfig } from 'sonner-ssr/realtime';
@@ -184,4 +186,4 @@ data: {"id":"report","seq":1,"state":"message","sentAt":1797753600000,"done":tru
 
 ```
 
-Use a distinct stream cursor and a monotonically increasing per-card sequence. A terminal frame keeps the global connection open. To dismiss a card, send `done:true` with `notification:null`. Named SSE events `ready` and `reset` carry the cursor, `recheck` makes the page connect again at once with its current cookies, and `revoked` clears the UI and disconnects. Send `recheck` when an open stream loses its authorization, because its cookies may only be old, and answer the next request with `revoked` if it has none. Send `ready` once the subscription is active, without an `id` if there is no journal. Before a planned close, send `rotate` and keep delivering for a few seconds while the page opens its next connection. Include a data line such as `data: 1` for each control event. For cross-tab sharing, authorize the public session version on every request, including the probe with `check=1`, which returns status 204 and `X-Sonner-Session: ok` only for a verified matching session.
+Use a distinct stream cursor and a monotonically increasing per-card sequence. A terminal frame keeps the global connection open. To dismiss a card, send `done:true` with `notification:null`. Named SSE events `ready` and `reset` carry the cursor, `recheck` makes the page connect again at once with its current cookies, and `revoked` clears the UI and disconnects. Send `recheck` when an open stream loses its authorization, because its cookies may only be old, and answer the next request with `revoked` if it has none. The data of `ready` and `reset` can be a number of milliseconds: the time between two signs of life of the stream. Then send at least a `ping` event that often, also with a data line. A page that hears nothing for two and a half times that long opens another connection, because a network that changes can leave the old one open and silent. With other data, such as `1`, it does not check. Send `ready` once the subscription is active, without an `id` if there is no journal. Before a planned close, send `rotate` and keep delivering for a few seconds while the page opens its next connection. Include a data line such as `data: 1` for each control event. For cross-tab sharing, authorize the public session version on every request, including the probe with `check=1`, which returns status 204 and `X-Sonner-Session: ok` only for a verified matching session.

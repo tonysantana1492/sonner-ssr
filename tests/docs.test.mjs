@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
-// What people copy must exist in this version. These three pages describe the past.
-const past = ['launch.md', 'renderer-2.2.md', 'superpowers'];
+// What people copy must exist in this version. These pages describe the past, or work inside the project.
+const past = ['launch.md', 'superpowers'];
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const guides = readdirSync(new URL('../docs', import.meta.url)).filter(
   (name) => name.endsWith('.md') && !past.includes(name),

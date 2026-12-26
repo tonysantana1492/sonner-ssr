@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>8.9 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>9.0 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -246,7 +246,7 @@ export const reviewCard: NotificationJSON = {
 };
 ```
 
-The blocks are `title`, `description`, `text`, `badge`, `icon`, `avatar`, `image`, `progress`, `row`, `column`, `divider`, `spacer`, `expandable` and `actions`. Unknown fields, unsafe URLs, active SVG and documents over 64 KiB are refused. Check one with `parseNotification` from `sonner-ssr/json`, or in your editor with the [JSON Schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json), also at `sonner-ssr/notification.schema.json`.
+The blocks are `title`, `description`, `text`, `badge`, `icon`, `avatar`, `image`, `progress`, `row`, `column`, `divider`, `spacer`, `expandable` and `actions`. An SVG icon drawn only with `currentColor` takes the color of the words around it. Unknown fields, unsafe URLs, active SVG and documents over 64 KiB are refused. Check one with `parseNotification` from `sonner-ssr/json`, or in your editor with the [JSON Schema](https://tonysantana1492.github.io/sonner-ssr/notification.schema.json), also at `sonner-ssr/notification.schema.json`.
 
 ### Buttons that call your code
 
@@ -552,12 +552,12 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **22.8 kB** | **8.9 kB** |
+| **Sonner SSR 2.6.0** | **23.2 kB** | **9.0 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 10.9 kB. The first card loads another 16.4 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.5 kB, cards included. A bundler that writes a single file includes all of it from the start, about 27 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 11.1 kB. The first card loads another 16.6 kB with its styles, after the page. A `Toaster` with `realtime` loads 18.9 kB, cards included. A bundler that writes a single file includes all of it from the start, about 28 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 
@@ -598,7 +598,7 @@ npm run build
 npm run studio:live
 ```
 
-For the standalone Studio file, run `node scripts/portable-studio.mjs` after the build. See [local vision setup](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md#local-vision-and-visual-regression-checks).
+For the standalone Studio file, run `node scripts/portable-studio.mjs` after the build. See [local vision setup](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/studio.md#local-vision-model).
 
 ### Next.js redirect demo
 

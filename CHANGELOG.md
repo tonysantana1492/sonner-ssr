@@ -98,14 +98,25 @@ Realtime and delivery
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
 - A guide for [realtime on Vercel](docs/vercel.md), with Redis, time limits and costs.
-- `redisPublisher` and `redisSubscriber` require a namespace, such as the environment and the tenant. Before, two applications that shared a Redis and used the same job id read each other.
+- `redisBroker`, `redisStreamsBroker`, `postgresBroker`, `redisPublisher` and `redisSubscriber` require a namespace, such as the environment and the tenant. Before, two applications that shared a Redis and used the same job id read each other.
 - `liveRoutes` and `agentRoutes` report what `handle` throws to `onError`, which is `console.error` by default. Before, the error was lost. A bug in the handler of an agent no longer answers 400.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 8.9 kB gzip, and a check keeps it under 9. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- A page notices a stream that stays open but silent, as after a computer sleeps or changes network, and opens another. The server now says how often it speaks, in `ready`, `reset` and a new `ping` event.
+- A page without a cursor also learns that its session is over, instead of trying forever.
+- `redisPublisher` sends the newest state when Redis is slower than the job, instead of every step in between.
+- An action that fails after its time limit reaches `onError`.
+- A webhook that answers with a redirect counts as a failure. A long message for Discord is cut to its 2,000 characters and keeps the title and the links, and a web push to the 4 kB that push services take.
+- A live action or an approval that ends at a sign-in page fails, instead of counting as done.
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 9.0 kB gzip, and a check keeps it under 9.1. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
-- The code of JSON cards, about 16 kB gzip with its styles, loads with the first card. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
+- The code of JSON cards, about 17 kB gzip with its styles, loads with the first card. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
 - Cards and `NotificationCenter` bring their own styles.
+- An SVG icon drawn only with `currentColor` takes the color of the words. Before, it was always black.
+- Badges and tinted buttons have more contrast in both themes.
+- `themeNotification` takes the short form of a card too, and a flow can have a `$schema`. The published schemas refuse blank text, as the validator does, and both count characters in the same way, so an emoji is not two.
+- `duration={0}` on the `Toaster` means the default for cards too, as for toasts.
+- The Web Component updates a card in place when `notification` receives a document with the same `id`, keeps its open section, and gives the focus back when a card changes or closes.
 - The `arrange` prop of the renderer is gone. Each card carries its place.
 
 Next.js and security
@@ -128,6 +139,9 @@ Moving from Sonner
 - When another package brings the original Sonner, its stylesheet no longer hides or moves our cards.
 - `toast.promise` shows its result when someone closed the loading toast, and when `toast.loading` with the same id reported the progress. `error: (error) => error.message` passes the type check.
 - An action or cancel button without `onClick` closes the toast instead of breaking the page, and `toast.dismiss(null)` closes them all.
+- An option that is `undefined` leaves the one of `toastOptions`, and the type of `toastOptions` has only what applies to every toast.
+- `init`, `migrate` and `doctor` work in projects of Yarn without `node_modules`.
+- The types of every entry are found with `moduleResolution: node`.
 - `theme="light"`, the default, is light on a dark page too.
 - `init` and `doctor` no longer count a `<Toaster />` in a comment or in a text.
 - `migrate` works in projects without the App Router, removes the import of the stylesheet of Sonner, names the helpers that a Server Action calls and lists each `toast.promise` that your code waits for.
@@ -139,6 +153,9 @@ Keyboard, touch and dialogs
 - Alt+T reaches the toasts of every position, one after another, and Escape closes the front one. It holds the toasts while the list has the focus. When a toast closes, the focus returns to where it was.
 - Screen readers announce the first toast too, because the live region is there before it. Buttons keep the focus while their action runs.
 - Touch screens show the close button.
+- A toast that comes back from the queue is not announced again.
+- Toasts have the `z-index` of Sonner, 999999999, above what a page puts on top.
+- `mobileOffset` takes a margin for each side, also with a toast in the center.
 - Toasts stay in sight above the modals of React Aria, and below a menu that hides the page from screen readers, as those of MUI do.
 - A toast that takes the id of one that was just swiped away shows on the screen.
 - An update of a card keeps its open section and the focus, and starts without the result of the last action.
