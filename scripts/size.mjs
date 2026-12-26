@@ -39,11 +39,11 @@ for (const [file, name] of entries) {
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
-      renderer: 8000,
+      renderer: 8150,
       web: 16300,
-      next: 10000,
+      next: 10100,
       client: 4300,
-      toaster: 8000,
+      toaster: 8100,
       server: 4890,
       'realtime-server': 7900,
       'channels-aws': 1250,

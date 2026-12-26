@@ -91,6 +91,20 @@ jobs:
           npm install --no-audit --no-fund "git+https://github.com/tonysantana1492/sonner-ssr.git#$REVISION" react@19.2.9 react-dom@19.2.9 next@16.5.3
           node --input-type=module -e "import { Toaster } from 'sonner-ssr/next'; import { toast } from 'sonner-ssr/server'; if (!Toaster || !toast.send) process.exit(1)"
 
+  next:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile --ignore-scripts && npm run build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Use the package in new applications under a strict policy
+        run: node scripts/test-next.mjs 15.0.8 15 16
+
   backends:
     runs-on: ubuntu-latest
     timeout-minutes: 10

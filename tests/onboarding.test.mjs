@@ -153,6 +153,22 @@ function project(t, layout, files = {}, root = '') {
 }
 const page = (from) =>
   `import { Toaster } from '${from}';\nexport default function Layout(){return <html><body><Toaster /></body></html>}`;
+test('the setup accepts Next.js 15 and 16, as the package does', (t) => {
+  const { peerDependencies } = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.equal(peerDependencies.next, '^15.0.0 || ^16.0.0');
+  for (const [version, status] of [
+    ['14.2.35', 1],
+    ['15.0.8', 0],
+    ['15.5.31', 0],
+    ['16.5.3', 0],
+  ]) {
+    const app = project(t, page('sonner-ssr/next'));
+    const manifest = join(app.cwd, 'package.json');
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('16.5.3', version));
+    const run = app.run('init');
+    assert.equal(run.status, status, version + ' ' + run.stderr + run.stdout);
+  }
+});
 test('init gives messages a viewport next to the Toaster of another library', (t) => {
   const app = project(t, page('react-hot-toast'));
   assert.equal(app.run('init').status, 0);

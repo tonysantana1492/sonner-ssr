@@ -14,6 +14,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { adopt } from './adopt.js';
 import css from './renderer-css.js';
 // Do not import client.ts here. The receiver would reach the first download of every application.
 import { loadCards, setDefaults, type Appearance } from './card-loader.js';
@@ -147,8 +148,9 @@ export interface ToasterProps {
   /** In pixels. 600 by default. */
   mobileBreakpoint?: number;
 }
+// The server and the first render of the browser see this one.
 const empty: Item[] = [];
-let items = empty,
+let items: Item[] = [],
   serial = 0;
 const listeners = new Set<() => void>();
 function subscribe(fn: () => void) {
@@ -846,16 +848,19 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
         data-sonner-theme={props.theme === 'system' ? (dark ? 'dark' : 'light') : (props.theme ?? 'light')}
         className={'ssr-native ' + (props.className ?? '')}
         style={
-          {
-            '--close-order': props.closeButtonPosition === 'left' ? -1 : 1,
-            '--entry': (props.direction ?? y) === 'top' ? '-100%' : '100%',
-            '--vertical': edge(props.offset, 24, y),
-            '--mobile-y': edge(props.mobileOffset, 14, y),
-            '--offset': edge(props.offset, 24, x),
-            '--mobile': edge(props.mobileOffset, 14, x),
-            '--gap': (props.gap ?? 6) + 'px',
-            ...props.style,
-          } as CSSProperties
+          // A strict policy refuses the style attributes in the HTML of the server, and hydration would not repeat them.
+          toasts !== empty
+            ? ({
+                '--close-order': props.closeButtonPosition === 'left' ? -1 : 1,
+                '--entry': (props.direction ?? y) === 'top' ? '-100%' : '100%',
+                '--vertical': edge(props.offset, 24, y),
+                '--mobile-y': edge(props.mobileOffset, 14, y),
+                '--offset': edge(props.offset, 24, x),
+                '--mobile': edge(props.mobileOffset, 14, x),
+                '--gap': (props.gap ?? 6) + 'px',
+                ...props.style,
+              } as CSSProperties)
+            : undefined
         }
       >
         {visible.map((item, index) => (
@@ -872,7 +877,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
   });
   return (
     <>
-      <style href="sonner-ssr-2.2" precedence="low">
+      <style href="sonner-ssr-2.2" precedence="low" ref={(el) => adopt(el, css)}>
         {css}
       </style>
       <span hidden ref={anchor} />

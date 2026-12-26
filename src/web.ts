@@ -12,6 +12,7 @@ import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, view } from './json-view.js';
 import { execute, paths, shapes } from './primitives.mjs';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
+import { adopt } from './adopt.js';
 import { glow, type Light } from './glow.js';
 import css from './web-css.js';
 import { buzz, news } from './haptics.js';
@@ -351,6 +352,7 @@ function register() {
   class Host extends HTMLElement implements SonnerNotifications {
     static observedAttributes = ['src', 'notification', 'realtime', 'session-key'] as const;
     #root = this.attachShadow({ mode: 'open' });
+    #style = node('style', '', css);
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
     #seen = new Map<string, { seq: number; closed?: string }>();
@@ -364,9 +366,11 @@ function register() {
     #value: NotificationJSON | null = null;
     constructor() {
       super();
-      this.#root.append(node('style', '', css));
+      this.#root.append(this.#style);
     }
     connectedCallback() {
+      // A style element has no sheet before it is in the page.
+      adopt(this.#style, css, this.#root);
       // Recover properties assigned by a framework before the element was upgraded.
       for (const key of ['src', 'notification', 'realtime'] as const)
         if (Object.hasOwn(this, key)) {

@@ -1,3 +1,4 @@
+import { adopt } from './adopt.js';
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = '') {
   const n = document.createElement(tag);
   n.textContent = text;
@@ -32,5 +33,6 @@ export function panel(host: HTMLElement, skin: Skin, css: string) {
   box.style.borderRadius = (skin.radius ?? 18) + 'px';
   if (skin.theme && skin.theme !== 'auto') box.style.colorScheme = skin.theme;
   root.replaceChildren(style, box);
+  adopt(style, style.textContent ?? '', root);
   return box;
 }
