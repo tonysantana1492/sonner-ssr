@@ -4178,7 +4178,7 @@ const tests = {
       await page.mouse.move(box.x, box.y);
       await page.mouse.down();
       for (let step = 1; step <= 10; step++) {
-        await page.mouse.move(box.x + step * 3, box.y);
+        await page.mouse.move(box.x + 9 + step * 3, box.y);
         await page.waitForTimeout(70);
       }
       const open = () => page.evaluate(() => scope.querySelector('.qa-toggle')?.ariaExpanded);
