@@ -4783,6 +4783,53 @@ const tests = {
       await context.close();
     }
   },
+  async 'a page over HTTP says once why the messages of the server do not arrive'(page) {
+    const warnings = [];
+    page.on('console', (entry) => entry.type() === 'warning' && warnings.push(entry.text()));
+    await page.route('http://shop.test/', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+    for (const address of [origin, 'http://shop.test/']) {
+      await page.goto(address);
+      await page.evaluate(outputFiles[0].text);
+      await page.evaluate(async () => {
+        render([h(FlashReceiver, { key: 1 }), h(FlashReceiver, { key: 2 })]);
+        await sleep(100);
+        render(h(FlashReceiver, { secure: false }));
+        await sleep(100);
+      });
+      assert.equal(warnings.length, address === origin ? 0 : 1);
+    }
+    assert.match(warnings[0], /need HTTPS/);
+  },
+  async 'in development two Toasters that show the same toasts are named'(page) {
+    const warnings = [];
+    page.on('console', (entry) => entry.type() === 'warning' && warnings.push(entry.text()));
+    const { outputFiles: dev } = await build({
+      stdin: {
+        resolveDir: process.cwd(),
+        contents: `
+import { createElement as h, StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Toaster } from './dist/index.js';
+const root = createRoot(document.querySelector('main'));
+window.draw = (...list) => root.render(h(StrictMode, null, list.map((props, i) => h(Toaster, { key: props.key ?? i, ...props }))));`,
+      },
+      bundle: true,
+      write: false,
+      platform: 'browser',
+      define: { 'process.env.NODE_ENV': '"development"' },
+    });
+    await page.evaluate(dev[0].text);
+    const draw = async (...list) => {
+      await page.evaluate((list) => window.draw(...list), list);
+      await page.waitForTimeout(500);
+      return warnings.filter((text) => text.includes('more than one Toaster')).length;
+    };
+    assert.equal(await draw({}), 0);
+    assert.equal(await draw({}, { id: 'editor' }), 0);
+    // Another page brings its own.
+    assert.equal(await draw({ key: 'other' }), 0);
+    assert.ok((await draw({}, {})) > 0);
+  },
 };
 const name = process.env.BROWSER ?? 'chromium';
 const browser = await { chromium, firefox, webkit }[name].launch();

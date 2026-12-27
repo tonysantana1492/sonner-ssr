@@ -30,7 +30,7 @@ for (const [path, names] of Object.entries(entries))
     assert.deepEqual(Object.keys(await load(path)).sort(), names.split(/\s+/).sort());
   });
 test('there are no other entries', () => {
-  const schemas = ['./flow.schema.json', './notification.schema.json'];
+  const schemas = ['./flow.schema.json', './notification.schema.json', './package.json'];
   assert.deepEqual(Object.keys(published).sort(), [...Object.keys(entries), './web', ...schemas].sort());
 });
 test('the Web Component entry has its types', () => {

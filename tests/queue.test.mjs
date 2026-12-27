@@ -12,7 +12,7 @@ function page(t) {
     const data = {};
     Object.defineProperties(data, {
       getItem: { value: (key) => (Object.hasOwn(data, key) ? data[key] : null) },
-      setItem: { value: (key, value) => void (data[key] = String(value)) },
+      setItem: { value: (key, value) => void Object.assign(data, { [key]: String(value) }) },
       removeItem: { value: (key) => void delete data[key] },
     });
     return data;
@@ -27,7 +27,9 @@ function page(t) {
     navigator: { onLine: true },
   };
   const queues = [];
-  t.after(() => queues.forEach((queue) => queue.dispose()));
+  t.after(() => {
+    for (const queue of queues) queue.dispose();
+  });
   for (const [name, value] of Object.entries(values)) {
     const before = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });

@@ -52,42 +52,42 @@ export type ToastClassnames = Partial<
 export interface Action {
   label: ReactNode;
   /** Without it the button only closes the toast. */
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-  actionButtonStyle?: CSSProperties;
+  onClick?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  actionButtonStyle?: CSSProperties | undefined;
 }
 export interface ToastOptions {
-  id?: ID;
+  id?: ID | undefined;
   /** Vibrate the phone, or keep it still, whatever the Toaster says. */
-  haptics?: boolean;
+  haptics?: boolean | undefined;
   /** Text that stands for a card drawn with JSX. The phone vibrates again when it changes. */
-  hapticKey?: string;
-  toasterId?: string;
+  hapticKey?: string | undefined;
+  toasterId?: string | undefined;
   /** Start clean: take nothing from the toast that had this id, and leave nothing to its next update. */
-  replace?: boolean;
-  duration?: number;
-  action?: Action | ReactNode;
-  cancel?: Action | ReactNode;
-  icon?: ReactNode;
-  description?: Content;
-  classNames?: ToastClassnames;
-  className?: string;
-  descriptionClassName?: string;
-  style?: CSSProperties;
-  cancelButtonStyle?: CSSProperties;
-  actionButtonStyle?: CSSProperties;
-  closeButtonAriaLabel?: string;
-  closeButton?: boolean;
-  richColors?: boolean;
-  unstyled?: boolean;
-  invert?: boolean;
-  dismissible?: boolean;
-  testId?: string;
-  position?: Position;
+  replace?: boolean | undefined;
+  duration?: number | undefined;
+  action?: Action | ReactNode | undefined;
+  cancel?: Action | ReactNode | undefined;
+  icon?: ReactNode | undefined;
+  description?: Content | undefined;
+  classNames?: ToastClassnames | undefined;
+  className?: string | undefined;
+  descriptionClassName?: string | undefined;
+  style?: CSSProperties | undefined;
+  cancelButtonStyle?: CSSProperties | undefined;
+  actionButtonStyle?: CSSProperties | undefined;
+  closeButtonAriaLabel?: string | undefined;
+  closeButton?: boolean | undefined;
+  richColors?: boolean | undefined;
+  unstyled?: boolean | undefined;
+  invert?: boolean | undefined;
+  dismissible?: boolean | undefined;
+  testId?: string | undefined;
+  position?: Position | undefined;
   /** The toast was closed or dismissed. Its action and cancel buttons only run their own onClick. */
-  onDismiss?: (toast: ToastT) => void;
-  onAutoClose?: (toast: ToastT) => void;
+  onDismiss?: ((toast: ToastT) => void) | undefined;
+  onAutoClose?: ((toast: ToastT) => void) | undefined;
   /** @internal A card of toast.send, which has its own design and its own gestures. A still one has none. */
-  card?: boolean | 'still';
+  card?: boolean | 'still' | undefined;
   /** @internal Where a card asks to be. The viewport decides what it leaves out. One position is always one stack. */
   place?: () => Arrangement | undefined;
 }
@@ -130,10 +130,10 @@ export const Reading = createContext(false);
 type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: Memory };
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
-  haptics?: boolean;
+  haptics?: boolean | undefined;
   /** The texts of the library in your language, such as `{ 'Expand notification': 'Abrir' }`. */
-  labels?: Labels;
-  ref?: Ref<HTMLElement>;
+  labels?: Labels | undefined;
+  ref?: Ref<HTMLElement> | undefined;
   /** What each toast has unless it says something else. */
   toastOptions?: Pick<
     ToastOptions,
@@ -151,40 +151,41 @@ export interface ToasterProps {
     | 'toasterId'
     | 'unstyled'
   >;
-  invert?: boolean;
-  hotkey?: string[];
-  customAriaLabel?: string;
-  dir?: 'ltr' | 'rtl' | 'auto';
-  swipeDirections?: Side[];
-  containerAriaLabel?: string;
-  closeButtonPosition?: 'left' | 'right';
-  closeOnHover?: boolean;
-  direction?: 'top' | 'bottom';
-  popover?: boolean;
-  durations?: Partial<Record<Kind, number>>;
+  invert?: boolean | undefined;
+  hotkey?: string[] | undefined;
+  customAriaLabel?: string | undefined;
+  dir?: 'ltr' | 'rtl' | 'auto' | undefined;
+  swipeDirections?: Side[] | undefined;
+  containerAriaLabel?: string | undefined;
+  closeButtonPosition?: 'left' | 'right' | undefined;
+  closeOnHover?: boolean | undefined;
+  direction?: 'top' | 'bottom' | undefined;
+  popover?: boolean | undefined;
+  durations?: Partial<Record<Kind, number>> | undefined;
 
-  id?: string;
-  theme?: 'system' | 'light' | 'dark';
-  position?: Position;
-  duration?: number;
-  closeButton?: boolean;
-  visibleToasts?: number;
-  richColors?: boolean;
-  expand?: boolean;
-  icons?: Partial<Record<Kind | 'close', ReactNode>>;
-  style?: CSSProperties;
-  className?: string;
-  gap?: number;
-  offset?: Insets;
-  mobileOffset?: Insets;
+  id?: string | undefined;
+  theme?: 'system' | 'light' | 'dark' | undefined;
+  position?: Position | undefined;
+  duration?: number | undefined;
+  closeButton?: boolean | undefined;
+  visibleToasts?: number | undefined;
+  richColors?: boolean | undefined;
+  expand?: boolean | undefined;
+  icons?: Partial<Record<Kind | 'close', ReactNode>> | undefined;
+  style?: CSSProperties | undefined;
+  className?: string | undefined;
+  gap?: number | undefined;
+  offset?: Insets | undefined;
+  mobileOffset?: Insets | undefined;
   /** Show the realtime messages of the person who signed in. */
-  realtime?: RealtimeOption;
+  realtime?: RealtimeOption | undefined;
   /** The default design for messages of the server and for cards that bring none. */
-  appearance?: Appearance;
+  appearance?: Appearance | undefined;
   /** What changes on a narrow screen. */
-  mobile?: Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'>;
+  mobile?:
+    Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'> | undefined;
   /** In pixels. 600 by default. */
-  mobileBreakpoint?: number;
+  mobileBreakpoint?: number | undefined;
 }
 // The server and the first render of the browser see this one.
 const empty: Item[] = [];
@@ -916,6 +917,14 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
   const back = useRef<HTMLElement>(null);
   useEffect(() => {
     mounts.set(home, (mounts.get(home) ?? 0) + 1);
+    // A page can change one Toaster for another, so only the ones that stay count.
+    if (process.env.NODE_ENV !== 'production')
+      setTimeout(() => {
+        if ((mounts.get(home) ?? 0) > 1)
+          console.warn(
+            'sonner-ssr: this page has more than one Toaster, and each toast shows in all of them. Keep one, or give the others an id.',
+          );
+      }, 300);
     return () => {
       const count = (mounts.get(home) ?? 1) - 1;
       if (count) {

@@ -79,6 +79,16 @@ New with it
 - `disconnectRealtime()` empties `NotificationCenter` and deletes what it kept in the tab, so the next person of a tab does not read the messages of the one before. Use a `storageKey` for each account.
 - Two Inboxes of one account on a page show the same after a change in one of them. A live item or an agent task that was in progress before a reload says so again only when its next update arrives.
 - The agent workspace has a button that shows hidden tasks.
+- `labels` translates what the library writes, in the `Toaster`, the Web Component, `NotificationCenter`, the Inbox and the agent panels. The type `Labels` lists the texts.
+- A [reference](docs/toast.md) of every method, option and prop of the browser.
+- `disconnectRealtime()` also deletes every Inbox and the messages that a queue kept in the browser.
+- `redirect` refuses paths such as `/.//site`, which a browser reads as another site. A wrong `redirect`, secret or option of `toast.promise` is refused before the operation starts, and a failed operation always throws its own error.
+- `toast.success`, `toast.error` and the others accept a blank title, such as the empty message of an error, and show the name of the kind.
+- A description that does not fit in the cookie is cut in cards too.
+- `sonner-ssr/server` in a Client Component says what to import instead of asking for the secret. A page over plain HTTP says once in the console why the messages of the server do not arrive, and in development two Toasters that show the same toasts are named.
+- The errors of a card name the field that you wrote, such as `notification.actions[0].url`, and what it accepts. An unknown template is named next to the ones that exist.
+- The types ask for the `url` of a link, and options accept `undefined` under `exactOptionalPropertyTypes`.
+- `doctor` ends with `Ready` or with what is left to do, and finds two Toasters on one page. `init` and `migrate` follow the quotes and semicolons of the project, leave a complete `.gitignore` alone, and `migrate` names the settings that list `sonner`.
 - The history of `NotificationCenter` and `NotificationInbox` has every message of the server and every card. Before, only Studio and live jobs reached it.
 
 Realtime and delivery
@@ -98,6 +108,12 @@ Realtime and delivery
 - PostgreSQL stores texts with characters that its JSON refuses.
 - Discord shows the text of a message without its Markdown, the subject of an email is one line, and webhooks fail after 15 seconds. A webhook with an invalid address throws when you create it, without repeating the address.
 - `doctor --realtime` and the guide explain why the site needs HTTP/2.
+- The Redis and PostgreSQL functions take one object: `redisStreamsBroker({ client, subscriber, namespace })`, `postgresBroker({ pool, connect, namespace })`, `redisPublisher({ job, client, namespace })`, `redisSubscriber({ jobId, subscriber, receive, namespace })`.
+- An unreadable entry in the store no longer stops the ones after it. Redis Streams recovers when Redis lost its last writes. The memory broker forgets people beyond `maxRecipients`, 10,000 by default.
+- In development, the server says once when the `sessionKey` of the page and the one of `auth` differ.
+- `createNotifier` takes the short form of a card. A webhook refuses an address with a user and password, and `webPush` drops a link too long for its limit.
+- A queue tries again when a message fails (`retryMs`), and an urgent message no longer brings the others with it. A count that grows while its message shows is not lost.
+- `connectSocket` reports what it cannot read, and takes its running card away when it stops.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
 - A guide for [realtime on Vercel](docs/vercel.md), with Redis, time limits and costs.
@@ -117,11 +133,19 @@ Realtime and delivery
 - An update that a job refuses, such as a result with a blank title, leaves the job open. A progress that arrives when the state already changed no longer puts an old card back. What fails to be stored during a late action reaches `whenIdle`.
 - `postgresBroker` starts when the database does not answer yet, and tries again.
 - An approval that is sent again with other answers is refused, instead of taking the result of the first one. The summary of `complete` is cut at 2,400 characters, and a blank one counts as none.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 9.8 kB gzip, and a check keeps it there. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 10 kB gzip, and a check keeps it there. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
-- The code of JSON cards, about 17 kB gzip with its styles, loads with the first card. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
+- In high contrast, every button shows its words, and the error icon and the progress show too.
+- A button with a color has black or white text, whichever reads better. A plain button shows its ✓, and tinted buttons, badges and icons keep their color in cards without a design.
+- Selecting the words of a card does not open it.
+- In the Web Component a finger moves the card, and closes it with the distance or the speed that React asks for.
+- A press on the Inbox works while a job updates the list, and the list stays where it was.
+- A long plain toast scrolls inside when the screen is small or enlarged. Your own JSX and unstyled toasts take the font of the page.
+- `readTheme` no longer mixes the dark variables of a stylesheet into the light theme.
+- A toast can be used over a Headless UI dialog whose panel has an `id` of its own.
+- The code of JSON cards, about 18 kB gzip with its styles, loads with the first card. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
 - Cards and `NotificationCenter` bring their own styles.
 - An SVG icon drawn only with `currentColor` takes the color of the words. Before, it was always black.
 - Badges and tinted buttons have more contrast in both themes.
