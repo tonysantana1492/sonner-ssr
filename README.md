@@ -565,7 +565,7 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **26.2 kB** | **10.2 kB** |
+| **Sonner SSR 2.6.0** | **26.3 kB** | **10.2 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
