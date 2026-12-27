@@ -19,7 +19,15 @@ try {
       template ? 'Renée' : 'https://example.com/projects/42',
     );
     if (!template)
-      assert.equal(await item.locator('img').evaluateAll((nodes) => nodes.filter((x) => x.naturalWidth > 0).length), 2);
+      // The icon has the color of the words, so it is drawn with a mask. The other one is a picture.
+      assert.deepEqual(
+        await item
+          .locator('.json-icon, img')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.naturalWidth > 0 || getComputedStyle(node).maskImage !== 'none'),
+          ),
+        [true, true],
+      );
     await p.reload({ waitUntil: 'networkidle' });
     assert.equal(await item.count(), 0);
     console.log(template ? 'Template redirect passed' : 'Direct JSON redirect passed');

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createJob, live, liveRoutes } from 'sonner-ssr/realtime';
+import { createJob, live, liveRoutes, redisPublisher } from 'sonner-ssr/realtime';
 import { agentFlow, agentRoutes, agentTemplate, createAgentJob, parseAgent, validateAnswers } from 'sonner-ssr/agent';
 import { flowTemplate, parseFlow, parseFrame, suggestFlow } from 'sonner-ssr/json';
-import { createNotifier, webhook, payload } from 'sonner-ssr/channels';
+import { createNotifier, email, webhook, webPush, payload } from 'sonner-ssr/channels';
 import { createFlash } from '../dist/create-flash.js';
 
 const origin = 'https://app.test';
@@ -202,7 +202,7 @@ test('Slack text is escaped and relative links resolve against the site', async 
   const channels = { slack: webhook('slack', origin), discord: webhook('discord', origin) };
   await createNotifier(channels, { base: 'https://shop.test/app/' })(doc, ['slack', 'discord']);
   assert.equal(sent[0].text, '&lt;!channel&gt; A &amp; B\nView https://shop.test/orders/1');
-  assert.equal(sent[1].content, '<!channel> A & B\nView https://shop.test/orders/1');
+  assert.equal(sent[1].content, '\\<!channel\\> A & B\nView https://shop.test/orders/1');
   assert.equal(payload(doc).links[0].url, '/orders/1');
   assert.throws(() => createNotifier({}, { base: 'shop' }));
 });
@@ -264,4 +264,300 @@ test('a colour is a whole word of the description', () => {
   assert.deepEqual(look('Package delivered to your desktop'), look('Package on its way'));
   assert.equal(look('A red card at the top')[0], '#cf3351');
   assert.equal(look('A red card at the top')[1], 'top-center');
+});
+
+test('channels hide nothing in their text and keep their address to themselves', async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body, signal }) => {
+    sent.push(JSON.parse(body).content);
+    assert.ok(signal instanceof AbortSignal);
+    return new Response(null, { status: 204 });
+  });
+  const title = '[Reset your password](https://evil.test) **now**';
+  const doc = { version: 1, type: 'info', content: [{ kind: 'title', text: title }] };
+  const mails = [];
+  const notify = createNotifier({
+    discord: webhook('discord', 'https://chat.test/hook'),
+    email: email((mail) => mails.push(mail)),
+  });
+  await notify(doc, ['discord']);
+  assert.equal(sent[0], '\\[Reset your password\\]\\(https://evil.test\\) \\*\\*now\\*\\*');
+  await notify({ ...doc, content: [{ kind: 'title', text: 'Hi\r\nBcc: all@test' }] }, ['email']);
+  assert.equal(mails[0].subject, 'Hi Bcc: all@test');
+  assert.equal(mails[0].text, 'Hi\r\nBcc: all@test');
+  assert.throws(
+    () => webhook('slack', 'hooks.test/SECRET'),
+    (error) => !error.message.includes('SECRET'),
+  );
+});
+
+test('a webhook that redirects is a failure, not a delivery', async (t) => {
+  const { createServer } = await import('node:http');
+  const asked = [];
+  const server = createServer((request, response) => {
+    asked.push(request.method + ' ' + request.url);
+    if (request.url === '/hook') response.writeHead(302, { location: '/login' }).end();
+    else response.end('Sign in');
+  });
+  await new Promise((listening) => server.listen(0, '127.0.0.1', listening));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = 'http://127.0.0.1:' + server.address().port + '/hook';
+  const doc = { version: 1, type: 'info', content: [{ kind: 'title', text: 'Hi' }] };
+  const [result] = await createNotifier({ slack: webhook('slack', address) })(doc, ['slack']);
+  assert.equal(result.ok, false);
+  assert.match(result.error.message, /302/);
+  assert.deepEqual(asked, ['POST /hook']);
+});
+test('a long card fits in what Discord and a push service accept', async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    sent.push(JSON.parse(body).content);
+    return new Response(null, { status: 204 });
+  });
+  const pushed = [];
+  const client = { sendNotification: async (_, data) => pushed.push(data) };
+  const notify = createNotifier({
+    discord: webhook('discord', 'https://chat.test/hook'),
+    push: webPush(client, 'phone', 'https://app.test/'),
+  });
+  const link = { type: 'link', label: 'Open', url: 'https://app.test/a_b-c' };
+  for (const text of ['a_b '.repeat(110), '👍'.repeat(230), 'ñ*'.repeat(230)]) {
+    const content = [
+      { kind: 'title', text: 'Report' },
+      ...Array.from({ length: 8 }, () => ({ kind: 'text', text })),
+      { kind: 'actions', items: [link] },
+    ];
+    for (const { ok } of await notify({ version: 1, type: 'info', content }, ['discord', 'push'])) assert.ok(ok);
+    const message = sent.pop();
+    assert.ok(message.length <= 2000 && message.length > 1500, message.length + ' characters');
+    assert.ok(message.endsWith('…\nOpen https://app.test/a_b-c'), message.slice(-60));
+    assert.ok(message.isWellFormed());
+    const data = pushed.pop();
+    assert.ok(Buffer.byteLength(data) <= 3993 && Buffer.byteLength(data) > 2500, Buffer.byteLength(data) + ' bytes');
+    const { body, notification } = JSON.parse(data);
+    assert.ok(body.isWellFormed() && body.endsWith('…'));
+    assert.equal(notification.body, body);
+  }
+});
+test('Discord keeps the addresses of a text and shows no hidden link', async (t) => {
+  let content;
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    ({ content } = JSON.parse(body));
+    return new Response(null, { status: 204 });
+  });
+  const say = async (text) => {
+    const doc = { version: 1, type: 'info', content: [{ kind: 'title', text }] };
+    await createNotifier({ discord: webhook('discord', 'https://chat.test/hook') })(doc, ['discord']);
+    return content;
+  };
+  assert.equal(await say('See https://a.test/my_report-1#a_b now_'), 'See https://a.test/my_report-1#a_b now\\_');
+  assert.equal(await say('https://a.test[ok](https://b.test)'), 'https://a.test\\[ok\\]\\(https://b.test\\)');
+});
+test('a slow Redis gets the newest frame of a job, not every one', async () => {
+  const sent = [];
+  let answer;
+  const client = {
+    publish: (_, value) => {
+      sent.push(JSON.parse(value).seq);
+      return new Promise((done) => {
+        answer = done;
+      });
+    },
+  };
+  const job = live('Working');
+  const stop = redisPublisher({ job, client, onError: assert.fail, namespace: 'test' });
+  await null;
+  for (let percent = 1; percent <= 50; percent++) job.progress(percent);
+  job.success('Ready');
+  answer();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, [1, 52]);
+  answer();
+  await stop();
+});
+test('an action that fails after its time still reaches the log', async () => {
+  const design = { ...agentTemplate(), fields: [] };
+  const errors = [];
+  const shared = {
+    origin,
+    timeoutMs: 5,
+    onError: (error) => errors.push(error.message),
+    handle: async () => {
+      await new Promise((done) => setTimeout(done, 30));
+      throw Error('Card declined');
+    },
+  };
+  const agent = createAgentJob(design, 'a');
+  const flow = createJob(flowTemplate('approval'), 'b');
+  for (const [routes, body] of [
+    [agentRoutes({ ...shared, resolve: async () => agent }), { id: 'a', seq: 1, event: 'approve', answers: {} }],
+    [liveRoutes({ ...shared, resolve: async () => flow }), { id: 'b', seq: 1, event: 'accept' }],
+  ]) {
+    errors.length = 0;
+    assert.equal((await post(routes, JSON.stringify(body))).status, 409);
+    await new Promise((done) => setTimeout(done, 60));
+    assert.deepEqual(errors, ['The action timed out', 'Card declined']);
+  }
+});
+test('an approval that did not answer in time refuses other answers', async () => {
+  for (const [answers, seq, expected] of [
+    [{ target: 'Draft PR', note: 'Not in production' }, 1, 409],
+    [{ target: 'New branch' }, 999, 409],
+    // The same answers wait for the first call.
+    [{ note: ' ', target: 'New branch' }, 1, 204],
+  ]) {
+    const job = createAgentJob(agentTemplate(), 'job');
+    const handled = [];
+    let finish;
+    const routes = agentRoutes({
+      origin,
+      resolve: async () => job,
+      timeoutMs: 20,
+      onError() {},
+      async handle(_request, _event, given) {
+        handled.push(given);
+        await new Promise((done) => (finish = done));
+      },
+    });
+    const approve = (answers, seq = 1) =>
+      post(routes, JSON.stringify({ id: 'job', seq, event: 'approve', answers })).then((response) => response.status);
+    assert.equal(await approve({ target: 'New branch' }), 409);
+    const again = approve(answers, seq);
+    await new Promise((done) => setTimeout(done, 5));
+    finish();
+    assert.equal(await again, expected);
+    await new Promise((done) => setTimeout(done, 5));
+    assert.deepEqual(handled, [{ target: 'New branch' }]);
+    assert.equal(job.snapshot().state, 'running');
+  }
+});
+test('an agent summary that is too long or empty still completes the job', async () => {
+  for (const [summary, shown] of [
+    ['a'.repeat(3000), 'a'.repeat(2399) + '…'],
+    ['a\0b', 'ab'],
+    [' \n', ''],
+    ['', ''],
+  ]) {
+    const job = createAgentJob(agentTemplate(), 'job');
+    await job.respond({ id: 'job', seq: 1, event: 'approve', answers: { target: 'New branch' } }, async () => {});
+    job.complete(summary);
+    const { state, notification } = job.snapshot();
+    assert.equal(state, 'success');
+    if (shown)
+      assert.equal(
+        notification.content
+          .slice(1)
+          .map((block) => block.text)
+          .join(''),
+        shown,
+      );
+  }
+  assert.throws(() => createAgentJob(agentTemplate(), 'job').complete({}), TypeError);
+});
+test('a store that fails during a late action is not silent', async () => {
+  let broken = false;
+  const job = createJob(flowTemplate(), 'job', {
+    save() {
+      if (broken) throw Error('disk');
+    },
+  });
+  let settle;
+  await assert.rejects(
+    job.dispatch(
+      'cancel',
+      1,
+      () => new Promise((_, reject) => (settle = reject)),
+      5,
+      () => {},
+    ),
+    /timed out/,
+  );
+  broken = true;
+  assert.throws(() => job.finish(message('Done')), /disk/);
+  broken = false;
+  assert.equal(job.finish(message('Done')).done, true);
+  settle(Error('late'));
+});
+test('progress does not land on a state that shows none', async () => {
+  const flow = (paused) =>
+    createJob({
+      version: 1,
+      initial: 'running',
+      states: {
+        running: { notification: message('Running', button('pause')), on: { pause: 'paused' } },
+        paused: { notification: paused, on: { resume: 'running' } },
+      },
+    });
+  for (const [paused, expected] of [
+    [message('Paused', button('resume')), undefined],
+    [message('Paused', { kind: 'progress', value: 0 }, button('resume')), 63],
+  ]) {
+    const job = flow(paused);
+    await job.dispatch('pause', 1, async () => void job.progress(63));
+    const { state, notification } = job.snapshot();
+    assert.equal(state, 'paused');
+    assert.equal(notification.content.find((block) => block.kind === 'progress')?.value, expected);
+  }
+});
+
+test('a store that fails when an action runs out of time does not hold the click', async () => {
+  let broken = false;
+  const job = createJob(flowTemplate(), 'job', {
+    save() {
+      if (broken) throw Error('disk');
+    },
+  });
+  const errors = [];
+  let settle;
+  const click = job.dispatch(
+    'cancel',
+    1,
+    () => new Promise((_, reject) => (settle = reject)),
+    10,
+    (error) => errors.push(error.message),
+  );
+  // It waits for the answer of the action.
+  job.finish(message('Done'));
+  broken = true;
+  const answer = await Promise.race([click.catch(String), new Promise((done) => setTimeout(done, 200, 'nothing'))]);
+  assert.match(answer, /timed out/);
+  assert.deepEqual(errors, ['disk']);
+  broken = false;
+  settle(Error('late'));
+  await new Promise(setImmediate);
+  assert.deepEqual(errors, ['disk', 'late']);
+});
+
+test('channels take the same cards as toast.send and refuse a wrong base at once', async () => {
+  const mails = [];
+  const notify = createNotifier({ email: email((mail) => mails.push(mail)) }, { base: 'https://shop.test' });
+  await notify({ type: 'info', title: 'Order', actions: [{ type: 'link', label: 'Open', url: '/orders/1' }] }, [
+    'email',
+  ]);
+  assert.deepEqual(mails, [{ subject: 'Order', text: 'Order\nOpen https://shop.test/orders/1' }]);
+  for (const base of ['shop', 'mailto:a@b.test', 'javascript:alert(1)'])
+    assert.throws(() => createNotifier({}, { base }), /HTTP\(S\) base URL/);
+});
+
+test('no error repeats a webhook address, also one with credentials', () => {
+  assert.throws(
+    () => webhook('slack', 'https://user:secret@chat.test/hook'),
+    (error) => /webhook of slack/.test(error.message) && !error.message.includes('secret'),
+  );
+});
+
+test('a push message fits also with a very long link', async () => {
+  const pushed = [];
+  const client = { sendNotification: async (_, data) => pushed.push(data) };
+  const notify = createNotifier({ push: webPush(client, 'phone', 'https://app.test/inbox') });
+  const link = (path) => ({ type: 'link', label: 'Open', url: 'https://app.test/' + path });
+  await notify({ type: 'info', title: 'Report', actions: [link('标'.repeat(1000))] }, ['push']);
+  await notify({ type: 'info', title: 'Report', actions: [link('report')] }, ['push']);
+  const [long, short] = pushed.map((data) => JSON.parse(data));
+  assert.ok(Buffer.byteLength(pushed[0]) <= 3993, Buffer.byteLength(pushed[0]) + ' bytes');
+  assert.equal(long.notification.navigate, 'https://app.test/inbox');
+  assert.equal(short.notification.navigate, 'https://app.test/report');
 });

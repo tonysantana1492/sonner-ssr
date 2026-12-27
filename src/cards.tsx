@@ -1,9 +1,9 @@
 'use client';
-import { Component, createRef, type ReactNode, type Ref } from 'react';
+import { Component, createRef, useContext, type ReactNode, type Ref } from 'react';
 import { adopt } from './adopt.js';
 import { emit } from './emit.js';
 import { defaultsFor, type Appearance } from './card-loader.js';
-import { refresh, toast } from './renderer.js';
+import { refresh, Texts, toast } from './renderer.js';
 import type { Durations, Flash } from './core.js';
 import { createFlash } from './create-flash.js';
 import { Quick, statusIcon, type Buttons } from './quick.mjs';
@@ -21,15 +21,28 @@ import {
   type NotificationJSON,
 } from './json.js';
 
-import { view, mediaURL } from './json-view.js';
+import { view, mediaURL, tint } from './json-view.js';
 import { glow } from './glow.js';
+import { say, type Labels } from './labels.js';
+import { media } from './media.js';
 import { morph, shoot, type Shot } from './motion.js';
-function media(source: IconSource, alt = '', size = 20, kind = 'icon') {
-  const url = mediaURL(source);
+function picture(source: IconSource, alt = '', size = 20, kind = 'icon') {
+  const url = mediaURL(source),
+    style = tint(source);
+  if (style)
+    return (
+      <span
+        className={'json-' + kind}
+        role="img"
+        aria-label={alt || undefined}
+        aria-hidden={!alt || undefined}
+        style={{ ...style, width: size, height: size }}
+      />
+    );
   // biome-ignore lint/performance/noImgElement: static SVG data images must work outside Next.js.
   return <img className={'json-' + kind} alt={alt} width={size} height={size} referrerPolicy="no-referrer" src={url} />;
 }
-function blocks(contents: Block[], buttons: Buttons): ReactNode {
+function blocks(contents: Block[], buttons: Buttons, labels?: Labels): ReactNode {
   return contents.map((block, i) => {
     const body = () => {
       switch (block.kind) {
@@ -51,33 +64,33 @@ function blocks(contents: Block[], buttons: Buttons): ReactNode {
           );
         case 'icon':
           return 'name' in block ? (
-            <span style={{ display: 'block', width: block.size ?? 22, color: 'var(--tone)' }}>
+            <span style={{ display: 'block', width: block.size ?? 22, color: 'var(--mark)' }}>
               {statusIcon(block.name)}
             </span>
           ) : (
-            media(block, block.alt, block.size)
+            picture(block, block.alt, block.size ?? 22)
           );
         case 'avatar':
         case 'image':
-          return media(block, block.alt, block.size ?? (block.kind === 'avatar' ? 40 : 124), block.kind);
+          return picture(block, block.alt, block.size ?? (block.kind === 'avatar' ? 40 : 124), block.kind);
         case 'divider':
           return <hr />;
         case 'spacer':
           return <div style={{ height: block.size ?? 8, width: block.size ?? 8 }} />;
         case 'progress':
-          return <progress value={block.value} max={100} aria-label={block.label ?? 'Progress'} />;
+          return <progress value={block.value} max={100} aria-label={block.label ?? say(labels, 'Progress')} />;
         case 'expandable':
           return (
             <details>
-              <summary>{block.label ?? 'Details'}</summary>
-              {blocks(block.children, buttons)}
+              <summary>{block.label ?? say(labels, 'Details')}</summary>
+              {blocks(block.children, buttons, labels)}
             </details>
           );
         case 'row':
         case 'column':
           return (
             <div className={'json-' + block.kind} style={{ gap: block.gap ?? 6 }}>
-              {blocks(block.children, buttons)}
+              {blocks(block.children, buttons, labels)}
             </div>
           );
         case 'actions':
@@ -112,6 +125,7 @@ function Body({
   doc,
   event,
   instance,
+  round,
   preview = false,
   simulate,
   anchor,
@@ -120,12 +134,15 @@ function Body({
   doc: NotificationJSON;
   event: Flash;
   instance?: string;
+  /** What an action says belongs to one round. A new one starts clean. */
+  round?: unknown;
   anchor?: Ref<HTMLDivElement> | undefined;
   preview?: boolean;
   simulate?: Simulate | undefined;
   onExpire?: (() => void) | undefined;
 }) {
-  const b = doc.behavior ?? {};
+  const b = doc.behavior ?? {},
+    labels = useContext(Texts);
   return (
     <>
       <style href="sonner-ssr-cards" precedence="low" ref={(el) => adopt(el, css)}>
@@ -133,7 +150,9 @@ function Body({
       </style>
       <Quick
         event={event}
+        labels={labels}
         instance={instance}
+        round={round}
         preview={preview}
         simulate={simulate}
         close={(auto) => {
@@ -148,14 +167,14 @@ function Body({
           gestures: b.gestures ?? true,
           progress: b.progress ?? doc.appearance?.preset === 'progress',
         }}
-        renderIcon={(icon) => (icon && typeof icon === 'object' ? media(icon) : null)}
+        renderIcon={(icon) => (icon && typeof icon === 'object' ? picture(icon) : null)}
         renderBody={(buttons) => (
           <div ref={anchor} className="qa-text json-body">
-            {blocks(doc.content, buttons)}
+            {blocks(doc.content, buttons, labels)}
           </div>
         )}
         renderExpanded={(buttons) =>
-          doc.expanded ? <div className="json-expanded">{blocks(doc.expanded, buttons)}</div> : null
+          doc.expanded ? <div className="json-expanded">{blocks(doc.expanded, buttons, labels)}</div> : null
         }
       />
     </>
@@ -218,14 +237,14 @@ let watching = false;
 function watch() {
   if (watching) return;
   watching = true;
-  for (const query of [narrow, night]) matchMedia(query).addEventListener('change', refresh);
+  for (const query of [narrow, night]) media(query).addEventListener('change', refresh);
 }
 /** Only what the card asks for. Its Toaster decides the rest. */
 function place({ position, mobile, theme, limit }: Appearance) {
   watch();
   return {
-    position: (matchMedia(narrow).matches && mobile) || position,
-    theme: theme !== 'system' ? theme : matchMedia(night).matches ? ('dark' as const) : ('light' as const),
+    position: (media(narrow).matches && mobile) || position,
+    theme: theme !== 'system' ? theme : media(night).matches ? ('dark' as const) : ('light' as const),
     limit,
   };
 }
@@ -242,13 +261,15 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       duration:
         doc.behavior?.duration ??
         base.duration ??
-        options.durations?.[doc.type] ??
-        defaults.toastOptions?.duration ??
-        defaults.durations?.[doc.type] ??
-        defaults.duration ??
-        4000,
+        // As in the renderer, 0 is the same as nothing.
+        (options.durations?.[doc.type] ||
+          defaults.toastOptions?.duration ||
+          defaults.durations?.[doc.type] ||
+          defaults.duration ||
+          4000),
     },
-    instance = options.instanceKey ?? event.id + event.issuedAt;
+    // An update keeps the focus and the open section, unless it asks for another start.
+    instance = options.instanceKey ?? event.id + ':' + !!doc.behavior?.startExpanded;
   let expired = false;
   return toast[themed && options.running && doc.type === 'info' ? 'loading' : doc.type](
     <Carry
@@ -257,6 +278,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
         <Body
           key={instance}
           instance={instance}
+          round={options.instanceKey ?? event}
           doc={doc}
           event={event}
           simulate={options.simulate}
@@ -268,10 +290,12 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       )}
     />,
     {
-      ...(themed ? { className: 'ssr-themed' } : view(doc)),
+      // A card that brings its design keeps it, also where the Toaster leaves the design of toasts to the page.
+      ...(themed ? { className: 'ssr-themed' } : { ...view(doc), unstyled: false }),
       id: event.id,
       ...(event.toasterId && { toasterId: event.toasterId }),
       replace: true,
+      card: doc.behavior?.gestures === false ? 'still' : true,
       hapticKey: notificationTitle(doc),
       ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
       onDismiss: () => expired || options.onClose?.(),

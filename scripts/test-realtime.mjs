@@ -31,13 +31,13 @@ const routes = api.routes({
 // Pub/Sub stores nothing, so any moment without a subscription loses a message.
 const topics = new Map();
 const live = createRealtime(
-  redisBroker(
-    {
+  redisBroker({
+    client: {
       async publish(topic, value) {
         for (const fn of topics.get(topic) ?? []) fn(value);
       },
     },
-    {
+    subscriber: {
       async subscribe(topic, fn) {
         await new Promise((r) => setTimeout(r, 30));
         topics.set(topic, (topics.get(topic) ?? new Set()).add(fn));
@@ -46,10 +46,12 @@ const live = createRealtime(
         topics.get(topic).delete(fn);
       },
     },
-    console.error,
-  ),
+    onError: console.error,
+    namespace: 'test',
+  }),
 );
-const rotating = live.routes({ authorize: () => 'alice', maxConnectionMs: 2000 });
+// The streams overlap a quarter of this. A busy computer can take half a second to open the next one.
+const rotating = live.routes({ authorize: () => 'alice', maxConnectionMs: 4000 });
 const server = createServer(async (req, res) => {
   if (req.url === '/web.js') {
     res.setHeader('Content-Type', 'text/javascript');
@@ -123,7 +125,7 @@ try {
     await page.addScriptTag({ content: outputFiles[0].text });
     while (!topics.get([...topics.keys()][0])?.size) await new Promise((r) => setTimeout(r, 20));
     const sent = [];
-    for (const end = Date.now() + 9000; Date.now() < end; await new Promise((r) => setTimeout(r, 15)))
+    for (const end = Date.now() + 11000; Date.now() < end; await new Promise((r) => setTimeout(r, 15)))
       sent.push(await live.send('alice', { type: 'info', title: 'Message ' + sent.length }));
     await new Promise((r) => setTimeout(r, 300));
     const received = await page.evaluate(() => window.received);

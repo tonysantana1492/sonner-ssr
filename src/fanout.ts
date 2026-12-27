@@ -16,7 +16,8 @@ export async function pool<T>(items: Iterable<T>, size: number, run: (item: T) =
   async function work() {
     for (const item of queue) await run(item);
   }
-  await Promise.all(Array.from({ length: size }, work));
+  // A number that makes no sense still has to deliver.
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, Math.floor(size) || 1), 1000) }, work));
 }
 /** Try every recipient and return the failures, so one of them cannot leave out the others. */
 export async function publishAll(

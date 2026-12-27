@@ -67,22 +67,42 @@ export async function execute(action, event) {
   if (window.dispatchEvent(request)) throw Error('Action not connected');
   await request.detail.result;
 }
+/** Tell whether a card has more content than fits on the screen, now and when it changes. */
+export function tall(card, set, gap = 72) {
+  const check = () => set(card.scrollHeight > Math.max(160, innerHeight - gap)),
+    sizes = window.ResizeObserver && new ResizeObserver(check);
+  // What is inside goes on growing when the card itself no longer can.
+  for (const el of [card, ...card.children]) sizes?.observe(el);
+  addEventListener('resize', check);
+  check();
+  return () => {
+    sizes?.disconnect();
+    removeEventListener('resize', check);
+  };
+}
 export const shapes = {
   success: ['M21 11v1a9 9 0 1 1-5-8M8 11l4 4L22 4', 'none', 2],
   info: ['M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v.2M10 11h2v6h2', 'none', 2],
   warning: ['M10 4q2-3 4 0l8 14q1 3-2 3H4q-3 0-2-3zM12 9v4m0 4v.1', 'none', 2],
   error: ['M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6m0-6-6 6', 'none', 2],
 };
+/** Black or white, the one that reads better on a color. */
+export function ink(color) {
+  const hex = color.length < 5 ? color.replace(/\w/g, '$&$&') : color;
+  const [r, g, b] = [1, 3, 5].map((at) => (parseInt(hex.slice(at, at + 2), 16) / 255) ** 2.2);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? '#000' : '#fff';
+}
 export function designStyle(d) {
   return {
     ...(d.accent && {
       '--tone': d.accent,
+      '--on-tone': ink(d.accent),
       ...(typeof __SONNER_WEB__ === 'undefined' && {
         '--tone-glow': d.accent,
         '--tone-top': d.accent,
         '--tone-deep': d.accent,
         '--icon-bg': d.accent,
-        '--icon-ink': 'white',
+        '--icon-ink': ink(d.accent),
       }),
     }),
     ...(d.radius != null && { '--demo-radius': d.radius + 'px' }),

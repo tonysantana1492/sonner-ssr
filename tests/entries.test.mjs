@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { exports: published } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const { exports: published, typesVersions } = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+);
 const entries = {
   '.': `FlashReceiver LiveNotifications NotificationCenter NotificationInbox Toaster connectLive connectSocket
     createFlash createQueue disconnectRealtime inboxChannel registerActions toast useFlash useSonner`,
@@ -28,7 +30,7 @@ for (const [path, names] of Object.entries(entries))
     assert.deepEqual(Object.keys(await load(path)).sort(), names.split(/\s+/).sort());
   });
 test('there are no other entries', () => {
-  const schemas = ['./flow.schema.json', './notification.schema.json'];
+  const schemas = ['./flow.schema.json', './notification.schema.json', './package.json'];
   assert.deepEqual(Object.keys(published).sort(), [...Object.keys(entries), './web', ...schemas].sort());
 });
 test('the Web Component entry has its types', () => {
@@ -39,7 +41,7 @@ test('the Web Component entry has its types', () => {
 });
 test('the root entry explains itself in server code', async () => {
   assert.equal(published['.']['react-server'], './dist/index.server.js');
-  assert.deepEqual(Object.keys(published['.']), ['types', 'react-server', 'import']);
+  assert.deepEqual(Object.keys(published['.']), ['types', 'react-server', 'import', 'default']);
   const browser = await import('../dist/index.js');
   const { Toaster, createFlash, toast, FlashReceiver, ...guards } = await import('../dist/index.server.js');
   assert.deepEqual(
@@ -75,4 +77,11 @@ test('generated instructions name entries that exist', async () => {
       for (const path of paths) assert(entries[path] || path === './web', path);
       assert.doesNotMatch(text, /JsonHost|presets\.css|\/live\/|\/json\/client|agent\/server/);
     }
+});
+
+test('projects with moduleResolution node find the types of every entry', () => {
+  const expected = Object.entries(published)
+    .filter(([entry, { types }]) => entry !== '.' && types)
+    .map(([entry, { types }]) => [entry.slice(2), [types]]);
+  assert.deepEqual(typesVersions, { '*': Object.fromEntries(expected) });
 });

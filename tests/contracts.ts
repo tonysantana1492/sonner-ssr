@@ -15,6 +15,7 @@ import { createServer, toast, type SendOptions, type ServerOptions } from 'sonne
 void ({ ttl: 60, templates: {} } satisfies ServerOptions);
 void ({ redirect: '/' } satisfies SendOptions);
 import { createNotifier } from 'sonner-ssr/channels';
+import type { Block } from 'sonner-ssr/json';
 const state = createFlash('success', 'profile.saved', { metadata: { locale: 'fr', count: 3 } });
 export function useExample() {
   useFlash(state, { translate: (message) => message });
@@ -46,11 +47,22 @@ const toasterProps: ToasterProps = {
   mobileBreakpoint: 740,
 };
 void Toaster(toasterProps);
+void ({ kind: 'icon', url: '/logo.svg', alt: 'Logo' } satisfies Block);
+// @ts-expect-error the icons of the package have no text of their own
+void ({ kind: 'icon', name: 'success', alt: 'Done' } satisfies Block);
 const flashKind: FlashKind = 'warning';
 void createFlash(flashKind, 'Low stock');
 void browserToast.loading('Saving');
 void browserToast.send({ type: 'info', title: 'New version available' });
 void browserToast.send({ type: 'success', title: 'Ready', id: 'export-7' }, { onClose: () => undefined });
+void browserToast.promise(Promise.resolve({ name: 'Ada' }), {
+  loading: 'Saving',
+  success: (saved) => saved.name,
+  error: (error) => error.message,
+});
+void browserToast.promise(Promise.resolve(1), { error: (error: Error) => error.message });
+void browserToast('Deleted', { cancel: { label: 'Close' } });
+void browserToast.dismiss(null);
 // @ts-expect-error an unknown type of card
 void browserToast.send({ type: 'unknown', title: 'Order' });
 // @ts-expect-error an unknown preset
@@ -119,3 +131,22 @@ void configured.notify('1').via();
 void configured.notify('1').via('typo');
 // @ts-expect-error a publish request must have exactly one destination
 void sns(clients, { phoneNumber: '+12025550123', topicArn: 'topic' });
+
+// What a toast says by itself is no option for all of them.
+export const every: ToasterProps['toastOptions'] = { closeButton: true, duration: 6000, unstyled: true };
+// @ts-expect-error an id belongs to one toast
+export const single: ToasterProps['toastOptions'] = { id: 'one' };
+
+// A project with exactOptionalPropertyTypes can pass on what it may not have.
+declare const maybe: string | undefined;
+browserToast('Saved', { description: maybe, id: maybe, onDismiss: undefined, action: undefined });
+void browserToast.send({ type: 'info', title: 'Sent', description: maybe, icon: maybe, actions: undefined });
+void Toaster({ id: maybe, labels: maybe ? { Clear: maybe } : undefined, realtime: undefined });
+void Toaster({ labels: { 'Expand notification': 'Abrir' } });
+// @ts-expect-error a text that the library does not write
+void Toaster({ labels: { Open: 'Abrir' } });
+// @ts-expect-error a link needs its address
+void browserToast.send({ type: 'info', title: 'Sent', actions: [{ type: 'link', label: 'Open' }] });
+// @ts-expect-error and only a link, share or download has one
+void browserToast.send({ type: 'info', title: 'Sent', actions: [{ type: 'retry', label: 'Retry', url: '/' }] });
+void browserToast.send({ type: 'info', title: 'Sent', actions: [{ type: 'link', label: 'Open', url: '/orders' }] });

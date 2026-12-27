@@ -60,11 +60,11 @@ test('Redis forwarding keeps order and rejects cross-job and stale updates', asy
   let listener;
   const client = {
     async subscribe(channel, fn) {
-      assert.equal(channel, 'sonner-ssr:live:invoice');
+      assert.equal(channel, 'sonner-ssr:live:production:invoice');
       listener = fn;
     },
     async publish(channel, data) {
-      assert.equal(channel, 'sonner-ssr:live:invoice');
+      assert.equal(channel, 'sonner-ssr:live:production:invoice');
       listener(data);
       listener(data);
     },
@@ -74,16 +74,46 @@ test('Redis forwarding keeps order and rejects cross-job and stale updates', asy
     },
   };
   const error = (e) => errors.push(e.message);
-  const close = await redisSubscriber('invoice', client, (f) => received.push(f.seq), error);
-  const stop = redisPublisher(job, client, error);
+  const close = await redisSubscriber({
+    jobId: 'invoice',
+    subscriber: client,
+    receive: (f) => received.push(f.seq),
+    onError: error,
+    namespace: 'production',
+  });
+  const stop = redisPublisher({ job, client, onError: error, namespace: 'production' });
   job.progress(25);
   job.send('complete');
   await stop();
   listener(JSON.stringify({ ...job.snapshot(), id: 'other' }));
   assert.deepEqual(errors, ['Unexpected job']);
-  assert.deepEqual(received, [1, 2, 3]);
+  // Every frame is a full snapshot, so the one that a newer one replaced is not sent.
+  assert.deepEqual(received, [1, 3]);
   await close();
   assert.equal(listener, null);
+});
+test('jobs with the same id in two namespaces never meet in Redis', async () => {
+  const listeners = new Map();
+  const client = {
+    subscribe: async (channel, listener) => listeners.set(channel, listener),
+    unsubscribe: async (channel) => listeners.delete(channel),
+    publish: async (channel, data) => listeners.get(channel)?.(data),
+  };
+  const received = [];
+  const close = await redisSubscriber({
+    jobId: '42',
+    subscriber: client,
+    receive: (frame) => received.push(frame.seq),
+    onError: assert.fail,
+    namespace: 'tenant-a',
+  });
+  for (const namespace of ['tenant-b', 'tenant-a'])
+    await redisPublisher({ job: createJob(flowTemplate(), '42'), client, onError: assert.fail, namespace })();
+  assert.deepEqual(received, [1]);
+  await close();
+  // Without one, two applications that share a Redis would read each other.
+  await assert.rejects(redisSubscriber({ jobId: '42', subscriber: client, receive() {} }), /namespace/);
+  assert.throws(() => redisPublisher({ job: createJob(flowTemplate(), '42'), client }), /namespace/);
 });
 test('configured mail and web push adapters send through bound clients', async () => {
   const sent = [];
@@ -165,4 +195,33 @@ test('web push can also be shown by the browser without a service worker', async
   assert.equal(sent.pop().notification.navigate, 'https://app.example.org/home');
   assert.throws(() => webPush(client, 'phone', '/home'));
   assert.throws(() => webPush(client, 'phone', 'javascript:alert(1)'), TypeError);
+});
+
+test('the preview of the MCP server opens on the public site, without a local copy', async () => {
+  const { spawn } = await import('node:child_process');
+  const server = spawn(process.execPath, ['dist/mcp.mjs'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const flow = flowTemplate('approval');
+  const params = { name: 'preview_flow', arguments: { flow } };
+  server.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }) + '\n');
+  let answer = '';
+  for await (const chunk of server.stdout) answer += chunk;
+  const { href, hash } = new URL(JSON.parse(answer).result.content[0].text);
+  assert.ok(href.startsWith('https://tonysantana1492.github.io/sonner-ssr/studio.html#playground?flow='));
+  // What follows the hash never reaches the server of the site.
+  assert.deepEqual(JSON.parse(new URLSearchParams(hash.split('?')[1]).get('flow')), flow);
+});
+test('an action whose answer is a sign-in page has failed', async (t) => {
+  const { createServer } = await import('node:http');
+  const { postAction } = await import('../dist/live-client.js');
+  const server = createServer((request, response) => {
+    if (request.url === '/task') response.writeHead(302, { location: '/login' }).end();
+    else response.end('Sign in');
+  });
+  await new Promise((listening) => server.listen(0, '127.0.0.1', listening));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = 'http://127.0.0.1:' + server.address().port + '/task';
+  await assert.rejects(postAction(address, { id: 'a', seq: 1, event: 'accept' }));
 });

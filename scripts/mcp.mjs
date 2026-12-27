@@ -34,7 +34,8 @@ const tools = [
   { name: 'validate_flow', description: 'Check a complete flow and all transitions.', inputSchema: flow },
   {
     name: 'preview_flow',
-    description: 'Create a local Flow Studio link. Start the local demo before opening it.',
+    description:
+      'Create a link that opens the flow in the public Studio. The design travels after the # of the address.',
     inputSchema: flow,
   },
   {
@@ -43,17 +44,37 @@ const tools = [
     inputSchema: flow,
   },
 ];
+// Clients can send anything, whatever the schema says.
+function verify({ properties }, args) {
+  for (const [name, { type, enum: values }] of Object.entries(properties)) {
+    const value = args?.[name];
+    if (typeof value !== type || value === null || (values && !values.includes(value)))
+      throw TypeError(
+        name +
+          ' is missing or has the wrong type. Expected ' +
+          (values ? 'one of ' + values.join(', ') : (type === 'object' ? 'an ' : 'a ') + type),
+      );
+  }
+}
 function call(name, args) {
+  const tool = tools.find((x) => x.name === name);
+  if (!tool) throw Error('Unknown tool');
+  verify(tool.inputSchema, args);
   if (name === 'design_agent') return agentTemplate(args.kind);
   if (name === 'implement_agent') return agentHandoff(parseAgent(args.design));
   if (name === 'design_flow') return suggestFlow(args.description);
   if (name === 'validate_notification') return parseNotification(args.notification);
   const valid = parseFlow(args.flow);
   if (name === 'validate_flow') return valid;
-  if (name === 'preview_flow')
-    return 'http://127.0.0.1:3181/#playground?flow=' + encodeURIComponent(JSON.stringify(valid));
   if (name === 'implement_flow') return flowPrompt(valid);
-  throw Error('Unknown tool');
+  const link =
+    'https://tonysantana1492.github.io/sonner-ssr/studio.html#playground?flow=' +
+    encodeURIComponent(JSON.stringify(valid));
+  if (link.length > 32000)
+    throw RangeError(
+      'This flow needs a link of more than 32,000 characters. Open the Studio and paste its JSON there.',
+    );
+  return link;
 }
 function response({ method, params }) {
   if (method === 'initialize')

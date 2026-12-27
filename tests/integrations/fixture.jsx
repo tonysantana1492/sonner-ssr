@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
+import MuiDialog from '@mui/material/Dialog';
 import Popover from '@mui/material/Popover';
 import { Dialog as Modal, DialogTitle as Title, DialogDescription, DialogContent } from 'fixture:dialog';
 import { Toaster } from 'fixture:sonner';
@@ -41,7 +42,7 @@ function Invitation() {
         Open dialog
       </button>
       <Dialog open={open} onClose={setOpen}>
-        <DialogPanel>
+        <DialogPanel id="invitation">
           <DialogTitle>Invite a teammate</DialogTitle>
           <button onClick={send} type="button">
             Send invitation
@@ -92,6 +93,67 @@ function App() {
           {panel}
         </DialogPanel>
       </Dialog>
+    );
+  // The Toaster of the layout with a dialog of another library over it.
+  if (mode === 'headless-page' || mode === 'mui-page') {
+    const save = (
+      <button
+        type="button"
+        onClick={() =>
+          toast('Saved', {
+            id: 'one',
+            duration: Infinity,
+            action: { label: 'Undo', onClick: () => (document.body.dataset.undone = 'yes') },
+          })
+        }
+      >
+        Save
+      </button>
+    );
+    const close = () => (document.body.dataset.closed = 'yes');
+    return (
+      <>
+        <Toaster />
+        {mode === 'mui-page' ? (
+          <MuiDialog open onClose={close}>
+            {save}
+          </MuiDialog>
+        ) : (
+          <Dialog open onClose={close}>
+            <DialogPanel id="invitation">{save}</DialogPanel>
+          </Dialog>
+        )}
+      </>
+    );
+  }
+  // The Toaster of the layout, and the handler that the README gives.
+  if (mode === 'radix-page')
+    return (
+      <>
+        <Toaster />
+        <Modal defaultOpen>
+          <DialogContent
+            onPointerDownOutside={(event) => {
+              if (event.target.closest('[data-sonner-toaster]')) event.preventDefault();
+            }}
+          >
+            <Title>Edit</Title>
+            <DialogDescription>Change profile</DialogDescription>
+            <button
+              type="button"
+              onClick={() =>
+                toast('Saved', {
+                  id: 'one',
+                  duration: Infinity,
+                  action: { label: 'Undo', onClick: () => (document.body.dataset.undone = 'yes') },
+                })
+              }
+            >
+              Save
+            </button>
+          </DialogContent>
+        </Modal>
+      </>
     );
   if (mode === 'radix')
     return (

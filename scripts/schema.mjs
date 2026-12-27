@@ -1,14 +1,20 @@
 import { writeFileSync } from 'node:fs';
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
-const string = (maxLength = 480, pattern) => ({ type: 'string', minLength: 1, maxLength, ...(pattern && { pattern }) });
+// The validator refuses blank text by itself, so its compact rules leave this pattern out.
+const written = '\\S';
+const string = (maxLength = 480, pattern = written) => ({ type: 'string', minLength: 1, maxLength, pattern });
 const choice = (s) => ({ type: 'string', enum: s.split(' ') });
 const number = (maximum, minimum = 0) => ({ type: 'integer', minimum, maximum });
 const array = (items, maxItems = 48) => ({ type: 'array', items, minItems: 1, maxItems });
 const bool = { type: 'boolean' };
 const color = string(7, '^#[a-fA-F0-9]{6}$');
-const url = string(1024, '^(https?://[^/]|/(?!/))');
-const svg = string(32768, '^\\s*<svg[\\s>]');
-const id = string(64, '^[A-Za-z0-9_.-]+$');
+const url = string(1024, '^(https?://(?![^/?#]*@)[^/\\s\\\\]|/(?!/))[^\\s\\\\]*$');
+const svg = {
+  ...string(32768, '^\\s*<svg[\\s>]'),
+  description: 'A static SVG with shapes only: no scripts, styles, links, images, text or entities.',
+};
+// The rule of the id of a toast.
+const id = string(64, '^[^\\s\\u0000-\\u001f\\u007f-\\u009f]+$');
 const types = choice('link copy share download undo retry accept decline save reply more dismiss custom');
 const icon = {
   oneOf: [{ ...types, enum: [...types.enum, 'none'] }, object({ url }, ['url']), object({ svg }, ['svg'])],
@@ -43,6 +49,7 @@ action.allOf = [
 const blocks = array({ $ref: '#/$defs/block' });
 const kind = (values) => ({ kind: choice(values) });
 const block = {
+  description: 'Blocks go at most 8 levels deep.',
   oneOf: [
     object(
       {
@@ -98,7 +105,7 @@ const schema = {
         border: bool,
         still: bool,
         glow: bool,
-        noIcon: bool,
+        noIcon: { ...bool, description: 'A mark of the Studio. To show no icon, leave its block out of content.' },
         limit: number(10, 1),
         motion: choice('slide fade pop'),
         motionMs: number(3000),
@@ -144,7 +151,11 @@ function rule(r) {
     case 'integer':
       return ['int', r.minimum, r.maximum];
     case 'string':
-      return r.enum ? ['enum', r.enum] : r.pattern ? ['text', r.maxLength, r.pattern] : ['text', r.maxLength];
+      return r.enum
+        ? ['enum', r.enum]
+        : r.pattern !== written
+          ? ['text', r.maxLength, r.pattern]
+          : ['text', r.maxLength];
     case 'boolean':
       return ['bool'];
     default:
@@ -152,12 +163,17 @@ function rule(r) {
   }
 }
 writeFileSync('dist/schema.js', 'export default ' + JSON.stringify([rule(schema), rule(block)]) + ';\n');
-const stateName = string(63, '^[A-Za-z][A-Za-z0-9_-]{0,62}$');
+const stateName = {
+  ...string(63, '^[A-Za-z][A-Za-z0-9_-]{0,62}$'),
+  // Every object in JavaScript has these names already.
+  not: { enum: ['prototype', ...Object.getOwnPropertyNames(Object.prototype).filter((name) => /^[a-z]/i.test(name))] },
+};
 const flowSchema = {
   $schema: schema.$schema,
   title: 'Sonner SSR flow v1',
   ...object(
     {
+      $schema: string(1024),
       version: { const: 1 },
       initial: stateName,
       states: {
@@ -170,6 +186,7 @@ const flowSchema = {
             position: object({ x: number(50000), y: number(50000) }, ['x', 'y']),
             notification: { $ref: 'notification.schema.json' },
             on: {
+              description: 'Each custom action needs its event here, and close: false.',
               type: 'object',
               maxProperties: 32,
               propertyNames: stateName,

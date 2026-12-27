@@ -1,8 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRealtime, defineConfig, memoryBroker, redisStreamsBroker, postgresBroker } from 'sonner-ssr/realtime';
+import { EventEmitter } from 'node:events';
+import {
+  createRealtime,
+  defineConfig,
+  memoryBroker,
+  redisBroker,
+  redisStreamsBroker,
+  postgresBroker,
+  live,
+} from 'sonner-ssr/realtime';
 import { createDelivery, ChannelError } from 'sonner-ssr/channels';
 import { connectRealtime } from '../dist/realtime-connect.js';
+import { createLiveReceiver } from '../dist/live-receiver.js';
+import { openStream } from '../dist/stream.js';
 import { toast } from 'sonner-ssr';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,7 +85,10 @@ function redis() {
     values = new Map(),
     listeners = new Map();
   let last = 0;
-  return {
+  const store = {
+    away: false,
+    streams,
+    values,
     expireStreams: () => streams.clear(),
     client: {
       async sendCommand([command, ...args]) {
@@ -84,7 +98,7 @@ function redis() {
           const id = ++last + '-0';
           streams.set(key, [...(streams.get(key) ?? []), [id, ['frame', frame, 'prev', values.get(tail) ?? '0']]]);
           values.set(tail, id);
-          for (const wake of listeners.get(key) ?? []) wake(id);
+          if (!store.away) for (const wake of listeners.get(key) ?? []) wake(id);
           return id;
         }
         const rows = streams.get(args[0]) ?? [];
@@ -101,10 +115,13 @@ function redis() {
       },
     },
   };
+  return store;
 }
 test('Redis Streams delivers the first notification after the stream expired', async () => {
   const store = redis();
-  const api = createRealtime(redisStreamsBroker(store.client, store.subscriber));
+  const api = createRealtime(
+    redisStreamsBroker({ client: store.client, subscriber: store.subscriber, namespace: 'test' }),
+  );
   const open = await connect(api);
   await api.notify('u').info('First');
   await sleep(5);
@@ -129,8 +146,8 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
   let events = [],
     tail = null,
     wake;
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(sql, [value]) {
         if (/pg_notify/.test(sql)) {
           const [{ topic, events: added }] = JSON.parse(value);
@@ -141,14 +158,15 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
         return { rows: tail ? [{ events: events.slice(), tail }] : [] };
       },
     },
-    {
+    connect: async () => ({
       async query() {},
-      on(_, fn) {
-        wake = fn;
+      on(event, fn) {
+        if (event === 'notification') wake = fn;
       },
-      removeListener() {},
-    },
-  );
+      async end() {},
+    }),
+    namespace: 'test',
+  });
   const api = createRealtime(broker);
   const open = await connect(api);
   await api.notify('u').info('First');
@@ -166,9 +184,9 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
 
 async function writes(query) {
   const batches = [];
-  const connection = { async query() {}, on() {}, removeListener() {} };
-  const broker = await postgresBroker(
-    {
+  const connection = async () => ({ async query() {}, on() {}, async end() {} });
+  const broker = await postgresBroker({
+    pool: {
       async query(_, [value]) {
         const batch = JSON.parse(value);
         batches.push(batch);
@@ -176,8 +194,9 @@ async function writes(query) {
         return { rows: [] };
       },
     },
-    connection,
-  );
+    connect: connection,
+    namespace: 'test',
+  });
   return { broker, batches };
 }
 test('PostgreSQL writes a whole group in a few transactions', async () => {
@@ -214,10 +233,12 @@ test('PostgreSQL keeps the order of a recipient and links the updates of one bat
 });
 test('PostgreSQL rejects only the update it cannot store', async () => {
   const { broker, batches } = await writes((_, value) => {
-    if (value.includes('\\u0000')) throw Object.assign(Error('unsupported Unicode escape'), { code: '22P05' });
+    // Such as a value that a trigger of the application refuses.
+    // The value also has random ids, where the letters alone can appear.
+    if (value.includes('"id":"bad"')) throw Object.assign(Error('unsupported Unicode escape'), { code: '22P05' });
   });
   const results = await Promise.allSettled(
-    ['fine', 'bad\0', 'also fine'].map((id, i) => broker.publish('u' + i, { id, seq: 1 })),
+    ['fine', 'bad', 'also fine'].map((id, i) => broker.publish('u' + i, { id, seq: 1 })),
   );
   assert.deepEqual(
     results.map((x) => x.status),
@@ -352,7 +373,8 @@ test('the tab that serves the others keeps trying even if its first stream fails
   for (const [key, value] of Object.entries({ navigator, fetch: accepted })) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-    t.after(() => Object.defineProperty(globalThis, key, old));
+    // Node 20 has no navigator.
+    t.after(() => (old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]));
   }
   const stop = connectRealtime(undefined, undefined, 'login-1');
   try {
@@ -553,4 +575,716 @@ test('a job that cannot start for everyone leaves no loading card behind', async
       [true, null],
     ],
   );
+});
+
+test('PostgreSQL listens again after it loses the connection, and delivers what was stored meanwhile', async () => {
+  const topics = new Map(),
+    connections = [],
+    errors = [];
+  let refuse = 1;
+  const broker = await postgresBroker({
+    pool: {
+      async query(sql, [value]) {
+        if (!/pg_notify/.test(sql)) return { rows: topics.has(value) ? [{ events: topics.get(value).slice() }] : [] };
+        for (const { topic, events } of JSON.parse(value)) {
+          topics.set(topic, [...(topics.get(topic) ?? []), ...events]);
+          connections.at(-1)?.emit('notification', { channel: 'sonner_realtime', payload: topic });
+        }
+        return { rows: [] };
+      },
+    },
+    connect: async () => {
+      // The database needs a moment to come back.
+      if (connections.length && refuse-- > 0) throw Error('starting up');
+      const connection = Object.assign(new EventEmitter(), {
+        query: async (sql) => assert.equal(sql, 'LISTEN sonner_realtime'),
+        end: async () => {
+          connection.ended = true;
+        },
+      });
+      connections.push(connection);
+      return connection;
+    },
+    namespace: 'default',
+    onError: (error) => errors.push(error.message),
+  });
+  const seen = [];
+  await broker.subscribe('a', (frame) => seen.push(frame.seq), { ready() {}, error: assert.fail });
+  await broker.publish('a', { id: 'report', seq: 1 });
+  await sleep(5);
+  const [lost] = connections;
+  lost.removeAllListeners('notification');
+  // node-postgres reports a lost connection twice.
+  lost.emit('error', Error('terminated'));
+  lost.emit('end');
+  await broker.publish('a', { id: 'report', seq: 2 });
+  assert.deepEqual(seen, [1]);
+  await sleep(600);
+  assert.equal(connections.length, 2);
+  assert.deepEqual(seen, [1, 2]);
+  await broker.publish('a', { id: 'report', seq: 3 });
+  await sleep(5);
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.deepEqual(errors, ['terminated', 'starting up']);
+  await broker.close();
+  connections[1].emit('end');
+  await sleep(250);
+  assert.equal(connections[1].ended, true);
+  assert.equal(connections.length, 2);
+});
+test('Redis Streams delivers what was stored while the subscriber was away', async () => {
+  const store = redis();
+  const subscriber = Object.assign(new EventEmitter(), store.subscriber);
+  const api = createRealtime(redisStreamsBroker({ client: store.client, subscriber, namespace: 'test' }));
+  const open = await connect(api);
+  store.away = true;
+  await api.notify('u').info('Sent during the cut');
+  await sleep(5);
+  assert.deepEqual(names(open.events), ['ready']);
+  store.away = false;
+  // node-redis emits this once it has subscribed again.
+  subscriber.emit('ready');
+  await sleep(5);
+  assert.deepEqual(names(open.events), ['ready', 'Sent during the cut']);
+  await open.close();
+});
+
+test('PostgreSQL stores text that its JSON cannot hold', async () => {
+  const { broker, batches } = await writes();
+  const title = 'a\0b\ud83dc 😀';
+  await broker.publish('a', { id: 'x', seq: 1, title });
+  assert.equal(batches[0][0].events[0].frame.title, 'ab\ufffdc 😀');
+});
+test('an old invalidation does not close a session that began after it', async () => {
+  const api = createRealtime();
+  const first = await connect(api);
+  await api.notify('u').info('Before');
+  await sleep(5);
+  await first.close();
+  await api.invalidate('u');
+  await api.notify('u').info('After');
+  let signedIn = true;
+  const { GET } = api.routes({ authorize: () => signedIn && 'u' });
+  const open = async () => {
+    const response = await GET(new Request('https://app.test/s?after=' + cursor(first.events.at(-1))));
+    const reader = response.body.getReader();
+    let text = '';
+    void (async () => {
+      for (let next = await reader.read(); !next.done; next = await reader.read())
+        text += new TextDecoder().decode(next.value);
+    })();
+    await sleep(10);
+    await reader.cancel();
+    return text;
+  };
+  assert.match(await open(), /"After"/);
+  assert.doesNotMatch(await open(), /event: revoked/);
+  // One that is still valid counts at once.
+  const live = await connect(api);
+  await api.invalidate('u');
+  await sleep(5);
+  assert.deepEqual(names(live.events).slice(-1), ['recheck']);
+  signedIn = false;
+});
+test('a stream ends when auth stops answering, and a recipient cannot lose its tenant by mistake', async () => {
+  const errors = [];
+  const api = createRealtime();
+  let answer = async () => 'u';
+  const { GET } = api.routes({ authorize: () => answer(), revalidateMs: 1000, onError: (e) => errors.push(e.message) });
+  const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+  await reader.read();
+  answer = () => new Promise(() => {});
+  let ended = false;
+  void (async () => {
+    while (!(await reader.read()).done);
+    ended = true;
+  })();
+  await sleep(2100);
+  assert.equal(ended, true);
+  assert.deepEqual(errors, ['auth did not answer within revalidateMs']);
+  await assert.rejects(async () => api.notify({ tenantId: undefined, userId: '1' }).info('Hi'), /tenantId/);
+  // Next.js can answer HEAD with this handler, and never read its body.
+  answer = async () => 'u';
+  assert.equal((await GET(new Request('https://app.test/s', { method: 'HEAD' }))).body, null);
+});
+test('a reader that stalls does not pile up large cards in memory', async () => {
+  const api = createRealtime();
+  const { GET } = api.routes({ authorize: () => 'u' });
+  const response = await GET(new Request('https://app.test/s'));
+  await sleep(5);
+  const text = 'x'.repeat(230);
+  const content = [
+    { kind: 'title', text: 'Big' },
+    ...Array.from({ length: 40 }, () => ({ kind: 'description', text })),
+  ];
+  for (let i = 0; i < 400; i++)
+    await api.publish('u', {
+      id: 'c' + i,
+      seq: 1,
+      state: 'message',
+      sentAt: 1,
+      done: true,
+      notification: { version: 1, type: 'info', content },
+    });
+  let bytes = 0;
+  for await (const chunk of response.body) bytes += chunk.length;
+  assert.ok(bytes > 2 ** 21 && bytes < 2 ** 21 + 40_000, bytes + ' bytes');
+});
+
+test('a page whose first token expired comes back with the one that it has now', async () => {
+  const api = createRealtime();
+  const tokens = new Set(['old']);
+  const { GET } = api.routes({
+    authorize: (request) => tokens.has(request.headers.get('cookie')) && 'u',
+    revalidateMs: 1000,
+  });
+  const open = async (cookie, query = '') =>
+    (await GET(new Request('https://app.test/s' + query, { headers: { cookie } }))).body?.getReader();
+  const read = async (reader) => new TextDecoder().decode((await reader.read()).value);
+  const reader = await open('old');
+  const after = cursor(await read(reader));
+  tokens.clear();
+  tokens.add('new');
+  let last = '';
+  for (let next = await reader.read(); !next.done; next = await reader.read())
+    last += new TextDecoder().decode(next.value);
+  assert.match(last, /event: recheck/);
+  assert.doesNotMatch(last, /revoked/);
+  await api.notify('u').info('Meanwhile');
+  const back = await open('new', '?renew=1&after=' + after);
+  assert.match(await read(back), /event: ready/);
+  assert.match(await read(back), /Meanwhile/);
+  await back.cancel();
+  // Without a journal there is no cursor, and a page without a session has to know it too.
+  assert.match(await read(await open('none', '?renew=1')), /event: revoked/);
+});
+test('the page asks again at once when the server doubts its session', (t) => {
+  const { sources, frames, stop } = rotating(t);
+  sources[1].fail();
+  sources[0].say('message', card('a', 'Before'), '1-7');
+  sources[0].say('recheck');
+  assert.equal(sources[0].readyState, 2);
+  assert.equal(sources.length, 3);
+  const { searchParams } = new URL(sources[2].url);
+  assert.equal(searchParams.get('renew'), '1');
+  assert.equal(searchParams.get('after'), '1-7');
+  // The network can fail in between. The question stays until there is an answer.
+  sources[2].fail();
+  t.mock.timers.tick(45_000);
+  assert.equal(new URL(sources[3].url).searchParams.get('renew'), '1');
+  sources[3].open();
+  sources[3].say('ready');
+  sources[3].say('message', card('b', 'After'));
+  assert.deepEqual(frames, ['a', 'b']);
+  sources[3].say('rotate');
+  assert.equal(new URL(sources[4].url).searchParams.has('renew'), false);
+  stop();
+});
+test('a broker that is down gets the normal delay, also after a rotation', async () => {
+  const api = createRealtime({
+    publish() {},
+    subscribe() {
+      throw Error('ECONNREFUSED');
+    },
+  });
+  const { GET } = api.routes({ authorize: () => 'u', onError() {} });
+  const text = await (await GET(new Request('https://app.test/s'))).text();
+  assert.ok(Number(/^retry: (\d+)$/m.exec(text)?.[1]) >= 2000);
+});
+
+test('two applications cannot share the keys of a broker by mistake', async () => {
+  const store = redis();
+  assert.throws(() => redisStreamsBroker({ client: store.client, subscriber: store.subscriber }), /namespace/);
+  assert.throws(() => redisBroker({ client: store.client, subscriber: store.subscriber }), /namespace/);
+  await assert.rejects(postgresBroker({ pool: {}, connect: () => assert.fail() }), /namespace/);
+});
+test('a page without a journal learns that its session is over', (t) => {
+  const { sources } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stop = connectRealtime();
+  sources[0].open();
+  sources[0].say('ready');
+  // The browser comes back by itself with the first address, and gets 401.
+  sources[0].fail();
+  t.mock.timers.tick(45_000);
+  assert.equal(new URL(sources[1].url).searchParams.get('renew'), '1');
+  sources[1].open();
+  sources[1].say('revoked');
+  t.mock.timers.tick(45_000);
+  assert.equal(sources.length, 2);
+  stop();
+});
+test('the server says how often it speaks, and does it', async () => {
+  const api = createRealtime();
+  const { GET } = api.routes({ authorize: () => 'u', revalidateMs: 1000 });
+  const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+  const read = async () => new TextDecoder().decode((await reader.read()).value);
+  assert.match(await read(), /event: ready\ndata: 1000\n/);
+  assert.match(await read(), /event: ping\ndata: 1000\n/);
+  await reader.cancel();
+});
+test('a connection that goes silent is replaced', (t) => {
+  const { sources, frames, stop } = rotating(t);
+  sources[1].fail();
+  sources[0].say('ping', '15000');
+  t.mock.timers.tick(20_000);
+  sources[0].say('ping', '15000');
+  t.mock.timers.tick(20_000);
+  // A message is a sign of life too.
+  sources[0].say('message', card('a', 'Here'), '1-7');
+  t.mock.timers.tick(30_000);
+  assert.equal(sources.length, 2);
+  t.mock.timers.tick(15_000);
+  assert.equal(sources[0].readyState, 2);
+  assert.equal(sources.length, 3);
+  assert.equal(new URL(sources[2].url).searchParams.get('after'), '1-7');
+  sources[2].open();
+  sources[2].say('ready', '15000');
+  sources[2].say('message', card('b', 'Back'));
+  assert.deepEqual(frames, ['a', 'b']);
+  stop();
+  t.mock.timers.tick(120_000);
+  assert.equal(sources.length, 3);
+});
+test('a page that gets its network back does not trust the old connection', (t) => {
+  const { sources, window } = browser(t);
+  const stop = connectRealtime();
+  sources[0].open();
+  sources[0].say('ready');
+  window.dispatchEvent(new Event('online'));
+  assert.equal(sources[0].readyState, 2);
+  assert.equal(sources.length, 2);
+  stop();
+});
+
+test('an invalidation does not take the cards of a device that is still signed in', async () => {
+  const api = createRealtime(memoryBroker({ ttlMs: 60 }));
+  const first = await connect(api);
+  await api.notify('u').loading('Exporting');
+  await sleep(5);
+  const seen = cursor(first.events.at(-1));
+  await api.invalidate('u');
+  await sleep(5);
+  // The page asks again, and is told where it stands now.
+  const second = await connect(api, seen);
+  assert.deepEqual(names(second.events).slice(0, 2), ['ready', 'ready']);
+  const now = cursor(second.events[1]);
+  assert.notEqual(now, seen);
+  await second.close();
+  await sleep(80);
+  const third = await connect(api, now);
+  assert.deepEqual(names(third.events), ['ready']);
+  await third.close();
+});
+test('the text of an error can be empty or very long', async () => {
+  const api = createRealtime();
+  const page = await connect(api);
+  const { notify } = api;
+  const job = await notify('u').loading('');
+  await job.error('x'.repeat(5000));
+  await (await notify('u').loading('Exporting')).error('');
+  for (const kind of ['success', 'info', 'warning', 'error']) await notify('u')[kind]('  ');
+  await sleep(5);
+  const titles = names(page.events).slice(1);
+  assert.deepEqual(titles, [
+    'Loading',
+    'x'.repeat(479) + '…',
+    'Exporting',
+    'Error',
+    'Success',
+    'Info',
+    'Warning',
+    'Error',
+  ]);
+  await page.close();
+  for (const text of ['', 'x'.repeat(5000)]) {
+    const job = live(text);
+    job.error(text);
+    assert.equal(job.snapshot().done, true);
+  }
+  // A document that the application writes itself is still checked.
+  await assert.rejects(notify('u').send({ type: 'info', title: '' }), /text/);
+});
+test('a next connection that never speaks is replaced too', (t) => {
+  const { sources, stop } = rotating(t);
+  sources[1].fail();
+  sources[0].say('ping', '15000');
+  sources[0].say('recheck');
+  assert.equal(sources.length, 3);
+  t.mock.timers.tick(45_000);
+  assert.equal(sources[2].readyState, 2);
+  assert.equal(sources.length, 4);
+  stop();
+  t.mock.timers.tick(120_000);
+  assert.equal(sources.length, 4);
+});
+test('one update that nobody can read is refused, and never cuts a person off', async () => {
+  const api = createRealtime(memoryBroker());
+  const page = await connect(api);
+  const job = await api.notify('u').loading('Exporting');
+  for (const percent of [undefined, null, '', Number.NaN, 200]) await assert.rejects(job.progress(percent), TypeError);
+  await job.progress(40);
+  await assert.rejects(api.notify('u').send({ type: 'info', title: '\0\0' }), TypeError);
+  await api.notify('u').success('\0');
+  await page.close();
+  // One that another program wrote, or another version of this one.
+  const stored = memoryBroker();
+  const errors = [];
+  const reader = createRealtime(stored).routes({ authorize: () => 'u', onError: (e) => errors.push(e) });
+  const response = await reader.GET(new Request('https://app.test/s'));
+  const events = [];
+  const stream = response.body.getReader();
+  void (async () => {
+    for (;;) {
+      const { value, done } = await stream.read();
+      if (done) return;
+      events.push(...new TextDecoder().decode(value).split('\n\n').filter(Boolean));
+    }
+  })();
+  stored.publish('u:u', { id: 'x', seq: 1, state: 'message', sentAt: 1, done: false });
+  await createRealtime(stored).notify('u').success('Still here');
+  await sleep(5);
+  assert.equal(names(events).at(-1), 'Still here');
+  assert.equal(errors.length, 1);
+  await stream.cancel();
+});
+test('the next person on the same page does not see the cards of the one before', async (t) => {
+  let owner = 'ana';
+  const api = createRealtime({ publish() {}, subscribe: () => () => {} });
+  const ready = async () => {
+    const { GET } = api.routes({ authorize: () => owner });
+    const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+    const text = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    return Array.from(text.matchAll(/^data: (.*)$/gm), (line) => line[1]).join('\n');
+  };
+  const ana = await ready();
+  assert.equal(await ready(), ana);
+  owner = { tenantId: 'a', userId: 'ana' };
+  assert.notEqual(await ready(), ana);
+  owner = 'bob';
+  const bob = await ready();
+  assert.notEqual(bob, ana);
+  assert.ok(!ana.includes('ana'));
+  const { sources } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stop = connectRealtime();
+  const next = (data) => {
+    sources.at(-1).open();
+    sources.at(-1).say('ready', data);
+  };
+  next(ana);
+  sources[0].say('message', card('salary', 'Salary of Ana'));
+  const shown = () => toast.getToasts().filter((item) => item.id === 'salary').length;
+  assert.equal(shown(), 1);
+  sources[0].say('recheck');
+  next(ana);
+  assert.equal(shown(), 1);
+  sources[1].say('recheck');
+  next(bob);
+  assert.equal(shown(), 0);
+  stop();
+});
+test('a rotation that finds another person drops the old stream at once', (t) => {
+  const { sources, frames, stop } = rotating(t);
+  sources[0].say('ready', '15000\nana');
+  sources[1].open();
+  sources[1].say('ready', '15000\nbob');
+  sources[0].say('message', card('late', 'Late for Ana'));
+  assert.deepEqual(frames, []);
+  stop();
+});
+test('a stream checks its session while updates never stop', async () => {
+  let wake,
+    n = 0,
+    signedIn = true;
+  const rows = [];
+  const add = () => {
+    const cursor = 'c' + ++n;
+    const frame = { ...JSON.parse(card('job', 'Step ' + n)), seq: n, done: false };
+    rows.push({ cursor, prev: rows.at(-1)?.cursor ?? null, frame });
+    if (rows.length > 64) rows.shift();
+    wake?.({ channel: 'sonner_realtime', payload: topic });
+  };
+  let topic;
+  const broker = await postgresBroker({
+    pool: {
+      async query(_, [key]) {
+        topic = key;
+        const events = [...rows];
+        await sleep(20);
+        return { rows: [{ events, tail: events.at(-1)?.cursor }] };
+      },
+    },
+    connect: async () => ({
+      query: async () => {},
+      end: async () => {},
+      on(type, fn) {
+        if (type === 'notification') wake = fn;
+      },
+    }),
+    namespace: 'test',
+  });
+  add();
+  const busy = setInterval(add, 5);
+  const { GET } = createRealtime(broker).routes({ authorize: () => signedIn && 'u', revalidateMs: 1000 });
+  const reader = (await GET(new Request('https://app.test/s'))).body.getReader();
+  signedIn = false;
+  const started = Date.now();
+  let text = '';
+  while (!text.includes('recheck') && Date.now() - started < 3000)
+    text += new TextDecoder().decode((await reader.read()).value);
+  clearInterval(busy);
+  await reader.cancel();
+  await broker.close();
+  assert.match(text, /recheck/);
+});
+test('a page opened during an outage connects when the person comes back to it', (t) => {
+  const { sources, document } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stop = connectRealtime();
+  for (let i = 0; i < 10; i++) {
+    sources.at(-1).fail();
+    t.mock.timers.tick(45_000);
+  }
+  assert.equal(sources.length, 5);
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(sources.length, 6);
+  // It still does not work, and nothing insists.
+  sources.at(-1).fail();
+  t.mock.timers.tick(45_000);
+  assert.equal(sources.length, 6);
+  document.dispatchEvent(new Event('visibilitychange'));
+  sources.at(-1).open();
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(sources.length, 7);
+  stop();
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(sources.length, 7);
+});
+test('the stream of a job recovers from a silent connection and from an outage at its start', async (t) => {
+  const { sources, window } = browser(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const job = live('Exporting');
+  const reader = job.stream().body.getReader();
+  await reader.read();
+  t.mock.timers.tick(15_000);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /event: ping\ndata: 15000\n/);
+  await reader.cancel();
+  const stop = openStream('/job', { message() {}, error() {} });
+  for (let i = 0; i < 10; i++) {
+    sources.at(-1).fail();
+    t.mock.timers.tick(45_000);
+  }
+  assert.equal(sources.length, 5);
+  window.dispatchEvent(new Event('online'));
+  assert.equal(sources.length, 6);
+  sources[5].open();
+  // A server that says nothing about its pace is left alone.
+  t.mock.timers.tick(600_000);
+  assert.equal(sources.length, 6);
+  sources[5].say('ping', '15000');
+  t.mock.timers.tick(30_000);
+  assert.equal(sources.length, 6);
+  t.mock.timers.tick(15_000);
+  assert.equal(sources.length, 7);
+  assert.equal(sources[5].readyState, 2);
+  stop();
+  window.dispatchEvent(new Event('online'));
+  t.mock.timers.tick(600_000);
+  assert.equal(sources.length, 7);
+});
+test('a card that someone closed stays closed however many others arrive', (t) => {
+  browser(t);
+  const receive = createLiveReceiver();
+  const tick = (id, seq) => receive({ ...JSON.parse(card(id, 'Step')), seq, done: false });
+  tick('job', 1);
+  toast.dismiss('job');
+  for (let i = 0; i < 600; i++) {
+    tick('other' + i, 1);
+    if (i % 100 === 0) tick('job', 2 + i);
+  }
+  tick('job', 1000);
+  assert.equal(toast.getToasts().filter((item) => item.id === 'job').length, 0);
+  toast.dismiss();
+});
+test('a broker with an impossible concurrency still delivers', async () => {
+  for (const concurrency of [0, -1, 0.5, Number.NaN, Infinity]) {
+    const seen = [];
+    await createRealtime({ concurrency, publish: (key) => void seen.push(key), subscribe: () => () => {} })
+      .notify(['a', 'b', 'c'])
+      .success('Hi');
+    assert.equal(seen.length, 3, String(concurrency));
+  }
+});
+test('PostgreSQL that is down when the server starts is tried again', async () => {
+  const errors = [];
+  let attempts = 0,
+    wake;
+  const events = [];
+  const broker = await postgresBroker({
+    pool: {
+      async query(sql, [value]) {
+        if (!/pg_notify/.test(sql)) return { rows: events.length ? [{ events: events.slice() }] : [] };
+        for (const { topic, events: added } of JSON.parse(value)) {
+          events.push(...added);
+          wake?.({ channel: 'sonner_realtime', payload: topic });
+        }
+        return { rows: [] };
+      },
+    },
+    connect: async () => {
+      if (++attempts < 3) throw Error('starting up');
+      return {
+        async query() {},
+        on(name, listener) {
+          if (name === 'notification') wake = listener;
+        },
+        async end() {},
+      };
+    },
+    namespace: 'default',
+    onError: (error) => errors.push(error.message),
+  });
+  const seen = [];
+  await broker.subscribe('a', (frame) => seen.push(frame.seq), { ready() {}, error: assert.fail });
+  await broker.publish('a', { id: 'report', seq: 1 });
+  assert.deepEqual(seen, []);
+  await sleep(600);
+  assert.deepEqual([attempts, seen, errors], [3, [1], ['starting up']]);
+  await broker.close();
+
+  // Closing stops the attempts.
+  let more = 0;
+  const closed = await postgresBroker({
+    pool: {},
+    connect: async () => Promise.reject(Error('down ' + ++more)),
+    namespace: 'default',
+    onError: () => {},
+  });
+  await closed.close();
+  await sleep(250);
+  assert.equal(more, 1);
+});
+test('a result that is refused leaves the job open for another one', async () => {
+  const sent = [];
+  const api = createRealtime(undefined, {
+    delivery: createDelivery({
+      defaults: ['realtime', 'email'],
+      resolve: () => ({ email: async (payload) => void sent.push(payload) }),
+    }),
+  });
+  const job = await api.notify('u').loading('Working');
+  await assert.rejects(job.finish({ type: 'success', title: 'Done', description: '\0' }), TypeError);
+  await job.error('Failed');
+  assert.equal(sent.length, 1);
+});
+
+test('Redis Streams sends what is stored when the page saw a message that Redis lost', async () => {
+  const store = redis();
+  const api = createRealtime(
+    redisStreamsBroker({ client: store.client, subscriber: store.subscriber, namespace: 'test' }),
+  );
+  const first = await connect(api);
+  await api.notify('u').loading('Exporting');
+  await api.notify('u').info('Seen');
+  await sleep(5);
+  await first.close();
+  // A replica that lagged behind takes over without the last write.
+  for (const [key, rows] of store.streams) {
+    rows.pop();
+    store.values.set('{' + key + '}:last', rows.at(-1)[0]);
+  }
+  const again = await connect(api, cursor(first.events.at(-1)));
+  assert.deepEqual(names(again.events), ['reset', 'Exporting']);
+  await again.close();
+});
+
+test('an entry that nobody can read does not stop the ones after it', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const store = redis();
+  const api = createRealtime(
+    redisStreamsBroker({ client: store.client, subscriber: store.subscriber, namespace: 'test' }),
+  );
+  const first = await connect(api);
+  await api.notify('u').info('Before');
+  await sleep(5);
+  await first.close();
+  const [key] = store.streams.keys();
+  for (const frame of ['not JSON', 'null', '7'])
+    await store.client.sendCommand(['EVAL', '', '2', key, '{' + key + '}:last', frame]);
+  await api.notify('u').info('After');
+  const again = await connect(api, cursor(first.events.at(-1)));
+  assert.equal(names(again.events).at(-1), 'After');
+  assert.equal(logged.mock.callCount(), 3);
+  await again.close();
+});
+
+test('the memory broker remembers as many quiet recipients as asked', async () => {
+  const quiet = async (maxRecipients) => {
+    const broker = memoryBroker({ ttlMs: 20, maxRecipients });
+    const api = createRealtime(broker);
+    const first = await connect(api);
+    await api.notify('u').info('Seen');
+    await sleep(5);
+    await first.close();
+    for (let i = 0; i < 5; i++) await api.notify('other' + i).info('Hi');
+    await sleep(40);
+    const again = await connect(api, cursor(first.events.at(-1)));
+    await again.close();
+    return names(again.events);
+  };
+  assert.deepEqual(await quiet(3), ['reset']);
+  assert.deepEqual(await quiet(6), ['ready']);
+  assert.throws(() => memoryBroker({ maxRecipients: 0 }), RangeError);
+});
+
+test('an open stream asks again when auth answers with another person or session', async () => {
+  for (const change of [
+    { userId: 'other', sessionKey: 'a' },
+    { userId: 'u', sessionKey: 'b' },
+  ]) {
+    let current = { userId: 'u', sessionKey: 'a' };
+    const { GET } = createRealtime(memoryBroker()).routes({ authorize: () => current, revalidateMs: 1000 });
+    const reader = (await GET(new Request('https://app.test/s?session=a'))).body.getReader();
+    const next = async () => new TextDecoder().decode((await reader.read()).value);
+    assert.match(await next(), /event: ready/);
+    current = change;
+    assert.match(await next(), /event: recheck/);
+    assert.equal((await reader.read()).done, true);
+  }
+});
+
+test('development explains a sessionKey that auth does not return', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const ask = async (environment) => {
+    process.env.NODE_ENV = environment;
+    const { GET } = createRealtime(memoryBroker()).routes({ authorize: () => 'u' });
+    for (let i = 0; i < 2; i++)
+      assert.match(await (await GET(new Request('https://app.test/s?session=v1'))).text(), /revoked/);
+  };
+  const before = process.env.NODE_ENV;
+  t.after(() => {
+    if (before === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = before;
+  });
+  await ask('production');
+  assert.equal(warned.mock.callCount(), 0);
+  await ask('development');
+  assert.equal(warned.mock.callCount(), 1);
+  assert.match(warned.mock.calls[0].arguments[0], /sessionKey/);
+});
+
+test('a restored job keeps the sequence of its open action', async () => {
+  const { createJob } = await import('sonner-ssr/realtime');
+  const { flowTemplate } = await import('sonner-ssr/json');
+  let stored;
+  const save = (frame, _, opened) => (stored = { restore: frame, opened });
+  const job = createJob(flowTemplate(), 'invoice', { save });
+  job.progress(10);
+  job.progress(20);
+  const seen = [];
+  const restored = createJob(flowTemplate(), 'invoice', { ...stored, save });
+  await restored.dispatch('cancel', 1, async (_, { seq }) => void seen.push(seq));
+  assert.deepEqual(seen, [1]);
 });

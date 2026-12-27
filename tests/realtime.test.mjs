@@ -131,10 +131,7 @@ test('redis broker bridges different instances, scopes subscriptions and unsubsc
       if (!listeners.get(topic).size) listeners.delete(topic);
     },
   };
-  const broker = () =>
-    redisBroker(publisher, subscriber, (error) => {
-      throw error;
-    });
+  const broker = () => redisBroker({ client: publisher, subscriber, onError: assert.fail, namespace: 'test' });
   const sender = createRealtime(broker());
   const receiver = createRealtime(broker());
   const r = await connect(receiver, 'tenant:alice');
@@ -219,7 +216,7 @@ test('an expired cursor clears stale UI and custom tenant and session scopes sta
   assert.match(await read(next), /Third/);
   assert.match(await read(next), /Fourth/);
   await api.invalidate(who);
-  assert.match(await read(next), /event: revoked/);
+  assert.match(await read(next), /event: recheck/);
   assert.equal((await next.read()).done, true);
 });
 test('authorized group and organization lookup, progress and rechecking a revoked session', async () => {
@@ -242,15 +239,16 @@ test('authorized group and organization lookup, progress and rechecking a revoke
   await job.error('Failed');
   assert.equal((await frame(stream)).notification.type, 'error');
   user = null;
-  assert.match(await read(stream), /event: revoked/);
+  // This request is over. The page asks again, with the cookies that it has now.
+  assert.match(await read(stream), /event: recheck/);
   assert.equal((await stream.read()).done, true);
 });
 
 test('Redis Streams drains a wake-up during the initial read and unsubscribes after replay', async () => {
   const rows = [];
   let wake, topic;
-  const broker = redisStreamsBroker(
-    {
+  const broker = redisStreamsBroker({
+    client: {
       async sendCommand([cmd, ...args]) {
         if (cmd === 'EVAL') {
           rows.push([rows.length + 1 + '-0', ['frame', args[4]]]);
@@ -267,7 +265,7 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
         return rows.filter(([id]) => id >= args[1]);
       },
     },
-    {
+    subscriber: {
       async subscribe(key, fn) {
         topic = key;
         wake = fn;
@@ -278,11 +276,14 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
         wake = undefined;
       },
     },
-  );
+    namespace: 'test',
+  });
   await broker.publish('a', { id: 'report', seq: 1 });
   const seen = [];
   const receive = (f, cursor) => seen.push([f.seq, cursor]);
   const off = await broker.subscribe('a', receive);
+  // The first read is done. What woke it up meanwhile follows on its own.
+  await new Promise(setImmediate);
   assert.deepEqual(seen, [[2, '2-0']]);
   await off();
   assert.equal(wake, undefined);
@@ -303,12 +304,12 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
   await end();
 });
 
-test('PostgreSQL replays the latest snapshot per card and releases LISTEN on close', async () => {
+test('PostgreSQL replays the latest snapshot per card and ends its connection on close', async () => {
   const calls = [],
     events = [];
   let listener;
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(sql, [value]) {
         if (/pg_notify/.test(sql)) {
           for (const batch of JSON.parse(value)) {
@@ -319,21 +320,19 @@ test('PostgreSQL replays the latest snapshot per card and releases LISTEN on clo
         return { rows: [{ events: events.slice() }] };
       },
     },
-    {
+    connect: async () => ({
       async query(sql) {
         calls.push(sql);
       },
       on(event, fn) {
-        assert.equal(event, 'notification');
-        listener = fn;
+        if (event === 'notification') listener = fn;
       },
-      removeListener(event, fn) {
-        assert.equal(event, 'notification');
-        assert.equal(listener, fn);
-        listener = undefined;
+      async end() {
+        calls.push('end');
       },
-    },
-  );
+    }),
+    namespace: 'test',
+  });
   await broker.publish('a', { id: 'report', seq: 1 });
   await broker.publish('a', { id: 'report', seq: 2 });
   await broker.publish('a', { id: 'report', seq: 3 });
@@ -349,6 +348,5 @@ test('PostgreSQL replays the latest snapshot per card and releases LISTEN on clo
   await broker.publish('a', { id: 'report', seq: 5 });
   assert.deepEqual(seen, [3, 4]);
   await broker.close();
-  assert.equal(listener, undefined);
-  assert.deepEqual(calls, ['LISTEN sonner_realtime', 'UNLISTEN sonner_realtime']);
+  assert.deepEqual(calls, ['LISTEN sonner_realtime', 'end']);
 });

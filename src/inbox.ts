@@ -1,7 +1,9 @@
+import { keptInbox } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
 import { notificationTitle } from './json.js';
 import { el, panel, button, type Skin } from './panel.js';
+import { say, type Label, type Labels } from './labels.js';
 export interface InboxItem {
   id: string;
   title: string;
@@ -17,6 +19,7 @@ export interface InboxItem {
 }
 export type InboxOptions = Skin & {
   scope: string;
+  labels?: Labels;
   onOpen?: (item: InboxItem) => void;
   onError?: (error: unknown) => void;
 };
@@ -24,13 +27,13 @@ type Notice = Pick<InboxItem, 'id' | 'title'> & Partial<Omit<InboxItem, 'id' | '
 export function notifyInbox(item: Notice, scope: string) {
   window.dispatchEvent(new CustomEvent('sonner-ssr:inbox', { detail: { item, scope } }));
 }
-const prefix = 'sonner-ssr:inbox:';
 export function clearInbox(scope: string) {
   try {
-    localStorage.removeItem(prefix + scope);
-  } finally {
-    window.dispatchEvent(new CustomEvent('sonner-ssr:clear', { detail: scope }));
+    localStorage.removeItem(keptInbox + scope);
+  } catch {
+    // Without storage there is nothing to remove. Signing out goes on.
   }
+  window.dispatchEvent(new CustomEvent('sonner-ssr:clear', { detail: scope }));
 }
 function valid(x: InboxItem) {
   return (
@@ -46,61 +49,89 @@ function valid(x: InboxItem) {
 }
 export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultInbox, options: InboxOptions) {
   const config = checkInbox(settings);
-  const { scope, onOpen, onError } = options;
+  const { scope, onOpen, onError, labels } = options;
+  const word = (text: Label) => say(labels, text);
   if (!scope) throw TypeError('Provide an account scope');
-  const key = prefix + scope;
+  const key = keptInbox + scope;
   const box = panel(
     host,
     options,
     `
  header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header h3{flex:1}header span{padding:2px 8px;border-radius:20px;background:var(--wash);color:var(--tint)}
  nav{margin-top:8px}nav button,header button{font-size:12px}button[aria-pressed=true]{background:var(--wash)}
- main{max-height:350px;overflow:auto;margin-top:8px}article{display:flex;align-items:center;border-top:1px solid var(--line);gap:6px}article button:first-child{flex:1;text-align:left;color:inherit;font-weight:500}article button:last-child{padding:10px}small{display:block;font-weight:400}h4{margin:12px 0 4px;font-size:12px;color:var(--muted)}p{padding:14px 0}
+ .list{max-height:350px;overflow:auto;margin-top:8px}article{display:flex;align-items:center;border-top:1px solid var(--line);gap:6px}article button:first-child{flex:1;text-align:left;color:inherit;font-weight:500}article button:last-child{padding:10px}small{display:block;font-weight:400}h4{margin:12px 0 4px;font-size:12px;color:var(--muted)}p{padding:14px 0}
  `,
   );
   let items: InboxItem[] = [],
     filter = 'All';
+  // A job can end while no page is open, and its last update does not come again.
+  const heard = new Set<string>();
+  const working = (item: InboxItem) => item.active && (!item.seq || heard.has(item.id));
   const head = el('header'),
     badge = el('span'),
     search = el('input'),
     nav = el('nav'),
-    list = el('main');
+    list = el('div', '', 'list');
   badge.setAttribute('aria-live', 'polite');
   search.type = 'search';
-  search.placeholder = 'Search notifications';
+  search.placeholder = word('Search notifications');
   search.setAttribute('aria-label', search.placeholder);
   head.append(
     el('h3', config.title),
     badge,
-    button('Mark all read', () => {
-      for (const i of items) i.read = true;
-      save();
+    button(word('Mark all read'), () => {
+      change((list) => list.map((i) => ({ ...i, read: true })));
     }),
   );
-  for (const name of ['All', 'Unread', 'Active'])
-    nav.append(
-      button(name, () => {
-        filter = name;
-        draw();
-      }),
-    );
+  const tabs = (['All', 'Unread', 'Active'] as const).map((name) => {
+    const tab = button(word(name), () => {
+      filter = name;
+      draw();
+    });
+    nav.append(tab);
+    return { name, tab };
+  });
   nav.append(
-    button('Clear', () => {
-      items = [];
-      save();
+    button(word('Clear'), () => {
+      change(() => []);
     }),
   );
   box.append(head, search, nav, list);
+  type Row = { row: HTMLElement; title: Text; details: HTMLElement; toggle: HTMLButtonElement };
+  // Each item keeps its elements. A press or the focus on one does not end because the list changed meanwhile.
+  const rows = new Map<string, Row>();
+  function rowOf({ id }: InboxItem) {
+    const known = rows.get(id);
+    if (known) return known;
+    const row = el('article'),
+      title = new Text(),
+      details = el('small'),
+      now = () => items.find((i) => i.id === id);
+    const open = button('', () => {
+      const item = now();
+      mark(id, true);
+      if (item) onOpen?.({ ...item, read: true });
+    });
+    const toggle = button('', () => mark(id, !now()?.read));
+    open.append(title, details);
+    row.append(open, toggle);
+    const made = { row, title, details, toggle };
+    rows.set(id, made);
+    return made;
+  }
+  function write(node: Node, text: string) {
+    if (node.textContent !== text) node.textContent = text;
+  }
   function draw() {
-    badge.textContent = String(items.filter((i) => !i.read).length);
-    for (const tab of nav.querySelectorAll('button'))
-      if (tab.textContent !== 'Clear') tab.setAttribute('aria-pressed', String(tab.textContent === filter));
-    list.replaceChildren();
+    write(badge, String(items.filter((i) => !i.read).length));
+    for (const { name, tab } of tabs) tab.setAttribute('aria-pressed', String(name === filter));
+    const { activeElement: from } = list.getRootNode() as Document | ShadowRoot;
+    const at = Array.from(list.querySelectorAll('button')).indexOf(from as HTMLButtonElement);
     const groups = new Map<string, InboxItem[]>();
     for (const item of items) {
       if (
         (filter === 'Unread' && item.read) ||
-        (filter === 'Active' && !item.active) ||
+        (filter === 'Active' && !working(item)) ||
         ![item.title, item.sender, item.category, item.app].join(' ').toLowerCase().includes(search.value.toLowerCase())
       )
         continue;
@@ -108,40 +139,45 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       if (!groups.has(group)) groups.set(group, []);
       groups.get(group)?.push(item);
     }
-    if (!groups.size) list.append(el('p', items.length ? 'No matches' : 'No notifications yet'));
+    const next: HTMLElement[] = [];
+    if (!groups.size) next.push(el('p', word(items.length ? 'No matches' : 'No notifications yet')));
     for (const [group, entries] of groups) {
-      if (group) list.append(el('h4', group));
+      if (group) next.push(el('h4', group));
       for (const item of entries) {
-        const row = el('article'),
-          open = button(item.title, () => {
-            item.read = true;
-            save();
-            onOpen?.({ ...item });
-          });
-        open.append(
-          el(
-            'small',
-            [
-              item.sender,
-              item.app,
-              item.active ? 'In progress' : '',
-              new Date(item.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          ),
+        const { row, title, details, toggle } = rowOf(item);
+        write(title, item.title);
+        write(
+          details,
+          [
+            item.sender,
+            item.app,
+            working(item) ? word('In progress') : '',
+            new Date(item.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          ]
+            .filter(Boolean)
+            .join(' · '),
         );
-        const toggle = button(item.read ? '○' : '●', () => {
-          item.read = !item.read;
-          save();
-        });
-        toggle.setAttribute('aria-label', (item.read ? 'Mark unread ' : 'Mark read ') + item.title);
-        row.append(open, toggle);
-        list.append(row);
+        write(toggle, item.read ? '○' : '●');
+        toggle.setAttribute('aria-label', word(item.read ? 'Mark unread' : 'Mark read') + ' ' + item.title);
+        next.push(row);
       }
     }
+    for (const [i, node] of next.entries()) {
+      const old = list.children[i];
+      // A heading has no state, so one with the same words serves.
+      if (old !== node && !(old?.matches('h4,p') && old.isEqualNode(node))) list.insertBefore(node, old ?? null);
+    }
+    while (list.childElementCount > next.length) list.lastElementChild?.remove();
+    for (const id of rows.keys()) if (!items.some((i) => i.id === id)) rows.delete(id);
+    // An item can leave the list, or move in it, while it has the focus.
+    if (at >= 0 && !list.contains((list.getRootNode() as Document | ShadowRoot).activeElement)) {
+      const buttons = list.querySelectorAll('button');
+      const same = from?.isConnected ? (from as HTMLElement) : undefined;
+      (same ?? buttons[Math.min(at, buttons.length - 1)] ?? search).focus({ preventScroll: true });
+    }
   }
-  function load() {
+  function load(shared = false) {
+    const known = new Set(items.map((i) => i.id + i.seq));
     if (config.persist)
       try {
         const data = JSON.parse(localStorage.getItem(key) ?? '[]');
@@ -149,6 +185,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       } catch (e) {
         onError?.(e);
       }
+    // Another tab hears what it changed.
+    if (shared) for (const i of items) if (!known.has(i.id + i.seq)) heard.add(i.id);
     draw();
   }
   let timer: number | undefined;
@@ -168,6 +206,13 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     store();
     draw();
   }
+  // Another Inbox of this account on the page does the same with its own list.
+  function change(edit: (list: InboxItem[]) => InboxItem[]) {
+    window.dispatchEvent(new CustomEvent('sonner-ssr:inbox-edit', { detail: { scope, edit } }));
+  }
+  function mark(id: string, read: boolean) {
+    change((list) => list.map((i) => (i.id === id ? { ...i, read } : i)));
+  }
   function add(x: Notice) {
     const entry = {
       id: x.id,
@@ -183,8 +228,10 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     };
     const old = items.find((i) => i.id === entry.id);
     if (!valid(entry)) return;
+    const first = !heard.has(entry.id);
+    heard.add(entry.id);
     const later = old && entry.sentAt !== undefined && entry.sentAt > (old.sentAt ?? old.time);
-    if (old && entry.seq > 0 && old.seq >= entry.seq && !later) return;
+    if (old && entry.seq > 0 && old.seq >= entry.seq && !later) return first && draw();
     // A progress tick is not news. It keeps the place and the read mark, and is stored at most once a second.
     const words = (title: string) => title.replace(/\d+/g, '0');
     if (old && entry.seq > 0 && old.active && entry.active && words(old.title) === words(entry.title)) {
@@ -192,7 +239,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       old.title = entry.title;
       old.seq = entry.seq;
       if (entry.sentAt !== undefined) old.sentAt = entry.sentAt;
-      if (changed) draw();
+      if (changed || first) draw();
       timer ??= window.setTimeout(() => store(), 1000);
       return;
     }
@@ -205,6 +252,11 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   }
   listen<{ scope: string; item: Notice }>('sonner-ssr:inbox', (d) => {
     if (d?.scope === scope) add(d.item);
+  });
+  listen<{ scope: string; edit: (list: InboxItem[]) => InboxItem[] }>('sonner-ssr:inbox-edit', (d) => {
+    if (d?.scope !== scope) return;
+    items = d.edit(items);
+    save();
   });
   listen<{ id: string; title: string; type: string }>('sonner-ssr:delivered', (d) => {
     if (d?.title) add({ id: d.id, title: d.title, category: d.type });
@@ -225,18 +277,21 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       save();
     }
   });
+  function forget() {
+    clearTimeout(timer);
+    timer = undefined;
+    items = [];
+    draw();
+  }
   listen('sonner-ssr:clear', (s) => {
-    if (s === scope) {
-      clearTimeout(timer);
-      timer = undefined;
-      items = [];
-      draw();
-    }
+    if (s === scope) forget();
   });
+  // Also what is stored, which would return with the next page.
+  listen('sonner-ssr:logout', () => clearInbox(scope));
   window.addEventListener(
     'storage',
     (e) => {
-      if (config.persist && (e.key === key || !e.key)) load();
+      if (config.persist && (e.key === key || !e.key)) load(true);
     },
     { signal: controller.signal },
   );

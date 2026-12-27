@@ -15,12 +15,12 @@ export type ActionType =
 export interface QuickAction {
   type: ActionType;
   label: string;
-  icon?: ActionType;
-  value?: string;
-  color?: string;
-  variant?: 'solid' | 'outline' | 'plain' | 'soft';
-  confirm?: boolean;
-  close?: boolean;
+  icon?: ActionType | undefined;
+  value?: string | undefined;
+  color?: string | undefined;
+  variant?: 'solid' | 'outline' | 'plain' | 'soft' | undefined;
+  confirm?: boolean | undefined;
+  close?: boolean | undefined;
 }
 export interface QuickSettings {
   id: string;
@@ -38,7 +38,7 @@ export interface QuickSettings {
 }
 type Placement = `${'top' | 'bottom'}-${'left' | 'center' | 'right'}`;
 export interface Design {
-  quick?: QuickSettings;
+  quick?: QuickSettings | undefined;
   preset?:
     | 'default'
     | 'native'
@@ -55,14 +55,14 @@ export interface Design {
   position?: Placement | undefined;
   mobile?: Placement | undefined;
   theme?: 'system' | 'light' | 'dark' | undefined;
-  grouping?: boolean;
-  limit?: number;
-  accent?: string;
-  radius?: number;
-  flat?: boolean;
-  border?: boolean;
+  grouping?: boolean | undefined;
+  limit?: number | undefined;
+  accent?: string | undefined;
+  radius?: number | undefined;
+  flat?: boolean | undefined;
+  border?: boolean | undefined;
   /** Light runs round the card once as it arrives. */
-  glow?: boolean;
-  still?: boolean;
-  noIcon?: boolean;
+  glow?: boolean | undefined;
+  still?: boolean | undefined;
+  noIcon?: boolean | undefined;
 }

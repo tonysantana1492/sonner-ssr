@@ -83,7 +83,7 @@ async function verify() {
     );
     await page.goto(pathToFileURL(file).href);
   } else await visit('invitation');
-  const region = page.locator('[data-sonner-toaster][aria-live=polite]');
+  const region = page.locator('[aria-live=polite]:has(> [data-sonner-toaster])');
   await click('Toast on page');
   await region.getByText('Invitation sent').waitFor();
   for (let i = 0; i < 2; i++) {
@@ -185,8 +185,8 @@ async function verify() {
   console.log('Original Sonner stylesheet on the same page passed');
   await visit('headless');
   await click('Save');
-  const list = page.getByRole('dialog').getByRole('list', { name: 'Updates' });
-  assert.equal(await list.getAttribute('aria-live'), 'polite');
+  const list = page.getByRole('dialog').getByRole('region', { name: 'Updates' }).getByRole('list');
+  assert.equal(await list.locator('..').getAttribute('aria-live'), 'polite');
   await list.getByText('Saved').waitFor();
   assert.ok((await list.ariaSnapshot()).includes('Saved'));
   for (const width of [1280, 375]) {
@@ -216,6 +216,29 @@ async function verify() {
   }
   await item.waitFor({ state: 'detached' });
   console.log('Radix/shadcn dialog swipe passed');
+  for (const mode of ['headless-page', 'mui-page'])
+    for (const press of ['mouse', 'Escape']) {
+      await visit('');
+      await visit(mode);
+      await click('Save');
+      const undo = page.locator('[data-sonner-toast] [data-action]');
+      if (press === 'mouse') await undo.click();
+      else await undo.press('Escape');
+      await item.waitFor({ state: 'detached' });
+      await page.waitForTimeout(100);
+      const { undone, closed } = await page.evaluate(() => ({ ...document.body.dataset }));
+      assert.deepEqual([mode, press, undone, closed], [mode, press, press === 'mouse' ? 'yes' : undefined, undefined]);
+    }
+  console.log('A toast can be used over the dialogs of Headless UI and MUI');
+  await visit('radix-page');
+  await click('Save');
+  await page.locator('[data-sonner-toast] [data-action]').click();
+  await item.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.body.dataset.undone), 'yes');
+  assert.equal(await page.locator('[role=dialog]').count(), 1);
+  await page.mouse.click(5, 5);
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+  console.log('A press on a toast leaves the Radix dialog open');
 }
 try {
   await verify();

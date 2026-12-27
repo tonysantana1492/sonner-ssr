@@ -1,11 +1,12 @@
 import type { Recipient } from './realtime-server.js';
 import { ChannelError, pool, publishAll } from './fanout.js';
-import { parseNotification, notificationTitle, type NotificationJSON } from './json.js';
+import { composeNotification, notificationTitle, type MessageInput, type NotificationJSON } from './json.js';
 import { actions, walk } from './flow.js';
+import { shorten } from './shorten.js';
 export type Channel = 'toast' | 'inbox' | 'push' | 'sms' | 'sns' | 'email' | 'slack' | 'discord';
 /** Relative links only work on your site. Pass its address as base to resolve them for other channels. */
-export function payload(input: unknown, base?: string) {
-  return describe(parseNotification(input), base);
+export function payload(input: MessageInput | NotificationJSON, base?: string) {
+  return describe(composeNotification(input), base);
 }
 function describe(notification: NotificationJSON, base?: string) {
   const lines: string[] = [];
@@ -22,9 +23,14 @@ function describe(notification: NotificationJSON, base?: string) {
   };
 }
 export type Adapter = (message: ReturnType<typeof payload>) => unknown;
+// A link of another scheme would only fail when a message with a relative one is sent.
+function checkBase(base?: string) {
+  if (base && !(URL.canParse(base) && /^https?:$/.test(new URL(base).protocol)))
+    throw TypeError('Expected an HTTP(S) base URL');
+}
 export function createNotifier(adapters: Partial<Record<Channel, Adapter>>, { base }: { base?: string } = {}) {
-  if (base) new URL(base);
-  return async function notify(input: unknown, channels: Channel[]) {
+  checkBase(base);
+  return async function notify(input: MessageInput | NotificationJSON, channels: Channel[]) {
     const message = payload(input, base);
     return Promise.all(
       [...new Set(channels)].map(async (channel) => {
@@ -42,9 +48,33 @@ export function createNotifier(adapters: Partial<Record<Channel, Adapter>>, { ba
 }
 // Slack reads these three as markup, including links and mentions of a whole channel.
 const literal = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+// Discord reads Markdown, where a text could hide the address of a link. A bare address stays as it is.
+const escaped = (text: string) =>
+  text.replace(/https?:\/\/[^\s\\`*~|<>[\]()]+|[\\`*_~|<>[\]()#-]/g, (part) => (part[1] ? part : '\\' + part));
+const discordLength = 2000;
+// The 4096 bytes of a push service, without the header and the seal of its encryption.
+const pushBytes = 3993;
 export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter {
+  // The address is a secret, so no error repeats it.
+  const address = URL.canParse(endpoint) && new URL(endpoint);
+  // fetch refuses credentials in an address, and repeats it whole.
+  if (!address || !/^https?:$/.test(address.protocol) || address.username || address.password)
+    throw TypeError('Expected the address of a webhook of ' + channel);
   return async ({ title, body, links }) => {
-    const text = [title, body, ...links.map((l) => l.label + ' ' + l.url)].filter(Boolean).join('\n');
+    const safe = channel === 'slack' ? (text: string) => text : escaped;
+    const end = links.map((l) => safe(l.label) + ' ' + l.url);
+    let middle = safe(body);
+    if (channel === 'discord') {
+      // The title and the links matter most. Half of an escape would show its bar.
+      let room = discordLength - safe(title).length - 1;
+      for (let i = 0; i < end.length; i++) {
+        const { length } = end[i] as string;
+        if (length < room) room -= length + 1;
+        else end.splice(i--, 1);
+      }
+      middle = room > 1 ? shorten(middle, room).replace(/\\+…$/, '…') : '';
+    }
+    const text = [safe(title), middle, ...end].filter(Boolean).join('\n');
     const data =
       channel === 'slack'
         ? { text: literal(text), mrkdwn: false, unfurl_links: false, unfurl_media: false }
@@ -53,14 +83,23 @@ export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
+      // Another address did not get the message, and must not get it either.
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15_000),
     });
+    // An answer that nobody reads can hold its connection.
+    await response.body?.cancel();
     if (!response.ok) throw Error(channel + ' delivery failed (' + response.status + ')');
   };
 }
 export const email =
   (send: (mail: { subject: string; text: string }) => unknown): Adapter =>
   ({ title, body, links }) =>
-    send({ subject: title, text: [body, ...links.map((l) => l.label + ' ' + l.url)].join('\n') });
+    // A line break in a subject starts another header in some mail libraries.
+    send({
+      subject: title.replace(/\s+/g, ' '),
+      text: [body || title, ...links.map((l) => l.label + ' ' + l.url)].join('\n'),
+    });
 export const push =
   (send: (payload: { title: string; body: string; url?: string | undefined }) => unknown): Adapter =>
   ({ title, body, links }) =>
@@ -92,20 +131,28 @@ export function webPush<T>(
 ): Adapter {
   if (page !== undefined && !['http:', 'https:'].includes(new URL(page).protocol))
     throw TypeError('Expected an HTTP(S) page');
-  return push(({ title, body, url }) =>
-    client.sendNotification(
-      subscription,
+  return push(({ title, body, url }) => {
+    const large = (data: string) => new TextEncoder().encode(data).length > pushBytes;
+    let link = url;
+    const write = (text: string) =>
       JSON.stringify({
         ...(page && {
           web_push: 8030,
-          notification: { title, body, navigate: new URL(url ?? page, page).href },
+          notification: { title, body: text, navigate: new URL(link ?? page, page).href },
         }),
         title,
-        body,
-        url,
-      }),
-    ),
-  );
+        body: text,
+        url: link,
+      });
+    // A link that leaves no room is left out, and the notification opens the page.
+    if (large(write(''))) link = undefined;
+    let data = write(body);
+    for (let max = body.length; max > 1 && large(data);) {
+      max = Math.floor(max * 0.9);
+      data = write(shorten(body, max));
+    }
+    return client.sendNotification(subscription, data);
+  });
 }
 
 type External = Exclude<Channel, 'toast' | 'inbox'>;
@@ -124,7 +171,7 @@ export { ChannelError };
 export function createDelivery({ defaults = ['realtime'], base, timeoutMs = 30_000, resolve }: DeliveryOptions) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600_000)
     throw RangeError('Expected a timeout of 1–600000 ms');
-  if (base && !['http:', 'https:'].includes(new URL(base).protocol)) throw TypeError('Expected an HTTP(S) base URL');
+  checkBase(base);
   const allowed = new Set(['realtime', 'email', 'sms', 'push', 'sns', 'slack', 'discord']);
   function select(channels: readonly DeliveryChannel[]) {
     if (!channels.length || channels.some((channel) => !allowed.has(channel)))
@@ -158,7 +205,7 @@ export function createDelivery({ defaults = ['realtime'], base, timeoutMs = 30_0
         typeof recipient === 'string'
           ? recipient
           : Object.freeze({ tenantId: recipient.tenantId, userId: recipient.userId });
-      users.set(address(user), user);
+      users.set(address(recipient), user);
     }
     if (!external.length) return { users };
     async function deliver(doc: NotificationJSON, publish: (key: string) => unknown, concurrency?: number) {

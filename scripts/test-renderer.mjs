@@ -79,17 +79,19 @@ try {
   const box = page.locator('[data-toaster-id=demo]');
   await box.waitFor({ state: 'attached' });
   await page.evaluate(() => window.native.success('Scoped', { id: 's', toasterId: 'demo', duration: Infinity }));
-  assert.equal(await box.getAttribute('aria-label'), 'Updates');
+  assert.equal(await box.locator('..').getAttribute('aria-label'), 'Updates alt+T');
   assert.ok(await box.evaluate((n) => n.matches(':popover-open')));
   const rect = await box.boundingBox();
   assert.ok(Math.abs(rect.x + rect.width / 2 - 160) < 1);
-  assert.equal(await page.locator('style[data-href*="sonner-ssr-2"]').count(), 1);
+  const hrefs = await page.locator('style[data-href]').evaluateAll((all) => all.map((el) => el.dataset.href).join(' '));
+  assert.equal(hrefs.match(/\bsonner-ssr-\d+\b/g)?.length, 1);
   assert.equal(await page.locator('style[data-href*="sonner-ssr-center"]').count(), 1);
   assert.equal(await page.locator('.ssr-center').evaluate((el) => getComputedStyle(el).borderRadius), '14px');
   const scoped = box.locator('[data-toast-id=s]');
   await scoped.dispatchEvent('pointerdown', { pointerType: 'mouse', isPrimary: true, clientX: 1 });
   await scoped.dispatchEvent('pointerup', { pointerType: 'mouse', clientX: 250 });
-  assert.equal(await scoped.getAttribute('data-removed'), 'false');
+  // A mouse closes it too, as in Sonner.
+  assert.equal(await scoped.getAttribute('data-removed'), 'true');
   await page.evaluate(() => window.configure(null));
   await box.waitFor({ state: 'detached' });
   await page.waitForFunction(() => window.native.getToasts().length === 0);
@@ -99,7 +101,7 @@ try {
   await page.evaluate(() =>
     window.configure({ position: 'top-right', mobileOffset: { right: 27 }, closeOnHover: true }),
   );
-  await page.getByRole('list', { name: 'Notifications' }).waitFor({ state: 'attached' });
+  await page.getByRole('region', { name: 'Notifications alt+T' }).waitFor({ state: 'attached' });
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
   await page.evaluate(() => window.native.loading('Loading', { id: 'pending' }));
   const spinner = page.locator('[data-loading]');
@@ -250,7 +252,7 @@ try {
       },
     });
   });
-  await page.locator('[aria-label=Updates]').waitFor({ state: 'attached' });
+  await page.locator('[aria-label^=Updates]').waitFor({ state: 'attached' });
   await page.evaluate(() => {
     window.native(() => 'Editable', {
       id: 0,

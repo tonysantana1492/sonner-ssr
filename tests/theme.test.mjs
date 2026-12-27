@@ -48,3 +48,56 @@ test('unsupported tokens fall through to usable aliases and an empty theme leave
   assert.deepEqual(themeNotification(notification, {}), notification);
   assert.deepEqual(themeFlow(flow, {}), flow);
 });
+
+test('the theme also applies to the short form of a card', () => {
+  const card = themeNotification({ type: 'success', title: 'Saved' }, { accent: '#f03' });
+  assert.deepEqual(card, {
+    version: 1,
+    type: 'success',
+    content: [{ kind: 'title', text: 'Saved' }],
+    appearance: { accent: '#ff0033' },
+  });
+});
+
+test('pasted CSS of any shape is read at once, also what it marks as important', () => {
+  const start = performance.now();
+  for (const text of ['-'.repeat(65000), '--a'.repeat(21000), '--a :'.repeat(13000), '/*'.repeat(32000)])
+    assert.deepEqual(readTheme(text), {});
+  assert.ok(performance.now() - start < 1000);
+  assert.deepEqual(readTheme(':root{--primary: #112233 !important; --radius:8px!important}'), {
+    accent: '#112233',
+    radius: 8,
+  });
+});
+
+test('a variable can bring the value to use without it', () => {
+  assert.deepEqual(readTheme('--primary: var(--brand, #112233); --radius: var(--none, var(--r)); --r: 6px'), {
+    accent: '#112233',
+    radius: 6,
+  });
+});
+
+test('a whole stylesheet gives its light theme, wherever the dark one is', () => {
+  const light = ':root { --primary: #112233; --radius: 8px }';
+  const theme = '@theme inline { --font-sans: Inter }';
+  for (const dark of [
+    '.dark { --primary: #ffffff }',
+    ':root[data-theme="dark"] { --primary: #ffffff }',
+    '@media (prefers-color-scheme: dark) { :root { --primary: #ffffff } }',
+  ])
+    for (const css of [light + dark + theme, dark + light + theme])
+      assert.deepEqual(readTheme(css), { accent: '#112233', radius: 8, font: 'system' }, css);
+  // Only the dark theme was pasted, so that is the one to read.
+  assert.deepEqual(readTheme('.dark { --primary: #ffffff }'), { accent: '#ffffff' });
+});
+
+test('a rule for both themes counts for the light one', () => {
+  for (const both of [':root, .dark', ':root,[data-theme="dark"]', ':is(.light, .dark), :root'])
+    assert.deepEqual(readTheme(both + ' { --radius: 12px } :root { --primary: #123456 } .dark { --primary: #fff }'), {
+      accent: '#123456',
+      radius: 12,
+    });
+  assert.deepEqual(readTheme(':root { --primary: #123456 } :is(.dark, .night) p { --radius: 12px }'), {
+    accent: '#123456',
+  });
+});
