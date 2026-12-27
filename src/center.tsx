@@ -1,25 +1,29 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
+import { kept } from './disconnect.js';
+import { say, type Labels } from './labels.js';
 import { loadCards, type Appearance } from './card-loader.js';
 import type { Frame } from './flow.js';
 import { toast } from './renderer.js';
 const css = `.ssr-center{font:14px system-ui;max-width:360px;padding:12px;border:1px solid #8884;border-radius:14px;max-height:420px;overflow:auto}
-.ssr-center summary{font-weight:600;cursor:pointer}
+.ssr-center summary{font-weight:600;cursor:pointer;padding:3px 0}
 .ssr-center button,.ssr-center select{border:none;cursor:pointer;background:transparent;color:inherit;text-align:left;padding:9px;border-radius:8px}
+.ssr-center option{background:Canvas;color:CanvasText}
 .ssr-center button:hover{background:#8882}
 .ssr-center>button,.ssr-center small{display:block;width:100%}
 .ssr-center small{opacity:.75;margin-top:4px}`;
 /** Realtime messages change. Their sequence tells which one is the latest. */
 type Entry = { event: Flash; read: boolean; seq?: number; sentAt?: number; active?: boolean };
 type Props = {
-  /** Keep the list in this tab, under this name. */
+  /** Keep the list in this tab, under this name. Use another one for each account. */
   storageKey?: string;
   /** The design of a message that is shown again. */
   appearance?: Appearance;
   limit?: number;
+  labels?: Labels;
 };
 /** The same words with other numbers are progress, not news. */
 const words = (title: string) => title.replace(/\d+/g, '0');
@@ -46,12 +50,12 @@ function replay({ type, title, description }: Flash, appearance?: Appearance) {
 export function NotificationCenter(props: Props) {
   return <History key={props.storageKey} {...props} />;
 }
-function History({ storageKey, appearance, limit = 40 }: Props) {
+function History({ storageKey, appearance, limit = 40, labels }: Props) {
   const [entries, set] = useState<Entry[]>([]);
   const [ready, readySet] = useState(false);
   const [filter, filterSet] = useState('all');
   const max = Math.min(100, Math.max(1, limit));
-  const key = storageKey ? 'sonner-ssr:' + storageKey : null;
+  const key = storageKey ? kept + storageKey : null;
   useEffect(() => {
     if (key)
       try {
@@ -63,17 +67,27 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
     function add(event: Flash, frame?: Partial<Entry>) {
       if (listable(event)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));
     }
+    // How many times someone signed out.
+    let left = 0;
     const deliver = (e: Event) => add((e as CustomEvent<Flash>).detail);
     const receive = (e: Event) => {
       const { id, notification, seq, sentAt, done } = (e as CustomEvent<Frame>).detail;
+      const before = left;
       if (notification)
         loadCards()
-          .then(({ asFlash }) => add(asFlash(notification, id), { seq, sentAt, active: !done }))
+          .then(({ asFlash }) => before === left && add(asFlash(notification, id), { seq, sentAt, active: !done }))
           .catch(() => {});
     };
+    // The next person of this tab does not see it.
+    const clear = () => {
+      left++;
+      set([]);
+    };
+    window.addEventListener('sonner-ssr:logout', clear);
     window.addEventListener('sonner-ssr:delivered', deliver);
     window.addEventListener('sonner-ssr:frame', receive);
     return () => {
+      window.removeEventListener('sonner-ssr:logout', clear);
       window.removeEventListener('sonner-ssr:delivered', deliver);
       window.removeEventListener('sonner-ssr:frame', receive);
     };
@@ -84,26 +98,50 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
         sessionStorage.setItem(key, JSON.stringify(entries));
       } catch {}
   }, [key, ready, entries]);
+  // An item can leave the list while it has the focus. The next one takes it.
+  const box = useRef<HTMLDetailsElement>(null);
+  const place = useRef(-1);
+  const items = () => Array.from(box.current?.querySelectorAll<HTMLElement>(':scope>button') ?? []);
+  useLayoutEffect(() => {
+    if (place.current < 0 || box.current?.matches(':focus-within')) return;
+    const left = items();
+    (left[Math.min(place.current, left.length - 1)] ?? box.current?.querySelector('select'))?.focus();
+  });
   const unread = entries.filter((x) => !x.read).length;
   return (
-    <details className="ssr-center">
+    <details
+      className="ssr-center"
+      ref={box}
+      onFocus={(e) => {
+        place.current = items().indexOf(e.target);
+      }}
+      onBlur={() => {
+        place.current = -1;
+      }}
+    >
       <style href="sonner-ssr-center" precedence="low" ref={(el) => adopt(el, css)}>
         {css}
       </style>
       <summary>
-        Notifications <span aria-live="polite">{unread}</span>
+        {say(labels, 'Notifications')} <span aria-live="polite">{unread}</span>
       </summary>
       <div>
-        <select aria-label="Filter notifications" value={filter} onChange={(e) => filterSet(e.target.value)}>
+        <select
+          aria-label={say(labels, 'Filter notifications')}
+          value={filter}
+          onChange={(e) => filterSet(e.target.value)}
+        >
           {['all', 'unread', 'success', 'info', 'warning', 'error'].map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {say(labels, v)}
+            </option>
           ))}
         </select>
         <button type="button" onClick={() => set((prev) => prev.map((x) => ({ ...x, read: true })))}>
-          Mark all read
+          {say(labels, 'Mark all read')}
         </button>
         <button type="button" onClick={() => set([])}>
-          Clear
+          {say(labels, 'Clear')}
         </button>
       </div>
       {entries

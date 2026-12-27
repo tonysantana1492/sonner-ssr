@@ -1,4 +1,5 @@
 // Carry one card into its next state. Shared by the React JSON host and the Web Component.
+import { media } from './media.js';
 export const EASE = 'cubic-bezier(.22,1,.36,1)';
 export const TIME = 520;
 type Part = {
@@ -22,7 +23,7 @@ const changed = new WeakMap<Element, number>();
 export function calm(panel: HTMLElement) {
   // Test DOMs without Web Animations keep the instant update.
   return (
-    !panel.animate || panel.classList.contains('studio-still') || matchMedia('(prefers-reduced-motion: reduce)').matches
+    !panel.animate || panel.classList.contains('studio-still') || media('(prefers-reduced-motion: reduce)').matches
   );
 }
 export function play(
@@ -60,6 +61,7 @@ function measure(panel: HTMLElement) {
       // A ticking number swaps in place. Fading it on every update would make it unreadable.
       sign:
         el.querySelector('img')?.src ??
+        el.querySelector<HTMLElement>('.json-icon')?.style.webkitMask ??
         el.querySelector('path')?.getAttribute('d') + (el.textContent as string).replace(/\d+/g, '0'),
       value: el.querySelector('progress')?.value,
       flow: el.querySelector('progress')?.getAnimations?.()[0]?.startTime,

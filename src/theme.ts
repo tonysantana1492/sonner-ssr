@@ -1,4 +1,4 @@
-import { parseNotification, type NotificationJSON } from './json.js';
+import { composeNotification, parseNotification, type NotificationJSON } from './json.js';
 import { parseFlow } from './flow.js';
 
 type Appearance = NonNullable<NotificationJSON['appearance']>;
@@ -12,6 +12,33 @@ const aliases = {
   font: ['--sonner-font', '--font-sans', '--font-family', '--font-body'],
 };
 
+/** Whether a rule is of the dark theme alone. `:root, .dark` is of both. */
+function onlyDark(rule: string) {
+  const text = rule.replace(/:not\([^)]*\)/g, '');
+  const parts = text.trimStart().startsWith('@')
+    ? [text]
+    : text.replace(/\([^()]*\)/g, (group) => group.replaceAll(',', ' ')).split(',');
+  return parts.every((part) => /\bdark\b/i.test(part));
+}
+// A whole stylesheet has a dark theme too. It only counts when there is no other.
+function variables(css: string) {
+  const light: Record<string, string> = {},
+    dark: Record<string, string> = {};
+  const rules: boolean[] = [];
+  // Split first. One expression over the whole text takes minutes with some of what people can paste.
+  const parts = css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '').split(/([;{}])/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const text = parts[i] ?? '',
+      end = parts[i + 1];
+    if (end === '{') rules.push(!!rules.at(-1) || onlyDark(text));
+    else {
+      const [, name, value] = /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(text) ?? [];
+      if (name && value !== undefined) (rules.at(-1) ? dark : light)[name] = value;
+      if (end === '}') rules.pop();
+    }
+  }
+  return Object.keys(light).length ? light : dark;
+}
 // Parse declarations as data. Never attach pasted stylesheets or evaluate arbitrary CSS.
 function declarations(source: ThemeSource) {
   if (typeof Element !== 'undefined' && source instanceof Element) {
@@ -20,21 +47,16 @@ function declarations(source: ThemeSource) {
   }
   if (typeof source === 'string') {
     if (source.length > 65536) throw Error('Use at most 64 KiB of design tokens');
-    source = source.trimStart().startsWith('{')
-      ? JSON.parse(source)
-      : Object.fromEntries(
-          Array.from(source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g), (m) => [
-            m[1],
-            m[2],
-          ]),
-        );
+    source = source.trimStart().startsWith('{') ? JSON.parse(source) : variables(source);
   }
   if (!source || typeof source !== 'object' || Array.isArray(source))
     throw Error('Expected CSS variables or a JSON object');
   const values = new Map(Object.entries(source));
   return (name: string) => {
     const v = values.get(name);
-    return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+    const text = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+    const mark = text.lastIndexOf('!');
+    return /^!\s*important$/i.test(text.slice(mark)) ? text.slice(0, mark).trim() : text;
   };
 }
 function color(input: string) {
@@ -50,8 +72,14 @@ function color(input: string) {
         .toLowerCase()
     );
   if (typeof document === 'undefined') return;
-  const value = /^[\d.]+\s+[\d.]+%\s+[\d.]+%$/.test(input) ? 'hsl(' + input + ')' : input;
-  if (!/^(?:rgb|hsl|oklch|oklab|lab|lch)\([\d.,%+\s-]+\)$/i.test(value) || !CSS.supports('color', value)) return;
+  const value = /^-?[\d.]+(?:deg)?\s+[\d.]+%\s+[\d.]+%$/.test(input) ? 'hsl(' + input + ')' : input;
+  if (
+    !/^(?:#[a-f\d]+|(?!currentcolor)[a-z]+|(?:(?:rgb|hsl)a?|hwb|oklch|oklab|lab|lch|color)\((?!from)[\w.,%+/\s-]+\))$/i.test(
+      value,
+    ) ||
+    !CSS.supports('color', value)
+  )
+    return;
   const ctx = document.createElement('canvas').getContext('2d');
   if (!ctx) return;
   ctx.fillStyle = 'transparent';
@@ -69,9 +97,9 @@ export function readTheme(
     for (const name of [key, ...aliases[key]]) {
       let value = get(name);
       for (let i = 0; i < 8; i++) {
-        const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value);
+        const ref = /^var\(\s*(--[\w-]+)\s*(?:,(.*))?\)$/s.exec(value);
         if (!ref) break;
-        value = get(ref[1] as string);
+        value = get(ref[1] as string) || ref[2]?.trim() || '';
       }
       if (value && !value.includes('var(')) {
         const parsed = parse(value);
@@ -110,7 +138,7 @@ export function readTheme(
 
 // Resolve once for a complete flow. Re-read the current tokens on the next show.
 export function themeNotification(input: unknown, source?: ThemeSource) {
-  const doc = parseNotification(input);
+  const doc = composeNotification(input);
   const tokens = readTheme(source);
   if (!Object.keys(tokens).length) return doc;
   return parseNotification({ ...doc, appearance: { ...doc.appearance, ...tokens } });

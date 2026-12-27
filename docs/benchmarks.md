@@ -1,4 +1,8 @@
-# Measuring the bridge
+# Measurements of earlier versions
+
+The figures on this page belong to 2.0 and 2.5.1, with the names of those versions. The [bundle comparison](benchmark.md) has the ones of today.
+
+## Version 2.0
 
 Local sample on Linux x64, Intel Core i7-1265U, Node 24.22.1, TypeScript 5.9.3, esbuild 0.28.2, source code at 55d051d. Run `npm run build && npm run size && npm run bench`. Results vary with hardware and scheduling.
 
@@ -32,8 +36,6 @@ An in-memory cookie jar simulates 200 independent requests per row. Each request
 Heap deltas are noisy snapshots, not peak memory or evidence of leak freedom. The browser test separately logs batch click-to-visible time and counts POSTs. It expects one action POST and no extra acknowledgement POST. No network latency or throughput claim is derived from the table. A fair comparison with another flash package needs the same signing, scope, redirect, renderer and cleanup contract. No such external benchmark has been verified yet.
 
 ## Browser entry points in the 2.5.1 release
-
-These figures and names belong to 2.5.1. The [bundle comparison](benchmark.md) has the current ones.
 
 Use a local Sonner 2.0.8 ESM entry as the reference. After building, run `SONNER_REFERENCE_ENTRY=/path/to/sonner/dist/index.mjs npm run size`. The comparison bundles the same two public React exports with React and React DOM external. The standalone entry registers a browser custom element and includes its own shadow styles, JSON validator and local flow player.
 

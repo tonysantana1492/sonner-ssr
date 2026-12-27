@@ -26,7 +26,12 @@ export const Buttons = () => <>
 </>;`,
   'app/page.js': `import { save } from './actions';
 import { Buttons } from './buttons';
-export default function Page() { return <><form action={save}><button>Save</button></form><Buttons /></>; }`,
+export default function Page() { return <><form action={save}><button>Save</button></form><form action="/orders/new" method="post"><button>Order</button></form><Buttons /></>; }`,
+  'app/orders/new/route.js': `import { toast } from 'sonner-ssr/server';
+export async function POST() {
+  await toast.success('Order placed');
+  return new Response(null, { status: 303, headers: { Location: '/done' } });
+}`,
   'app/done/page.js': 'export default function Page() { return <h1>Done</h1>; }',
   'next.config.mjs': `export default { headers: async () => [{ source: '/:path*', headers: [{
   key: 'content-security-policy', value: "default-src 'self'; style-src 'self'; script-src 'self' 'unsafe-inline'" }] }] };`,
@@ -82,6 +87,10 @@ try {
     await page.getByRole('button', { name: 'Save' }).click();
     await page.waitForURL(url + '/done');
     await page.getByText('Profile saved').waitFor();
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Order' }).click();
+    await page.waitForURL(url + '/done');
+    await page.getByText('Order placed').waitFor();
     assert.deepEqual(errors, []);
     await page.close();
     server.kill();

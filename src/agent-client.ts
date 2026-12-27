@@ -1,20 +1,23 @@
 import { agentFlow, parseAgent, validateAnswers, type Answers, type AgentDesign } from './agent.js';
 import { parseFrame, actions, type Frame, validId } from './flow.js';
 import { openStream } from './stream.js';
-import { notificationTitle } from './json.js';
+import { notificationTitle, type NotificationJSON } from './json.js';
 import { notifyInbox, mountInbox } from './inbox.js';
 import { panel, el, button } from './panel.js';
+import { say, type Label, type Labels } from './labels.js';
 export type Decision = { id: string; seq: number; event: string; answers: Answers };
 type Options = {
   scope: string;
   preview?: boolean;
+  labels?: Labels;
   onError?: (e: unknown) => void;
   onFrame?: (frame: Frame) => void;
 } & (
   | { url: string; id?: string }
   | { subscribe: (receive: (frame: Frame) => void) => () => void; respond: (command: Decision) => Promise<void> }
 );
-function fields(form: HTMLFormElement, design: AgentDesign) {
+type Word = (text: Label) => string;
+function fields(form: HTMLFormElement, design: AgentDesign, word: Word) {
   const read = new Map<string, () => string | number | boolean>();
   for (const field of design.fields) {
     const label = el('label', field.label + (field.required ? ' *' : ''));
@@ -29,7 +32,7 @@ function fields(form: HTMLFormElement, design: AgentDesign) {
         const option = el('label'),
           control = el('input');
         Object.assign(control, { type: 'radio', name, required, value });
-        control.setAttribute('aria-label', kind === 'rating' ? value + ' stars' : value);
+        control.setAttribute('aria-label', kind === 'rating' ? value + ' ' + word('stars') : value);
         option.append(control, el('span', kind === 'rating' ? '★' : value));
         choices.append(option);
       }
@@ -43,7 +46,7 @@ function fields(form: HTMLFormElement, design: AgentDesign) {
     }
     const input = el(kind === 'select' ? 'select' : kind === 'textarea' ? 'textarea' : 'input');
     if (input instanceof HTMLSelectElement) {
-      input.add(new Option('Select…', ''));
+      input.add(new Option(word('Select…'), ''));
       for (const value of field.options ?? []) input.add(new Option(value, value));
     } else if (input instanceof HTMLInputElement && kind === 'checkbox') {
       input.type = 'checkbox';
@@ -64,13 +67,14 @@ function fields(form: HTMLFormElement, design: AgentDesign) {
 }
 export function mountAgent(host: HTMLElement, input: unknown, options: Options) {
   const d = parseAgent(input),
-    flow = agentFlow(d);
+    flow = agentFlow(d),
+    word: Word = (text) => say(options.labels, text);
   const box = panel(
     host,
     d,
     `
  header,footer,.choices{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{font-size:13px;font-weight:600;color:var(--tint);margin-bottom:12px}
- header b{background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 55%,white),var(--accent));display:grid;place-items:center;color:white;border-radius:10px;width:31px;height:31px;font-size:18px}
+ header b{background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 72%,white),var(--accent));display:grid;place-items:center;color:white;border-radius:10px;width:31px;height:31px;font-size:18px}
  header small{margin-left:auto;font-weight:400}p{margin-top:5px;white-space:pre-wrap}
  form{display:grid;gap:13px;margin-top:16px;font-size:13px}label,legend{font-weight:500}legend{padding:0}
  .choices{margin-top:6px;gap:6px}.choices label{position:relative;cursor:pointer}.choices input{position:absolute;opacity:0}
@@ -80,14 +84,14 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
  .stars span{padding:0 4px;font-size:25px;background:none;color:var(--muted)}
  .stars label:has(~label input:checked) span,.stars input:checked+span{color:var(--tint);box-shadow:none;background:none}
  footer{margin:2px 0 -7px;gap:0}footer button{flex:1;position:relative;font-size:14px}footer button+button{color:var(--muted)}
- footer button+button:before{content:"";position:absolute;left:0;height:50%;top:25%;width:1px;background:var(--line)}
+ footer button+button:before{content:"";position:absolute;inset-inline-start:0;height:50%;top:25%;width:1px;background:var(--line)}
  progress{appearance:none;border:0;border-radius:6px;overflow:hidden;width:100%;height:6px;display:block;margin-top:14px;background:color-mix(in srgb,var(--accent) 22%,transparent)}
  progress::-webkit-progress-bar{background:none}
  progress::-webkit-progress-value{background-color:var(--accent);border-radius:6px;transition:width .6s cubic-bezier(.22,1,.36,1)}
  progress::-moz-progress-bar{background-color:var(--accent);border-radius:6px}
  progress:indeterminate::-moz-progress-bar{background:none}
  @media(prefers-reduced-motion:reduce){progress::-webkit-progress-value{transition:none}}
- @media(forced-colors:active){progress{appearance:auto}}
+ @media(forced-colors:active){progress{height:10px;border:1px solid CanvasText;background:Canvas;forced-color-adjust:none}progress::-webkit-progress-value{background-color:Highlight}progress::-moz-progress-bar{background-color:Highlight}header b{background:none;color:CanvasText}}
  @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
  progress:not([value="100"]){background-size:50% 100%;background-repeat:no-repeat;animation:flow 1.8s linear infinite}
  progress::-webkit-progress-inner-element,progress::-webkit-progress-bar{background-size:inherit;background-position:inherit;background-repeat:inherit}
@@ -99,11 +103,18 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
   );
   const status = el('p');
   status.setAttribute('role', 'alert');
+  // The same nodes for the whole job, so that a screen reader reads a new title.
+  const header = el('header'),
+    heading = el('h3'),
+    main = el('div');
+  heading.setAttribute('aria-live', 'polite');
+  heading.tabIndex = -1;
   let current: Frame | undefined,
+    drawn = '',
     closed = false;
   function error(e: unknown) {
     if (!closed) {
-      status.textContent = 'Unable to continue. Check your response or reconnect.';
+      status.textContent = word('Unable to continue. Check your response or reconnect.');
       options.onError?.(e);
     }
   }
@@ -115,6 +126,8 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     if (!url) throw Error('Missing endpoint');
     const res = await fetch(url.href, {
       method: 'POST',
+      // A sign-in page is not an answer.
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cmd),
     });
@@ -130,88 +143,26 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     if (!node) throw Error('Unknown step');
     current = f;
     if (f.done && url) stop();
-    const pace = box.querySelector('progress')?.getAnimations?.()[0]?.startTime;
-    box.replaceChildren();
     status.textContent = '';
-    if (!f.notification) {
-      box.hidden = true;
-      return;
-    }
+    box.hidden = !f.notification;
+    if (!f.notification) return;
     const title = notificationTitle(f.notification);
-    const header = el('header');
-    header.append(
-      el('b', f.state === 'success' ? '✓' : d.mode === 'approval' ? '✦' : '↗'),
-      d.sender,
-      el('small', d.app),
-    );
-    const heading = el('h3', title);
-    heading.setAttribute('aria-live', 'polite');
-    box.append(header, heading);
-    if (f.state === 'review') box.append(el('p', d.message));
-    if (f.state === 'success') {
-      const result = f.notification.content.map((b) => (b.kind === 'description' ? b.text : '')).join('');
-      if (result && result !== d.sender) box.append(el('p', result));
-    }
+    if (heading.textContent !== title) heading.textContent = title;
     const progress = f.notification.content.find((b) => b.kind === 'progress');
-    if (f.state === 'running') {
-      const meter = el('progress');
-      meter.max = 100;
-      meter.setAttribute('aria-label', d.running);
-      if (progress?.kind === 'progress') {
-        meter.value = progress.value;
-        box.append(el('small', progress.value + '%'));
-      }
-      box.append(meter);
-      // Every frame draws the panel again. The light goes on where it was.
-      const flow = meter.getAnimations?.()[0];
-      if (flow && pace) flow.startTime = pace;
+    const result =
+      f.state === 'success' ? f.notification.content.map((b) => (b.kind === 'description' ? b.text : '')).join('') : '';
+    // In the same step only the numbers change. What a person typed, or reached with the keyboard, stays.
+    const step = JSON.stringify([f.state, f.done, result, progress?.kind]);
+    if (step !== drawn) {
+      drawn = step;
+      draw(f, node.notification, result, progress?.kind === 'progress');
     }
-    if (!f.done) {
-      const form = el('form'),
-        footer = el('footer');
-      form.onsubmit = (e) => e.preventDefault();
-      const read = f.state === 'review' ? fields(form, d) : () => ({});
-      let busy = false;
-      async function act(event: string) {
-        if (busy || current !== f || (event === 'approve' && !HTMLFormElement.prototype.reportValidity.call(form)))
-          return;
-        busy = true;
-        status.textContent = '';
-        const buttons = footer.querySelectorAll('button');
-        buttons.forEach((b) => {
-          b.disabled = true;
-        });
-        try {
-          await send({ id: f.id, seq: f.seq, event, answers: event === 'approve' || event === 'submit' ? read() : {} });
-        } catch (e) {
-          if (current === f) error(e);
-        } finally {
-          busy = false;
-          buttons.forEach((b) => {
-            b.disabled = false;
-          });
-        }
-      }
-      for (const a of actions(node.notification)) {
-        if (!a.value) continue;
-        const event = a.value,
-          b = button(a.label, () => void act(event));
-        if (event !== 'reject' && event !== 'approve') {
-          b.type = 'submit';
-          b.onclick = null;
-          form.onsubmit = (e) => {
-            e.preventDefault();
-            void act(event);
-          };
-        }
-        footer.append(b);
-      }
-      if (footer.childElementCount) {
-        form.append(footer);
-        box.append(form);
-      }
+    if (progress?.kind === 'progress') {
+      const meter = main.querySelector('progress'),
+        words = main.querySelector('small');
+      if (meter) meter.value = progress.value;
+      if (words) words.textContent = progress.value + '%';
     }
-    box.append(status);
     notifyInbox(
       {
         id: f.id,
@@ -227,7 +178,79 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     );
     options.onFrame?.(f);
   }
-  box.append(el('p', 'Connecting…'), status);
+  function draw(f: Frame, doc: NotificationJSON, result: string, measured: boolean) {
+    const { activeElement } = box.getRootNode() as ShadowRoot,
+      focused = main.contains(activeElement);
+    header.replaceChildren(
+      el('b', f.state === 'success' ? '✓' : d.mode === 'approval' ? '✦' : '↗'),
+      d.sender,
+      el('small', d.app),
+    );
+    main.replaceChildren();
+    if (!heading.isConnected) box.replaceChildren(header, heading, main, status);
+    if (f.state === 'review') main.append(el('p', d.message));
+    if (result && result !== d.sender) main.append(el('p', result));
+    if (f.state === 'running') {
+      const meter = el('progress');
+      meter.max = 100;
+      meter.setAttribute('aria-label', d.running);
+      if (measured) main.append(el('small'));
+      main.append(meter);
+    }
+    if (!f.done) {
+      const form = el('form'),
+        footer = el('footer');
+      form.onsubmit = (e) => e.preventDefault();
+      const read = f.state === 'review' ? fields(form, d, word) : () => ({});
+      let busy = false;
+      async function act(event: string) {
+        const now = current;
+        if (busy || !now || (event === 'approve' && !HTMLFormElement.prototype.reportValidity.call(form))) return;
+        busy = true;
+        status.textContent = '';
+        const buttons = footer.querySelectorAll('button');
+        buttons.forEach((b) => {
+          b.ariaDisabled = 'true';
+        });
+        try {
+          await send({
+            id: now.id,
+            seq: now.seq,
+            event,
+            answers: event === 'approve' || event === 'submit' ? read() : {},
+          });
+        } catch (e) {
+          if (form.isConnected) error(e);
+        } finally {
+          busy = false;
+          buttons.forEach((b) => {
+            b.ariaDisabled = null;
+          });
+        }
+      }
+      for (const a of actions(doc)) {
+        if (!a.value) continue;
+        const event = a.value,
+          b = button(a.label, () => void act(event));
+        if (event !== 'reject' && event !== 'approve') {
+          b.type = 'submit';
+          b.onclick = null;
+          form.onsubmit = (e) => {
+            e.preventDefault();
+            void act(event);
+          };
+        }
+        footer.append(b);
+      }
+      if (footer.childElementCount) {
+        form.append(footer);
+        main.append(form);
+      }
+    }
+    // The button that had the focus is gone. What comes next starts at the title.
+    if (focused) heading.focus({ preventScroll: true });
+  }
+  box.append(el('p', word('Connecting…')), status);
   if (url)
     stop = openStream(url.href, {
       message(data) {
@@ -249,6 +272,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     box.remove();
   };
 }
+const plain = 'padding:5px 8px;border:0;color:inherit;background:none;cursor:pointer;font:inherit;font-size:12px';
 // The caller supplies a fresh, authenticated task list on each visit. Closing a
 // card only hides its view. The worker and its subscription continue.
 export function mountWorkspace(
@@ -257,32 +281,46 @@ export function mountWorkspace(
     scope: string;
     design: AgentDesign;
     jobs: { id: string; url: string; design?: AgentDesign }[];
+    labels?: Labels;
     onOpen?: (item: import('./inbox.js').InboxItem) => void;
     onError?: (error: unknown) => void;
   },
 ) {
-  const { scope, jobs, onError } = options,
-    design = parseAgent(options.design);
+  const { scope, jobs, onError, labels } = options,
+    design = parseAgent(options.design),
+    word: Word = (text) => say(labels, text);
   const cards = new Map<string, HTMLElement>();
   const tray = el('div'),
     feed = el('div');
   const wrap = el('div');
+  wrap.tabIndex = -1;
   wrap.style.display = 'grid';
   wrap.style.gap = '12px';
+  // Its item in the Inbox opens it too, until somebody clears the Inbox.
+  const show = button(word('Show hidden tasks'), () => {
+    const hidden = Array.from(cards.values()).filter((card) => card.hidden);
+    for (const card of hidden) card.hidden = false;
+    show.hidden = true;
+    hidden[0]?.focus({ preventScroll: true });
+  });
+  show.hidden = true;
+  show.style.cssText = 'justify-self:start;' + plain;
   tray.style.display = 'grid';
   tray.style.gap = '12px';
-  wrap.append(tray, feed);
+  wrap.append(tray, show, feed);
   const stops = [
     mountInbox(feed, design.inbox, {
       scope,
       theme: design.theme,
       accent: design.accent,
       radius: design.radius,
+      ...(labels && { labels }),
       ...(onError && { onError }),
       onOpen(item) {
         const card = cards.get(item.id);
         if (card) {
           card.hidden = false;
+          show.hidden = !Array.from(cards.values()).some((other) => other.hidden);
           card.scrollIntoView({ block: 'nearest' });
           card.focus({ preventScroll: true });
         }
@@ -295,19 +333,27 @@ export function mountWorkspace(
       if (!validId(task.id) || cards.has(task.id)) throw TypeError('Invalid task id');
       const card = el('div'),
         host = el('div'),
-        close = button('Hide', () => {
+        close = button(word('Hide'), () => {
           card.hidden = true;
+          show.hidden = false;
+          // The button goes away with its card.
+          (Array.from(cards.values()).find((other) => !other.hidden) ?? wrap).focus({ preventScroll: true });
         });
       card.tabIndex = -1;
       card.dataset.job = task.id;
       cards.set(task.id, card);
-      close.setAttribute('aria-label', 'Hide task ' + task.id);
-      close.style.cssText =
-        'display:block;margin:0 0 4px auto;border:0;color:inherit;background:none;cursor:pointer;font:inherit;font-size:12px';
+      close.setAttribute('aria-label', word('Hide task') + ' ' + task.id);
+      close.style.cssText = 'display:block;margin:0 0 4px auto;' + plain;
       card.append(close, host);
       tray.append(card);
       stops.push(
-        mountAgent(host, task.design ?? design, { scope, url: task.url, id: task.id, ...(onError && { onError }) }),
+        mountAgent(host, task.design ?? design, {
+          scope,
+          url: task.url,
+          id: task.id,
+          ...(labels && { labels }),
+          ...(onError && { onError }),
+        }),
       );
     }
     root.append(wrap);

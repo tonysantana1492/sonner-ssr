@@ -49,7 +49,7 @@ export function createInbox() {
 export interface FlashSettings extends ReceiveOptions {
   /** Your own UI. Without it, messages show as toasts. */
   adapter?: Adapter | undefined;
-  onEvent?: (event: Flash, status: 'delivered' | 'duplicate') => void;
+  onEvent?: ((event: Flash, status: 'delivered' | 'duplicate') => void) | undefined;
 }
 type Cards = Record<string, NotificationJSON>;
 /** The inbox of a mounted receiver, with what it does by default. */
@@ -82,7 +82,8 @@ export function useFlash(
   const last = useRef<Flash | null>(null);
   useEffect(() => {
     if (!flash || flash === last.current) return;
-    receive(flash, settings, dedupeMs, undefined, flash.id, flash.issuedAt);
+    // Two results can share an id, and the second one updates the first.
+    receive(flash, settings, dedupeMs, undefined, flash.id + ':' + flash.issuedAt, flash.issuedAt);
     last.current = flash;
   });
 }
@@ -93,15 +94,20 @@ export interface ReceiverProps extends FlashSettings {
   /** Cards that the server already resolved, by message id. */
   documents?: Cards | undefined;
   /** Set it to false if the server sends with `secure: false`, as Next.js does in development. */
-  secure?: boolean;
+  secure?: boolean | undefined;
   /** Coalesce equivalent events for this many ms, for all of them or for each one. Cards decide it by default. */
   dedupeMs?: number | ((event: Flash) => number) | undefined;
 }
+let explained = false;
 /** @internal */
 export function useReceiver({ deliveries, documents, secure = true, dedupeMs, ...settings }: ReceiverProps) {
   const receive = useInbox();
   // No dependencies: a new message changes the cookies and none of these props. A consumed one is gone.
   useEffect(() => {
+    if (secure && window.isSecureContext === false && !explained) {
+      explained = true;
+      console.warn('sonner-ssr: the messages of the server need HTTPS. Over HTTP a browser refuses their cookies.');
+    }
     // The page uses templates, so a card may come at any moment. Its code is ready before.
     if (documents) loadCards().catch(() => {});
     for (const { cookie, event, verifiedAt } of deliveries ?? readFlashCookies(document.cookie, secure)) {

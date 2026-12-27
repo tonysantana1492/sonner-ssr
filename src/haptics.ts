@@ -8,5 +8,3 @@ export function buzz(type: string) {
   // A browser refuses, and complains in the console, until the person has touched the page.
   if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(beats[type] ?? [50, 60, 50]);
 }
-/** What makes a card news. A number that ticks does not. */
-export const news = (type: string, title: string) => type + title.replace(/\d+/g, '');

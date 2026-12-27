@@ -9,13 +9,16 @@ import {
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
 import { openStream } from './stream.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
-import { mediaURL, view } from './json-view.js';
-import { execute, paths, shapes } from './primitives.mjs';
+import { mediaURL, tint, view } from './json-view.js';
+import { media, news } from './media.js';
+import { execute, ink, paths, shapes, tall } from './primitives.mjs';
+import { say, type Labels } from './labels.js';
+import { onScrollbar } from './scrollbar.js';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
 import { adopt } from './adopt.js';
 import { glow, type Light } from './glow.js';
 import css from './web-css.js';
-import { buzz, news } from './haptics.js';
+import { buzz } from './haptics.js';
 
 export interface WebAction {
   id: string;
@@ -24,9 +27,11 @@ export interface WebAction {
   result?: Promise<unknown>;
 }
 export interface SonnerNotifications extends HTMLElement {
-  notification: NotificationJSON | string | null;
+  notification: NotificationJSON | string | null | undefined;
   src: string;
   realtime: boolean;
+  /** The texts of the library in your language. Cards already on screen keep theirs. */
+  labels: Labels | undefined;
   show(input: unknown): string;
   dismiss(id?: string): void;
   receive(input: unknown): boolean;
@@ -54,7 +59,17 @@ function button(label: string, cls: string, text = label) {
   b.ariaLabel = label;
   return b;
 }
-function media(source: IconSource, size = 20, alt = '', kind = 'icon') {
+function picture(source: IconSource, size = 20, alt = '', kind = 'icon') {
+  const style = tint(source);
+  if (style) {
+    const icon = node('span', 'json-' + kind);
+    if (alt) {
+      icon.role = 'img';
+      icon.ariaLabel = alt;
+    } else icon.ariaHidden = 'true';
+    Object.assign(icon.style, style, { width: size + 'px', height: size + 'px' });
+    return icon;
+  }
   const img = node('img', 'json-' + kind);
   img.alt = alt;
   img.width = img.height = size;
@@ -73,7 +88,7 @@ function glyph(d: string, size?: number) {
   return svg;
 }
 type Run = (a: JsonAction, key: HTMLElement) => void;
-function blocks(parent: HTMLElement, list: Block[], run: Run) {
+function blocks(parent: HTMLElement, list: Block[], run: Run, labels?: Labels) {
   for (const b of list) {
     const el = node('div', 'json-block json-block-' + b.kind);
     switch (b.kind) {
@@ -95,7 +110,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
       case 'avatar':
       case 'icon': {
         const size = b.size ?? (b.kind === 'icon' ? 22 : b.kind === 'avatar' ? 40 : 124);
-        if (!('name' in b)) el.append(media(b, size, b.alt, b.kind));
+        if (!('name' in b)) el.append(picture(b, size, b.alt, b.kind));
         else {
           el.append(glyph(shapes[b.name][0], size));
         }
@@ -105,7 +120,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
         const meter = node('progress');
         meter.max = 100;
         meter.value = b.value;
-        meter.ariaLabel = b.label ?? 'Progress';
+        meter.ariaLabel = b.label ?? say(labels, 'Progress');
         el.append(meter);
         break;
       }
@@ -119,14 +134,14 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
       case 'column': {
         const wrap = node('div', 'json-' + b.kind);
         wrap.style.gap = (b.gap ?? 6) + 'px';
-        blocks(wrap, b.children, run);
+        blocks(wrap, b.children, run, labels);
         el.append(wrap);
         break;
       }
       case 'expandable': {
         const details = node('details');
-        details.append(node('summary', '', b.label ?? 'Details'));
-        blocks(details, b.children, run);
+        details.append(node('summary', '', b.label ?? say(labels, 'Details')));
+        blocks(details, b.children, run, labels);
         el.append(details);
         break;
       }
@@ -135,9 +150,12 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
         for (const a of b.items) {
           const key = button(a.label, 'qa-' + (a.variant ?? 'plain'), '');
           key.title = a.label;
-          if (a.color) key.style.setProperty('--qa-color', a.color);
+          if (a.color) {
+            key.style.setProperty('--qa-color', a.color);
+            key.style.setProperty('--on-tone', ink(a.color));
+          }
           if (a.icon !== 'none') {
-            const icon = typeof a.icon === 'object' ? media(a.icon) : glyph(paths[a.icon ?? a.type]);
+            const icon = typeof a.icon === 'object' ? picture(a.icon) : glyph(paths[a.icon ?? a.type]);
             icon.ariaHidden = 'true';
             key.append(icon);
           }
@@ -153,7 +171,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
   }
 }
 type Route = { flow: Flow; state: string };
-type Live = { seq: number; url: string | undefined; state: string };
+type Live = { seq: number; url: string | undefined; state: string; done: boolean };
 type Card = {
   doc: NotificationJSON;
   el: HTMLElement;
@@ -161,8 +179,14 @@ type Card = {
   pause: (key: string, value: boolean) => void;
   renew: () => void;
   destroy: () => void;
-  route?: Route;
-  live?: Live;
+  /** The button that folds the card, and what it does. */
+  toggle: HTMLElement | undefined;
+  expand: ((yes: boolean) => void) | undefined;
+  /** Goes on while an action of this card has no answer. */
+  job?: Promise<unknown> | undefined;
+  wait: (job: Promise<unknown>) => void;
+  route?: Route | undefined;
+  live?: Live | undefined;
   light?: Light | undefined;
 };
 // Everything except words and percentages. When it matches, an update can keep the card, its focus and its clicks.
@@ -173,6 +197,7 @@ function makeCard(
   doc: NotificationJSON,
   close: (x?: number, expired?: boolean) => void,
   act: (action: JsonAction) => Promise<string | undefined>,
+  labels?: Labels,
 ) {
   const settings = doc.behavior ?? {},
     a = doc.appearance ?? {};
@@ -225,18 +250,34 @@ function makeCard(
       timer = window.setTimeout(() => close(0, true), remaining);
     }
   }
+  // The person reads them. Not when their section is folded away.
+  const read = () => pause('details', !!body.querySelector('details[open]:not([inert] *)'));
+  body.addEventListener('toggle', read, true);
+  function busy(yes: boolean) {
+    // A disabled button would lose the focus.
+    for (const b of body.querySelectorAll('button')) b.ariaDisabled = yes ? 'true' : null;
+    pause('busy', yes);
+  }
+  function wait(job: Promise<unknown>) {
+    busy(true);
+    const done = () => {
+      card.job = undefined;
+      busy(false);
+    };
+    card.job = job;
+    job.then(done, done);
+  }
   const run: Run = async (action, key) => {
     if (disposed || paused.has('busy') || (action.confirm && !window.confirm(action.label + '?'))) return;
-    pause('busy', true);
-    const buttons = body.querySelectorAll('button');
-    for (const b of buttons) b.disabled = true;
     notice.textContent = notice.className = '';
+    const job = act(action);
+    wait(job);
     try {
-      const msg = await act(action);
+      const msg = await job;
       if (!disposed) {
         if (action.close !== false || action.type === 'dismiss') close();
         else {
-          notice.textContent = msg || action.label + ' ✓';
+          notice.textContent = msg ? say(labels, msg) : action.label + ' ✓';
           notice.className = msg ? '' : 'qa-said';
           key.dataset.done = '';
           setTimeout(() => delete key.dataset.done, 1700);
@@ -245,16 +286,14 @@ function makeCard(
     } catch (err) {
       // Closing the share sheet is a choice, not a failure.
       if (!disposed && (err as Error)?.name !== 'AbortError')
-        notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
-    } finally {
-      for (const b of buttons) b.disabled = false;
-      pause('busy', false);
+        notice.textContent = say(labels, err instanceof Error ? err.message : 'Action unavailable');
     }
   };
-  blocks(content, doc.content, run);
+  blocks(content, doc.content, run, labels);
   summary.append(content);
   body.prepend(summary);
-  let used = false;
+  let used = false,
+    from: PointerEvent | undefined;
   let expand: ((yes: boolean) => void) | undefined, toggle: HTMLElement | undefined;
   if (doc.expanded) {
     const fold = node('div', 'fold'),
@@ -263,62 +302,85 @@ function makeCard(
     toggle = key;
     key.append(glyph('M5 9l7 7 7-7'));
     expand = (yes) => {
+      // What closes would take the focus with it.
+      if (!yes && fold.matches(':focus-within')) key.focus({ preventScroll: true });
       fold.inert = !yes;
       key.ariaExpanded = String(yes);
-      key.ariaLabel = (yes ? 'Collapse' : 'Expand') + ' notification';
+      key.ariaLabel = say(labels, (yes ? 'Collapse' : 'Expand') + ' notification');
       if (settings.pauseOnExpand !== false) pause('expanded', yes);
+      read();
     };
-    blocks(extra, doc.expanded, run);
+    blocks(extra, doc.expanded, run, labels);
     fold.append(extra);
     body.append(fold);
     summary.append(key);
     expand(!!settings.startExpanded);
     key.onclick = () => expand?.(!!fold.inert);
     summary.onclick = (e) => {
-      if (!used && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
+      // A drag that selects words is not a click. Assistive technology clicks without a pointer, and detail is 0.
+      const moved = e.detail > 0 && from && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 10;
+      if (!used && !moved && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
     };
   }
   body.append(notice);
   panel.append(body);
   if (settings.closeButton !== false) {
-    const dismiss = button('Dismiss notification', '', '×');
+    const dismiss = button(say(labels, 'Dismiss notification'), '', '×');
     dismiss.dataset.closeButton = '';
     dismiss.onclick = () => close();
     panel.append(dismiss);
   }
   el.onkeydown = (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    // A dialog around the element stays open.
+    e.preventDefault();
+    e.stopPropagation();
     if (toggle?.ariaExpanded === 'true') expand?.(false);
     else close();
   };
-  el.addEventListener('focusin', () => pause('focus', true));
-  el.addEventListener('focusout', (e) => {
-    if (!el.contains(e.relatedTarget as Node | null)) pause('focus', false);
-  });
+  body.onpointerdown = (e) => {
+    from = e;
+  };
   if (settings.gestures !== false) {
     let down: PointerEvent | undefined;
     body.onpointerdown = (e) => {
+      from = e;
       used = false;
-      if ((e.target as Element).closest('button,details') || !e.isPrimary || e.button !== 0) return;
+      const target = e.target as Element;
+      if (target.closest('button,details') || !e.isPrimary || e.button !== 0 || onScrollbar(target, e.offsetX)) return;
       down = e;
-      (e.target as Element).setPointerCapture?.(e.pointerId);
-      pause('touch', true);
+      target.setPointerCapture?.(e.pointerId);
       if (expand)
         hold = window.setTimeout(() => {
           used = true;
           expand?.(true);
         }, 480);
     };
+    body.onpointermove = (e) => {
+      // A long press and a click stay in their place.
+      if (!down || down.pointerId !== e.pointerId) return;
+      const dx = e.clientX - down.clientX,
+        dy = e.clientY - down.clientY;
+      if (Math.hypot(dx, dy) > 10) {
+        used = true;
+        clearTimeout(hold);
+      }
+      // Under a finger the card moves, as in React.
+      if (e.pointerType === 'touch') panel.style.translate = Math.abs(dx) > Math.abs(dy) ? dx + 'px' : '';
+    };
     body.onpointerup = body.onpointercancel = (e) => {
       if (!down || down.pointerId !== e.pointerId) return;
       clearTimeout(hold);
-      pause('touch', false);
       const dx = e.clientX - down.clientX,
         x = Math.abs(dx),
-        y = e.clientY - down.clientY;
+        y = e.clientY - down.clientY,
+        // A mouse needs more, because it also selects and presses. A quick flick of a finger is enough.
+        far = e.pointerType === 'touch' ? x >= 45 || (x > 15 && x / (e.timeStamp - down.timeStamp) > 0.11) : x > 76,
+        closes = e.type === 'pointerup' && far && x > Math.abs(y);
       down = undefined;
+      if (!closes) panel.style.translate = '';
       if (e.type === 'pointercancel') return;
-      if (x > 76 && x > Math.abs(y)) {
+      if (closes) {
         used = true;
         close(dx);
       } else if (expand && Math.abs(y) > 24) {
@@ -327,11 +389,15 @@ function makeCard(
       }
     };
   }
-  return {
+  const free = tall(body, (yes) => body.classList.toggle('qa-long', yes), 52);
+  const card: Card = {
     el,
     panel,
     doc,
     pause,
+    wait,
+    toggle,
+    expand,
     // New words get their own reading time.
     renew() {
       clearTimeout(timer);
@@ -344,8 +410,10 @@ function makeCard(
       disposed = true;
       clearTimeout(timer);
       clearTimeout(hold);
+      free();
     },
   };
+  return card;
 }
 function register() {
   if (typeof customElements === 'undefined' || customElements.get(tag)) return;
@@ -356,47 +424,109 @@ function register() {
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
     #seen = new Map<string, { seq: number; closed?: string }>();
+    // The stacks that the mouse is over and that a finger holds.
     #hover: HTMLElement | undefined;
+    #press: HTMLElement | undefined;
     #update = () => this.#layout();
+    #outside = (e: Event) => {
+      if (!e.composedPath().includes(this)) this.#back = null;
+    };
+    #release = () => {
+      this.#press = undefined;
+      for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
+      this.#hold();
+    };
+    // Using one card holds the whole stack, so its neighbours do not leave or move meanwhile.
+    #hold() {
+      for (const { el, pause } of this.#items.values()) {
+        const stack = el.parentElement;
+        pause('hover', !!stack && stack === this.#hover);
+        pause('press', !!stack && stack === this.#press);
+        pause('focus', el.matches(':focus-within') || !!stack?.querySelector(':focus-visible'));
+      }
+    }
 
-    #mobile = matchMedia('(max-width: 600px)');
-    #dark = matchMedia('(prefers-color-scheme: dark)');
+    #mobile = media('(max-width: 600px)');
+    #dark = media('(prefers-color-scheme: dark)');
     #stream: (() => void) | undefined;
     #bound: string | undefined;
+    // What had the focus before it came to a card.
+    #back: HTMLElement | null = null;
     #value: NotificationJSON | null = null;
+    #labels: Labels | undefined;
     constructor() {
       super();
       this.#root.append(this.#style);
+      // Before the first card, or a screen reader could miss it.
+      this.addEventListener('focusin', (e) => {
+        // It is empty when the browser gives the focus back, as after a visit to another tab.
+        this.#back = (e.relatedTarget as HTMLElement | null) ?? this.#back;
+      });
+      this.addEventListener('focusout', () => {
+        // It stays when the person goes to another window. Safari does not give the focus to a button that is pressed.
+        if (!this.#root.activeElement && !this.#root.querySelector('.entry:active')) this.#back = null;
+      });
+      // From one card to another, the events stay inside of the root.
+      this.#root.addEventListener('focusin', () => this.#hold());
+      this.#root.addEventListener('focusout', (e) => {
+        this.#hold();
+        // A card that only stayed because it had the focus goes back to the queue. Not while the person goes to another
+        // of its buttons, or presses one, because Safari does not give that one the focus.
+        const next =
+          ((e as FocusEvent).relatedTarget as Element | null)?.closest('.entry') ??
+          this.#root.querySelector('.entry:active');
+        if (!next?.contains(e.target as Node)) queueMicrotask(this.#update);
+      });
+      const internals = this.attachInternals?.();
+      if (internals) internals.ariaLive = 'polite';
     }
     connectedCallback() {
       // A style element has no sheet before it is in the page.
       adopt(this.#style, css, this.#root);
       // Recover properties assigned by a framework before the element was upgraded.
-      for (const key of ['src', 'notification', 'realtime'] as const)
+      for (const key of ['labels', 'src', 'notification', 'realtime'] as const)
         if (Object.hasOwn(this, key)) {
           const value = this[key];
           Reflect.deleteProperty(this, key);
-          Reflect.set(this, key, value);
+          this.#try(() => Reflect.set(this, key, value));
         }
-      this.#mobile.onchange = this.#dark.onchange = this.#update;
+      for (const query of [this.#mobile, this.#dark]) query.addEventListener('change', this.#update);
       document.addEventListener('visibilitychange', this.#update);
+      document.addEventListener('pointerdown', this.#outside, true);
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
-      if (!this.#stream) this.#connect();
+      if (!this.#stream) this.#try(() => this.#connect());
     }
     disconnectedCallback() {
-      this.#mobile.onchange = this.#dark.onchange = null;
+      // To move in the page is to leave it for a moment.
+      queueMicrotask(() => {
+        if (!this.isConnected) this.#stop();
+      });
+    }
+    #stop() {
+      for (const query of [this.#mobile, this.#dark]) query.removeEventListener('change', this.#update);
       document.removeEventListener('visibilitychange', this.#update);
+      document.removeEventListener('pointerdown', this.#outside, true);
       this.#disconnect();
       this.#hover = undefined;
+      this.#release();
+      this.#seen.clear();
+      // Back in the page, the element shows its document again.
+      const value = this.#value;
       this.dismiss();
+      this.#value = value;
       for (const el of this.#root.querySelectorAll('.entry')) el.remove();
     }
     attributeChangedCallback(name: string, old: string | null, value: string | null) {
       if (old === value) return;
-      try {
+      this.#try(() => {
         if (name === 'notification') this.notification = value;
-        else if (this.isConnected) this.#connect();
+        else if (this.isConnected) this.#connect(name === 'src' && !this.realtime);
+      });
+    }
+    #try(run: () => void) {
+      try {
+        run();
       } catch (error) {
         this.#emit('error', error);
       }
@@ -404,9 +534,10 @@ function register() {
     get notification() {
       return structuredClone(this.#value);
     }
-    set notification(input: NotificationJSON | string | null) {
-      const value = input === null ? null : parseNotification(input);
-      if (this.#bound) this.dismiss(this.#bound);
+    set notification(input: SonnerNotifications['notification']) {
+      const value = input == null ? null : parseNotification(input);
+      // The same id is an update.
+      if (this.#bound && this.#bound !== value?.id) this.dismiss(this.#bound);
       this.#value = value;
       if (value && this.isConnected) this.#bound = this.#show(value);
     }
@@ -425,6 +556,12 @@ function register() {
     }
     set realtime(value: boolean) {
       this.toggleAttribute('realtime', value);
+    }
+    get labels() {
+      return this.#labels;
+    }
+    set labels(value: Labels | undefined) {
+      this.#labels = value;
     }
     #emit(type: string, detail: unknown, cancelable = false) {
       return this.dispatchEvent(
@@ -451,10 +588,14 @@ function register() {
           const stack = node('div', 'stack');
           group = stack;
           group.dataset.place = place;
-          // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
           group.onpointerenter = group.onpointerleave = (e) => {
-            this.#hover = e.type === 'pointerenter' && e.pointerType === 'mouse' ? stack : undefined;
-            for (const c of this.#items.values()) c.pause('hover', c.el.parentElement === this.#hover);
+            this.#hover = e.type === 'pointerenter' && e.pointerType !== 'touch' ? stack : undefined;
+            this.#hold();
+          };
+          group.onpointerdown = () => {
+            this.#press = stack;
+            for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, this.#release, true);
+            this.#hold();
           };
           group.part.add('stack');
           this.#root.append(group);
@@ -463,12 +604,14 @@ function register() {
         const index = counts[place] ?? 0;
         const sibling = group.querySelectorAll(':scope>:not([inert])').item(index);
         if (sibling !== card.el) group.insertBefore(card.el, sibling);
-        card.el.hidden = index >= (a.limit ?? 3);
+        card.el.hidden = index >= (a.limit ?? 3) && !card.el.contains(this.#root.activeElement);
         card.pause('hidden', card.el.hidden || !this.isConnected || document.hidden);
-        card.pause('hover', group === this.#hover);
+        // It gets its whole reading time when its turn comes.
+        if (card.el.hidden) card.renew();
         counts[place] = index + 1;
         if (!card.el.hidden && this.isConnected && !calm(card.panel)) shown.push([card, place]);
       }
+      this.#hold();
       // The height of an updated card starts at the old value, so siblings do not jump.
       if (shot && updated) morph(updated, shot);
       for (const [{ el }] of shown) halt(el);
@@ -525,18 +668,22 @@ function register() {
         cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
       if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
         buzz(doc.type);
-      if (old && state && state === (old.live ?? old.route)?.state && shape(doc) === shape(old.doc)) {
+      const same = old && state === (old.live ?? old.route)?.state;
+      if (same && shape(doc) === shape(old.doc)) {
         const before = this.#where(),
           shot = shoot(old.panel),
           parts = old.el.querySelectorAll('.json-block');
         let i = 0;
         walk(doc, (b) => {
           const part = parts[i++]?.firstElementChild;
-          if ('text' in b && part) part.textContent = b.text;
-          else if (b.kind === 'progress') (part as HTMLProgressElement).value = b.value;
+          if ('text' in b && part) {
+            // A screen reader would say again what did not change.
+            if (part.textContent !== b.text) part.textContent = b.text;
+          } else if (b.kind === 'progress') (part as HTMLProgressElement).value = b.value;
         });
         old.doc = doc;
-        if (live) old.live = live;
+        old.live = live;
+        old.route = route;
         old.renew();
         this.#layout(before, shot, old.panel);
         return id;
@@ -547,7 +694,7 @@ function register() {
         (x, expired) => this.#close(id, x, expired),
         async (action) => {
           const event = action.type === 'custom' && action.value,
-            live = card.live;
+            { live, route, doc } = card;
           const command = live && event ? { id, seq: live.seq, event } : undefined;
           const detail: WebAction = structuredClone({ id, action, ...(command && { command }) });
           if (!this.#emit('action', detail, true)) {
@@ -578,6 +725,7 @@ function register() {
             expiresAt: issuedAt + (doc.behavior?.duration ?? 4000),
           });
         },
+        this.#labels,
       );
       if (route) card.route = route;
       if (live) card.live = live;
@@ -586,12 +734,32 @@ function register() {
       // An update continues the arrival light where the previous card left it.
       card.light = old?.light;
       card.light?.follow(card.panel);
+      const back = this.#back,
+        { activeElement } = this.#root,
+        name = (el: Element | null) => el?.ariaLabel || el?.textContent,
+        focused = old?.el.contains(activeElement) && name(activeElement);
+      // As in React, sending the card again keeps it open or folded. Another state or another start does not.
+      if (old?.toggle && same && !doc.behavior?.startExpanded === !old.doc.behavior?.startExpanded)
+        card.expand?.(old.toggle.ariaExpanded === 'true');
+      if (same) {
+        // The person goes on reading, and a second press does not repeat an action.
+        const details = old.el.querySelectorAll('details:not(.qa-ghost *)');
+        for (const [i, el] of card.el.querySelectorAll('details').entries())
+          el.open = !!(details[i] as HTMLDetailsElement | undefined)?.open;
+        if (old.job) card.wait(old.job);
+      }
       old?.destroy();
       old?.el.remove();
-      this.#items.delete(id);
       this.#items.set(id, card);
       if (this.#items.size > 100) this.#close(this.#items.keys().next().value as string, 0, true);
       this.#layout(before, shot, card.panel);
+      if (focused) {
+        // The same button, or the one that cannot do harm. Another in its place could take a second press.
+        const keys = [...card.el.querySelectorAll<HTMLElement>(':is(button,summary):not(.qa-ghost *,[inert] *)')];
+        const next = keys.find((key) => name(key) === focused) ?? card.toggle ?? keys.at(-1);
+        (next ?? back)?.focus({ preventScroll: true });
+        this.#back = back;
+      }
       return id;
     }
     show(input: unknown) {
@@ -601,16 +769,23 @@ function register() {
       this.#close(id);
     }
     #close(id?: string, x = 0, expired = false) {
-      const before = this.#where();
+      const before = this.#where(),
+        back = this.#back;
+      let focused = false;
       for (const [key, c] of this.#items)
         if (id === undefined || key === id) {
+          focused ||= c.el.contains(this.#root.activeElement);
           const last = this.#seen.get(key);
           if (last && c.live && !expired) last.closed = c.live.state;
           c.destroy();
           this.#leave(c, x);
           this.#items.delete(key);
-          if (key === this.#bound) this.#bound = undefined;
+          if (key === this.#bound) {
+            this.#bound = undefined;
+            this.#value = null;
+          }
         }
+      if (focused) back?.focus({ preventScroll: true });
       this.#layout(before);
     }
     play(input: unknown, id: string = nextId()) {
@@ -655,9 +830,10 @@ function register() {
       if (last && seq <= last.seq) return false;
       // A closed card returns with the next state or the result, not with the next tick.
       if (notification && !frame.done && last?.closed === state) entry.closed = state;
-      else if (notification) this.#put(id, notification, undefined, { seq, url, state });
+      else if (notification) this.#put(id, notification, undefined, { seq, url, state, done: frame.done });
       else this.dismiss(id);
       if (url && frame.done && !this.realtime) this.#stream?.();
+      this.#seen.delete(id);
       this.#seen.set(id, entry);
       if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
       return true;
@@ -665,21 +841,25 @@ function register() {
     #disconnect() {
       this.#stream?.();
       this.#stream = undefined;
-      this.#seen.clear();
     }
-    #connect() {
+    #connect(keep = false) {
+      // What the page gave to receive() before the first connection stays.
+      const again = this.#stream;
       this.#disconnect();
-      const reset = () => {
+      const reset = (keep?: boolean) => {
         this.#seen.clear();
-        for (const [id, c] of this.#items) if (c.live?.url) this.dismiss(id);
+        for (const [id, { live }] of this.#items) if (live?.url && !(keep && live.done)) this.dismiss(id);
       };
-      reset();
+      // Another job does not take the result of the last one away. Another person takes everything.
+      if (again) reset(keep);
       if (!this.src && !this.realtime) return;
+      // A bad address is one error, not one more each time that something asks for the stream.
+      this.#stream = () => {};
       const url = new URL(this.src || defaultRealtimeUrl, location.href);
       if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
         throw Error('Expected same-origin live URL');
       const handlers = {
-        reset,
+        reset: () => reset(),
         message: (data: string) => {
           try {
             this.#receive(data, url.href);

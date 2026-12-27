@@ -19,11 +19,13 @@
   --offset-right: var(--edge);
   --mobile-offset-top: var(--offset-top);
   --mobile-offset-bottom: var(--offset-bottom);
-  --mobile-offset-left: var(--edge);
-  --mobile-offset-right: var(--edge);
+  --mobile-offset-left: var(--offset-left);
+  --mobile-offset-right: var(--offset-right);
   position: fixed;
-  z-index: 9999;
+  z-index: 999999999;
   display: grid;
+  /* A toast with its own width does not make the others wider. */
+  grid-template-columns: 100%;
   align-items: start;
   list-style: none;
 
@@ -31,7 +33,6 @@
   padding: 0;
   width: var(--width);
   max-width: calc(100% - 2 * var(--edge));
-  font: 14px/1.45 system-ui;
   pointer-events: none;
 }
 /* A drawer that CSS hides does not hide the toasts it holds. */
@@ -60,6 +61,7 @@
 .ssr-native [data-sonner-theme='dark'] {
   color-scheme: dark;
 }
+.ssr-native[data-sonner-theme='light'],
 .ssr-native [data-sonner-theme='light'] {
   color-scheme: light;
 }
@@ -82,12 +84,32 @@
 
   margin: 0;
   box-sizing: border-box;
-  display: flex;
-  align-items: center;
   position: relative;
-  gap: 12px;
   pointer-events: auto;
   overflow-wrap: anywhere;
+}
+.ssr-native > li:not([data-own]) {
+  left: var(--x);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* Yours have the font of the page. Two elements win over a reset, and lose against a class. */
+ol:where(.ssr-native) > li:where(:not([data-own])) {
+  font: 14px/1.45 system-ui;
+}
+/* Your own JSX and unstyled toasts are as wide as what they hold, and sit on the edge of the stack. */
+.ssr-native[data-x-position='right'] > li[data-own] {
+  justify-self: right;
+}
+.ssr-native[data-x-position='left'] > li[data-own] {
+  justify-self: left;
+}
+.ssr-native[data-x-position='center'] > li[data-own] {
+  justify-self: center;
+}
+.ssr-live {
+  position: absolute;
 }
 /* A theme can set the radius for these cards. One of the page itself is not meant for them. */
 :where(.ssr-native) {
@@ -117,27 +139,47 @@
   background: color-mix(in srgb, var(--ssr-ink) 10%, transparent);
   color: inherit;
 }
-.ssr-native [data-content] {
+.ssr-native :where(li:not([data-own])) [data-content] {
   min-width: 0;
   flex: 1;
 }
-.ssr-native [data-title] {
+/* A message taller than the screen scrolls inside, where the keyboard and a finger can reach its end. */
+:where(.ssr-native [data-long]) {
+  max-height: max(60px, calc(100dvh - 130px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+/* The buttons go below when the words would not fit beside them. */
+.ssr-native [data-styled='true'] {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.ssr-native [data-styled='true'] [data-content] {
+  flex: 1 1 5rem;
+}
+.ssr-native :where(li:not([data-own])) [data-title] {
   font-weight: 600;
 }
-.ssr-native [data-description] {
+.ssr-native :where(li:not([data-own])) [data-description] {
   opacity: 0.78;
   font-size: 13px;
 }
-.ssr-native [data-icon] {
+.ssr-native :where(li:not([data-own])) [data-icon] {
   flex: none;
   display: grid;
   place-items: center;
   font-weight: 600;
   font-size: 18px;
 }
-.ssr-native [data-icon] svg {
-  width: 22px;
-  height: 22px;
+.ssr-native [data-cross] {
+  width: 18px;
+  border-radius: 50%;
+  background: var(--status);
+  color: Canvas;
+  font-size: 15px;
+  line-height: 18px;
+  text-align: center;
 }
 .ssr-native > li[data-invert='true'] {
   --ssr-bg: Canvas;
@@ -177,18 +219,33 @@
 .ssr-native [data-styled='true'][data-rich-colors='true'] [data-icon] {
   color: var(--ssr-tint-ink, var(--status));
 }
-.ssr-native [data-close-button] {
+.ssr-native :where(li:not([data-own])) [data-close-button] {
   order: var(--close-order);
   border: 0;
   background: none;
+  min-width: 24px;
   font: 20px system-ui;
   cursor: pointer;
   color: inherit;
 }
 @media (max-width: 600px) {
   .ssr-native {
-    --edge: var(--mobile);
+    --offset-left: var(--mobile-left);
+    --offset-right: var(--mobile-right);
     --v: var(--mobile-y);
+  }
+  .ssr-native[data-x-position] {
+    left: var(--offset-left);
+    right: var(--offset-right);
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+  .ssr-native[data-x-position] > li[data-own] {
+    justify-self: stretch;
+  }
+  .ssr-native [data-styled='true'] [data-content] {
+    flex: 1 1 9rem;
   }
 }
 /* Start one card height beyond the anchor. The resting transform belongs
@@ -223,16 +280,20 @@
   }
 }
 @media (forced-colors: active) {
-  .ssr-native [data-icon] {
+  .ssr-native [data-icon],
+  .ssr-native [data-cross] {
+    background: none;
     color: CanvasText;
   }
+  .ssr-native [data-styled='true'] [data-button] {
+    border: 1px solid;
+    background: ButtonFace;
+    color: ButtonText;
+  }
 }
-.ssr-native[data-close='hover'] li:not(:hover) [data-close-button]:not(:focus-visible) {
-  opacity: 0;
-  pointer-events: none;
-}
-@media (hover: none) {
-  .ssr-native[data-close='hover'] [data-close-button]:not(:focus-visible) {
+/* A finger cannot hover, so a touch screen always shows it. */
+@media (hover: hover) {
+  .ssr-native[data-close='hover'] li:not(:hover, [data-own]) [data-close-button]:not(:focus-visible) {
     opacity: 0;
     pointer-events: none;
   }
@@ -243,6 +304,9 @@
     animation: none;
     transition: none !important;
   }
+}
+.ssr-native > li[data-waiting] {
+  display: none;
 }
 .ssr-native li[data-removed='true'] {
   opacity: 0;
@@ -265,9 +329,7 @@
   transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
   pointer-events: none;
 }
-.ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within)
-  > li[data-back='true']
-  > * {
+.ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] > * {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -275,9 +337,10 @@
     transition: opacity 0.4s;
   }
 }
+/* A menu is open, maybe one of a toast. Toasts stay in sight, below what Tailwind and MUI draw. */
 [aria-hidden='true'] .ssr-native,
 [inert] .ssr-native {
-  visibility: hidden;
+  z-index: 40;
 }
 .ssr-native[data-sonner-theme='dark'] li[data-invert='true'] {
   color-scheme: light;

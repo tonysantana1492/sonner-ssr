@@ -22,3 +22,4 @@ export { disconnectRealtime } from './disconnect.js';
 export type { Adapter as FlashAdapter, Durations, Flash, Kind as FlashKind, Options as FlashOptions } from './core.js';
 export type { MessageInput, NotificationJSON } from './json.js';
 export type { Delivery } from './transport.js';
+export type { Label, Labels } from './labels.js';

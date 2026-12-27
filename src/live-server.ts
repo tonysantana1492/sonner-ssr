@@ -1,11 +1,26 @@
-import { parseFrame, parseFlow, actions, transition, progress, validId, validName, type Frame } from './flow.js';
+import {
+  parseFrame,
+  parseFlow,
+  actions,
+  transition,
+  progress,
+  measured,
+  validId,
+  validName,
+  type Frame,
+} from './flow.js';
 import { readCommand } from './body.js';
-import { parseNotification, composeNotification, type NotificationJSON, type MessageInput } from './json.js';
+import { parseNotification, composeNotification, titled, type NotificationJSON, type MessageInput } from './json.js';
 
 export function createJob(
   input: unknown,
   id = 'job_' + crypto.randomUUID(),
-  persistence?: { restore?: Frame; save: (frame: Frame, previous: number) => void },
+  /** `save` also gets the sequence that opened the state. Give it back as `opened`, or its actions get a new key. */
+  persistence?: {
+    restore?: Frame;
+    opened?: number;
+    save: (frame: Frame, previous: number, opened: number) => void;
+  },
 ) {
   const flow = parseFlow(input);
   if (!validId(id)) throw TypeError('Invalid job id');
@@ -19,12 +34,14 @@ export function createJob(
   if (persistence?.restore) {
     latest = parseFrame(persistence.restore);
     if (latest.id !== id || !Object.hasOwn(flow.states, latest.state)) throw TypeError('Invalid checkpoint');
-  } else persistence?.save(structuredClone(latest), 0);
+  } else persistence?.save(structuredClone(latest), 0, 1);
   // First sequence that shows the current state. Ticks after it keep the same buttons.
-  let opened = latest.seq;
+  let opened = persistence?.opened ?? latest.seq;
   let pending = false;
+  // An action that did not answer in time. It can still be working, so its outcome is unknown until it settles.
+  let late: { event: string; done: Promise<Frame> } | undefined;
   // Worker updates that arrive while an action is handled. They run in order when it settles.
-  let waiting: { run: () => unknown; tick: boolean }[] = [];
+  let waiting: { run: () => Frame; tick: boolean }[] = [];
   function verify(state: string, doc: NotificationJSON, done: boolean) {
     for (const button of actions(doc)) {
       if (button.type === 'custom') {
@@ -33,11 +50,17 @@ export function createJob(
       }
     }
   }
+  let unsaved: unknown;
   function publish(state: string, doc: NotificationJSON | null, done = false, tick = false) {
     if (latest.done) throw Error('Job closed');
     if (doc) verify(state, doc, done);
     const next = frame(state, doc, latest.seq + 1, done);
-    persistence?.save(structuredClone(next), latest.seq);
+    try {
+      persistence?.save(structuredClone(next), latest.seq, tick ? opened : next.seq);
+    } catch (error) {
+      unsaved = error;
+      throw error;
+    }
     latest = next;
     if (!tick) opened = next.seq;
     for (const fn of listeners) {
@@ -62,7 +85,14 @@ export function createJob(
     );
   }
   function whenIdle(run: () => Frame, tick = false) {
-    if (!pending) return run();
+    if (late)
+      try {
+        return run();
+      } catch (error) {
+        // The worker can be quicker than the answer of the action that started it, so this waits for it.
+        if (latest.done || error === unsaved) throw error;
+      }
+    else if (!pending) return run();
     // Only the last of several consecutive ticks matters.
     if (tick && waiting.at(-1)?.tick) waiting.pop();
     waiting.push({ run, tick });
@@ -85,6 +115,26 @@ export function createJob(
     }
     return failures;
   }
+  async function answer(event: string, handle: (event: string, frame: Frame) => Promise<void>) {
+    pending = true;
+    const { state } = latest;
+    let next: Frame;
+    try {
+      // The sequence that opened this state, so a repeated attempt has the same key.
+      await handle(event, { ...structuredClone(latest), seq: opened });
+      // After the limit, the server can have moved the job by itself.
+      if (latest.state !== state || latest.done) throw Error('Unavailable or stale action');
+      next = send(event);
+    } catch (error) {
+      late = undefined;
+      settle();
+      throw error;
+    }
+    late = undefined;
+    const failures = settle();
+    if (failures.length) throw failures[0];
+    return next;
+  }
   function subscribe(fn: (frame: Frame) => void) {
     if (!latest.done) listeners.add(fn);
     try {
@@ -97,7 +147,8 @@ export function createJob(
       listeners.delete(fn);
     };
   }
-  function stream(signal?: AbortSignal) {
+  /** `allowed` runs every 15 seconds. The stream ends when it is not true, or has no answer by the next time. */
+  function stream(signal?: AbortSignal, allowed?: () => Promise<boolean>) {
     let stop = () => {};
     let flush = () => {};
     const body = new ReadableStream<Uint8Array>({
@@ -138,8 +189,17 @@ export function createJob(
           return;
         }
         signal?.addEventListener('abort', close, { once: true });
+        let checking = false;
         timer = setInterval(() => {
-          if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode(': keepalive\n\n'));
+          if (checking) return close();
+          if (allowed) {
+            checking = true;
+            void allowed().then((ok) => {
+              checking = false;
+              if (!ok) close();
+            }, close);
+          }
+          if ((controller.desiredSize ?? 0) > 0) controller.enqueue(encode.encode('event: ping\ndata: 15000\n\n'));
         }, 15000);
         subscribe(emit);
       },
@@ -162,6 +222,7 @@ export function createJob(
   function check(event: string, seq: number) {
     if (
       pending ||
+      late ||
       latest.done ||
       seq < opened ||
       seq > latest.seq ||
@@ -186,28 +247,59 @@ export function createJob(
       check(event, seq);
       return send(event);
     },
-    async dispatch(event: string, seq: number, handle: (event: string, frame: Frame) => Promise<void>) {
-      check(event, seq);
-      pending = true;
-      let next: Frame;
+    /**
+     * Without an answer of `handle` in `timeoutMs`, the action fails for the person and the job goes on.
+     * The same action waits for that answer again. The others wait until it is known.
+     * `onLate` gets what fails after the limit: by then the click has its answer and nobody else would hear it.
+     */
+    async dispatch(
+      event: string,
+      seq: number,
+      handle: (event: string, frame: Frame) => Promise<void>,
+      timeoutMs = 60_000,
+      onLate?: (error: unknown) => void,
+    ) {
+      if (!late || late.event !== event || seq > latest.seq) check(event, seq);
+      const work = late?.done ?? answer(event, handle);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const slow = new Promise<never>((_, reject) => {
+        if (timeoutMs <= 2 ** 31 - 1)
+          timer = setTimeout(() => {
+            reject(Error('The action timed out'));
+            // It may have settled in the same turn.
+            if (pending) {
+              late = { event, done: work };
+              if (onLate) void work.catch(onLate);
+              pending = false;
+              const updates = waiting;
+              waiting = [];
+              for (const { run, tick } of updates)
+                if (!latest.done)
+                  try {
+                    whenIdle(run, tick);
+                  } catch (error) {
+                    // Its caller already has an answer.
+                    (onLate ?? console.error)(error);
+                  }
+            }
+          }, timeoutMs);
+      });
       try {
-        await handle(event, structuredClone(latest));
-        next = send(event);
-      } catch (error) {
-        settle();
-        throw error;
+        return await Promise.race([work, slow]);
+      } finally {
+        clearTimeout(timer);
       }
-      const failures = settle();
-      if (failures.length) throw failures[0];
-      return next;
     },
     progress(value: number) {
       if (!latest.notification) throw Error('Job closed');
       progress(latest.notification, value);
-      return whenIdle(
-        () => publish(latest.state, progress(latest.notification as NotificationJSON, value), false, true),
-        true,
-      );
+      const { state } = latest;
+      return whenIdle(() => {
+        const doc = latest.notification as NotificationJSON;
+        // The next state can be a pause or a failure. Only a design with progress takes it from another state.
+        if (latest.state !== state && !measured(doc)) throw TypeError('State changed');
+        return publish(latest.state, progress(doc, value), false, true);
+      }, true);
     },
     update(input: unknown) {
       const doc = parseNotification(input),
@@ -234,32 +326,62 @@ export function live(title: string) {
     version: 1,
     initial: 'working',
     states: {
-      working: { notification: composeNotification({ type: 'info', title, behavior: { sticky: true } }), on: {} },
+      working: {
+        notification: composeNotification({
+          type: 'info',
+          title: titled(title, 'Loading'),
+          behavior: { sticky: true },
+        }),
+        on: {},
+      },
     },
   });
   const finish =
-    (type: 'success' | 'error') =>
+    (type: 'success' | 'error', name: string) =>
     (message: string, opts: Omit<MessageInput, 'type' | 'title'> = {}) =>
-      job.finish(composeNotification({ ...opts, type, title: message }));
-  return { ...job, success: finish('success'), error: finish('error') };
+      job.finish(composeNotification({ ...opts, type, title: titled(message, name) }));
+  return { ...job, success: finish('success', 'Success'), error: finish('error', 'Error') };
 }
 
 export type LiveJob = ReturnType<typeof createJob>;
+/** The stream of the job that `resolve` finds, for as long as it finds the same one. */
+export async function openStream(
+  request: Request,
+  resolve: (request: Request) => Promise<Pick<LiveJob, 'stream' | 'snapshot'> | null>,
+  onError: (error: unknown) => void,
+) {
+  const job = await resolve(request);
+  if (!job) return new Response(null, { status: 404 });
+  // Some versions of Next.js answer HEAD with GET, and never read or cancel its body.
+  if (request.method === 'HEAD') return new Response(null);
+  const { id } = job.snapshot();
+  return job.stream(request.signal, async () => {
+    try {
+      return (await resolve(request))?.snapshot().id === id;
+    } catch (error) {
+      onError(error);
+      return false;
+    }
+  });
+}
 // The application resolves ownership, not a browser-supplied account identifier.
 export function liveRoutes({
   resolve,
   handle,
   origin,
+  onError = console.error,
+  timeoutMs,
 }: {
   resolve: (request: Request) => Promise<LiveJob | null>;
   handle: (request: Request, event: string, frame: Frame) => Promise<void>;
   origin?: string;
+  /** What `handle` throws. The browser only learns that the action failed. */
+  onError?: (error: unknown) => void;
+  /** Longest wait for `handle`, 60 seconds by default. Its button fails after this. */
+  timeoutMs?: number;
 }) {
   return {
-    async GET(req: Request) {
-      const job = await resolve(req);
-      return job?.stream(req.signal) ?? new Response(null, { status: 404 });
-    },
+    GET: (req: Request) => openStream(req, resolve, onError),
     async POST(req: Request) {
       if (req.headers.get('origin') !== (origin ?? new URL(req.url).origin)) return new Response(null, { status: 403 });
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/json')
@@ -276,46 +398,85 @@ export function liveRoutes({
         !Number.isSafeInteger(command.seq)
       )
         return new Response(null, { status: 400 });
+      // Before this, an error only means that the click came too late.
+      let handled = false;
+      const run = (event: string, frame: Frame) => {
+        handled = true;
+        return handle(req, event, frame);
+      };
       try {
-        await job.dispatch(command.event, command.seq, (event, frame) => handle(req, event, frame));
+        await job.dispatch(command.event, command.seq, run, timeoutMs, onError);
         return new Response(null, { status: 204 });
-      } catch {
+      } catch (error) {
+        if (handled) onError(error);
         return new Response(null, { status: 409 });
       }
     },
   };
 }
 
+// Applications, environments and tenants can share a Redis and repeat the ids of their jobs, so the namespace is required.
+function channelOf(namespace: string, id: string) {
+  if (typeof namespace !== 'string' || !namespace.trim() || namespace.length > 512)
+    throw TypeError('Pass a namespace, such as the environment and the tenant');
+  return 'sonner-ssr:live:' + encodeURIComponent(namespace) + ':' + id;
+}
 // One authoritative writer per job. Consumers use a dedicated node-redis subscriber.
-export function redisPublisher(
-  job: ReturnType<typeof createJob>,
-  client: { publish: (channel: string, value: string) => Promise<unknown> },
-  onError: (error: unknown) => void,
-) {
-  let tail = Promise.resolve();
+export function redisPublisher({
+  job,
+  client,
+  namespace,
+  onError = console.error,
+}: {
+  job: ReturnType<typeof createJob>;
+  client: { publish: (channel: string, value: string) => Promise<unknown> };
+  namespace: string;
+  onError?: (error: unknown) => void;
+}) {
+  const channel = channelOf(namespace, job.snapshot().id);
+  // Every frame is a full snapshot, so a slow Redis only needs the last one.
+  let next: Frame | undefined, busy: Promise<void> | undefined;
+  async function drain() {
+    for (let frame = next; frame; frame = next) {
+      next = undefined;
+      try {
+        await client.publish(channel, JSON.stringify(frame));
+      } catch (error) {
+        // A client that throws at once would otherwise end this before `busy` is set.
+        await null;
+        onError(error);
+      }
+    }
+    busy = undefined;
+  }
   const stop = job.subscribe((frame) => {
-    tail = tail
-      .then(async () => {
-        await client.publish('sonner-ssr:live:' + frame.id, JSON.stringify(frame));
-      })
-      .catch(onError);
+    next = frame;
+    busy ??= drain();
   });
   return async () => {
     stop();
-    await tail;
+    await busy;
   };
 }
-export async function redisSubscriber(
-  id: string,
-  client: {
+export async function redisSubscriber({
+  jobId: id,
+  subscriber: client,
+  receive,
+  namespace,
+  onError = console.error,
+}: {
+  jobId: string;
+  /** A connection of its own, for subscriptions only. */
+  subscriber: {
     subscribe: (channel: string, listener: (value: string) => void) => Promise<unknown>;
     unsubscribe: (channel: string, listener: (value: string) => void) => Promise<unknown>;
-  },
-  receive: (frame: Frame) => void,
-  onError: (error: unknown) => void,
-) {
+  };
+  receive: (frame: Frame) => void;
+  namespace: string;
+  onError?: (error: unknown) => void;
+}) {
   if (!validId(id)) throw TypeError('Invalid job id');
-  const channel = 'sonner-ssr:live:' + id;
+  const channel = channelOf(namespace, id);
   let latest = 0;
   function listen(value: string) {
     try {

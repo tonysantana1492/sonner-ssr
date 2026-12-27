@@ -1,15 +1,12 @@
-# Sonner SSR 2.2 renderer
+# The renderer and the reports of Sonner
 
-> This page describes version 2.2. Since 2.6, `toast` and `Toaster` come from `sonner-ssr`.
-
-The client renderer is independent of the external Sonner package. The compatibility path is `sonner-ssr/sonner`. Client publishers and receivers must use the same renderer. No external issue was modified or closed.
+The renderer of `sonner-ssr` does not use the Sonner package. Version 2.2 wrote it from a survey of 50 open reports of Sonner, and the table below says what each one became. No external issue was modified or closed.
 
 ## Using the renderer
 
 ```tsx
 'use client';
-import { Toaster, toast } from 'sonner-ssr/sonner';
-import type { ToasterProps } from 'sonner-ssr/sonner';
+import { Toaster, toast, type ToasterProps } from 'sonner-ssr';
 
 const options: ToasterProps = {
   position: 'bottom-right', closeButton: true, closeButtonPosition: 'right',
@@ -24,7 +21,7 @@ export function Example() {
 }
 ```
 
-The default offset is 24px on desktop and 14px up to 600px. Defaults are three visible items and 4000ms. Stacks collapse by default. On touch screens, tap the front card to open the stack, tap outside to collapse it, or swipe sideways to dismiss one card. Action buttons remain directly tappable. Set expand to true to keep all visible notices open. The list has a polite live region. Tab to interactive controls and press Escape to dismiss. Alt+T focuses the list. Set hotkey to an array of key names or modifier properties, or an empty array to disable it. The optional popover prop changes the stacking layer and does not override an inert ancestor. The global Toaster portals its list into an active modal and shows it in the top layer there, so a drawer that is transformed or animated does not move or clip it. The same holds for a global Toaster mounted inside that modal. Cards keep their reading time, open section and running action when the list moves. A scoped Toaster stays where mounted. Use unique message IDs across scopes.
+The default offset is 24px on desktop and 16px up to 600px. Defaults are three visible items and 4000ms. Stacks collapse by default. On touch screens, tap the front card to open the stack, tap outside to collapse it, or swipe sideways to dismiss one card. Action buttons remain directly tappable. Set expand to true to keep all visible notices open. The list has a polite live region. Tab to interactive controls and press Escape to dismiss. Alt+T focuses the list. Set hotkey to an array of key names or modifier properties, or an empty array to disable it. The optional popover prop changes the stacking layer and does not override an inert ancestor. The global Toaster portals its list into an active modal and shows it in the top layer there, so a drawer that is transformed or animated does not move or clip it. The same holds for a global Toaster mounted inside that modal. Cards keep their reading time, open section and running action when the list moves. A scoped Toaster stays where mounted. Use unique message IDs across scopes.
 
 ## Verification
 
@@ -40,8 +37,8 @@ This table tracks the 50 reports from the original survey. It distinguishes our 
 | [#816](https://github.com/emilkowalski/sonner/issues/816) | A toast created under the id of a toast that is leaving is removed with it and never shown | Chromium reuses an ID during exit. Exit cleanup compares item identity. |
 | [#809](https://github.com/emilkowalski/sonner/issues/809) | Stylesheet is appended to document.head again on every module evaluation | React 19 deduplicates the versioned style resource. The browser test counts style tags across remounts. |
 | [#808](https://github.com/emilkowalski/sonner/issues/808) | Toasts stop auto-closing for the session when a press ends outside the toaster (interacting stays true) | Chromium releases the mouse outside the item. Capture listeners handle release and cancellation. |
-| [#805](https://github.com/emilkowalski/sonner/issues/805) | Toaster overrides deliberate focus moves across shadow roots | No focus restoration on removal. The test moves focus into a shadow root before dismissing. |
-| [#804](https://github.com/emilkowalski/sonner/issues/804) | Slow mouse drag over toast text dismisses the toast | Only touch and pen start swipes. The mouse drag test keeps the toast. |
+| [#805](https://github.com/emilkowalski/sonner/issues/805) | Toaster overrides deliberate focus moves across shadow roots | A toast that closes returns the focus only when it had it. The test moves focus into a shadow root before dismissing, and it stays there. |
+| [#804](https://github.com/emilkowalski/sonner/issues/804) | Slow mouse drag over toast text dismisses the toast | A mouse drag starts a swipe, as in Sonner, but a slow one under 45 pixels returns the toast to its place. JSON cards swipe with touch and pen only. |
 | [#802](https://github.com/emilkowalski/sonner/issues/802) | Hovering a toast after narrowing the viewport pushes its action off-screen | Flex wrapping and viewport bounds. Narrow long text and action layouts tested separately. |
 | [#801](https://github.com/emilkowalski/sonner/issues/801) | VoiceOver does not announce Sonner toasts while a Headless UI dialog is open | A single body portal follows the Headless UI modal. After two open/send/close cycles Chromium, Opera and Linux WebKit exposed the message in one polite live region and preserved button focus. Audible VoiceOver output on Safari is unverified. |
 | [#799](https://github.com/emilkowalski/sonner/issues/799) | Toast updated twice by id can end on the older update when the first was published from nested timers | A synchronous store preserves update order. Nested timer test checks the final title. |
@@ -70,14 +67,14 @@ This table tracks the 50 reports from the original survey. It distinguishes our 
 | [#715](https://github.com/emilkowalski/sonner/issues/715) | bug: Toast height from shorter toast is not preserved when another toast with longer content is initiated | The grid uses individual natural heights when expanded. The stack test checks expansion. |
 | [#714](https://github.com/emilkowalski/sonner/issues/714) | feat: Add data-toast-id support to <Toast /> component | The item exposes data-toast-id. Browser tests locate items by it. |
 | [#705](https://github.com/emilkowalski/sonner/issues/705) | Partially revert issue #224: restore hover-to-show close button behavior on desktop devices | Use closeOnHover with closeButton. Focus-within keeps the control accessible and touch devices retain it. |
-| [#691](https://github.com/emilkowalski/sonner/issues/691) | nextjs15 + sonner + shadcn is not applying rich colors on Opera browser  | Corrected semantic CSS precedence. Distinct success and error backgrounds verified in Opera 142 with a shadcn wrapper and Next.js 15.5.31 in an isolated fixture. Next.js 16 remains the supported server target. |
+| [#691](https://github.com/emilkowalski/sonner/issues/691) | nextjs15 + sonner + shadcn is not applying rich colors on Opera browser  | Corrected semantic CSS precedence. Distinct success and error backgrounds verified in Opera 142 with a shadcn wrapper and Next.js 15.5.31 in an isolated fixture. Next.js 15 and 16 are the supported server targets. |
 | [#682](https://github.com/emilkowalski/sonner/issues/682) | With Headless/TailwindCSS: top-center / bottom-center not really centering | Scoped center styles use left 50% and translation. Headless UI with Tailwind on desktop and mobile passed in Chromium and Opera. |
 | [#681](https://github.com/emilkowalski/sonner/issues/681) | Abortable promise toast with abort signal | Pass an AbortSignal to toast.promise. Cancellation suppresses notifications. Pass it to the operation as well to cancel work. |
 | [#678](https://github.com/emilkowalski/sonner/issues/678) | Toast is not centered when using `w-auto` | Center anchoring is independent of the width. Set style.width to auto if needed. |
 | [#671](https://github.com/emilkowalski/sonner/issues/671) | Toast appearance direction | The direction prop accepts top or bottom. The default follows position. |
 | [#669](https://github.com/emilkowalski/sonner/issues/669) | Cannot skip toast promise showing message if options func returns undefined | Returning undefined from a promise message callback dismisses the loader without a result toast. Unit tested. |
 | [#667](https://github.com/emilkowalski/sonner/issues/667) | Sonner toast appears above Radix UI/ShadCN dialogs & sheets and cannot be swiped | Scoped viewport inside a shadcn Radix dialog passed the touch dismissal test in Chromium and Opera. |
-| [#656](https://github.com/emilkowalski/sonner/issues/656) | The requested module 'sonner' does not provide an export named 'ToasterProps' | Import ToasterProps using import type from sonner-ssr/sonner. |
+| [#656](https://github.com/emilkowalski/sonner/issues/656) | The requested module 'sonner' does not provide an export named 'ToasterProps' | Import the type ToasterProps from sonner-ssr. |
 | [#655](https://github.com/emilkowalski/sonner/issues/655) | Feature Request: Popover API Support | Use popover for manual top-layer display in supported browsers. Chromium checks :popover-open. |
 | [#654](https://github.com/emilkowalski/sonner/issues/654) | New Feature: `closeButtonPosition` prop support for Toaster component | closeButtonPosition controls the native viewport. Studio presets have their own close control styling. |
 | [#635](https://github.com/emilkowalski/sonner/issues/635) | Use stricter type checks | The package compiles with strict, noUncheckedIndexedAccess and exactOptionalPropertyTypes. |
@@ -85,7 +82,7 @@ This table tracks the 50 reports from the original survey. It distinguishes our 
 | [#632](https://github.com/emilkowalski/sonner/issues/632) | Challenges by customizing sonner | Use className, style, icons, Studio presets or a custom receiver adapter. |
 | [#630](https://github.com/emilkowalski/sonner/issues/630) | Misleading documentation or bug - custom toast width | The default width is 356px bounded by viewport width minus twice the edge offset. Use style.width to override. |
 | [#605](https://github.com/emilkowalski/sonner/issues/605) | Toast DOM nodes are leaked | Chromium heap snapshots after 20, 220 and 420 JSX toasts retained zero list items after GC. DOM nodes and listener counts stayed at 13 and 160 in this run. A deliberately detached list item was detected in the control snapshot. |
-| [#376](https://github.com/emilkowalski/sonner/issues/376) | Feature: support custom mobile breakpoint | FlashViewport accepts mobileBreakpoint and mobile. Next.js tests switch the placement at a custom breakpoint. |
+| [#376](https://github.com/emilkowalski/sonner/issues/376) | Feature: support custom mobile breakpoint | Toaster accepts mobileBreakpoint and mobile. Next.js tests switch the placement at a custom breakpoint. |
 
 ## Local comparison
 
@@ -94,7 +91,7 @@ This table tracks the 50 reports from the original survey. It distinguishes our 
 | Client adapter and viewport | 11,244 B | 7,132 B | 36.6% |
 | Studio client with presets | 17,631 B | 14,413 B | 18.3% |
 
-The renderer alone is 6,165 bytes gzip. Its styles are part of that figure. These are individual esbuild entries, not a whole Next.js application. The original 4 KiB guard excluded the third-party renderer. Core modules still have a 4 KiB ceiling. The expanded client API has budgets of 6,200 bytes for the renderer, 7,450 for the adapter, 9,000 for the Next entry and 17,350 for Studio with CSS. The standalone Sonner 2.0.8 npm entry measured 9,859 bytes with the same esbuild settings.
+These are the figures of 2.2. The [bundle comparison](benchmark.md) has the ones of today. The renderer alone was 6,165 bytes gzip. Its styles are part of that figure. These are individual esbuild entries, not a whole Next.js application. The original 4 KiB guard excluded the third-party renderer. Core modules still have a 4 KiB ceiling. The client API had budgets of 6,200 bytes for the renderer, 7,450 for the adapter, 9,000 for the Next entry and 17,350 for Studio with CSS. The standalone Sonner 2.0.8 npm entry measured 9,859 bytes with the same esbuild settings.
 
 A headless Chromium sample measured a median 0.30 ms and p95 0.50 ms to change an existing toast title. The historical Sonner run measured 1.20 ms and 1.80 ms respectively. These separate local runs measure DOM mutations only. They do not establish end-to-end rendering speed on other hardware.
 
@@ -109,4 +106,4 @@ To generate the standalone Safari fixture from tests/integrations, run `VOICEOVE
 
 Run `node scripts/test-heap.mjs` to exercise alternating automatic and manual dismissal and inspect native list items after forced garbage collection. The test includes a retained-node positive control. It covers the reported detached DOM leak in Chromium.
 
-Run `node scripts/check-sonner-api.mjs /path/to/sonner/dist/index.d.ts` with the declaration from Sonner 2.0.8. This compares public keys, including option and icon slots. It does not prove identical behavior. History intentionally stores 100 scalar summaries and the active store holds up to 64 entries. Promise handles are awaitable and provide id and unwrap(). Default stacks are expanded. Swipe dismissal uses pen or touch to protect mouse text selection.
+Run `node scripts/check-sonner-api.mjs /path/to/sonner/dist/index.d.ts` with the declaration from Sonner 2.0.8. This compares public keys, including option and icon slots. It does not prove identical behavior. History intentionally stores 100 scalar summaries and the active store holds up to 64 entries. Promise handles are awaitable and provide id and unwrap(). Stacks collapse by default. Swipes work with a finger, a pen or the mouse. A drag with the mouse that selects text does not close the toast.

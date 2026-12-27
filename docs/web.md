@@ -20,6 +20,8 @@ Copy `node_modules/sonner-ssr/dist/web.js` into the site's static directory. Use
 
 The playground's **HTML · Web Component** button downloads a local simulation with the runtime, styles and validated design embedded. External links, image URLs and clipboard actions still depend on browser permissions and network availability. For the agent prompt select your frontend beside **Copy for AI**.
 
+A modal dialog, such as `<dialog>` with `showModal()`, blocks what is outside of it. While it is open, the cards of a component outside of the dialog can be seen but not used. Put a component inside of the dialog if its cards have buttons.
+
 ## Static compression
 
 For static hosting with precompressed assets, run this from a project with the package installed. Choose a new directory. The command leaves existing directories untouched.
