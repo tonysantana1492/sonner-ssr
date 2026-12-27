@@ -565,12 +565,12 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **25.6 kB** | **10.0 kB** |
+| **Sonner SSR 2.6.0** | **26.2 kB** | **10.2 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 12.1 kB. The first card loads another 17.9 kB with its styles, after the page. A `Toaster` with `realtime` loads 19.9 kB, cards included. A bundler that writes a single file includes all of it from the start, about 31 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 12.4 kB. The first card loads another 17.9 kB with its styles, after the page. A `Toaster` with `realtime` loads 20.0 kB, cards included. A bundler that writes a single file includes all of it from the start, about 31 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 
@@ -583,7 +583,8 @@ Delivery is best effort. Tabs share cookies, so usually the first one that is ac
 | `sonner-ssr/server works on the server` | A file with `'use client'` imports it. Use `toast` from `sonner-ssr` there |
 | `the messages of the server need HTTPS` in the console | The page is open over plain HTTP, as with `next start` and the address of your computer in the network. Browsers accept these cookies only over HTTPS or on `localhost` |
 | `Action not connected` on a button | Nothing is registered for its `value`. See [buttons that call your code](#buttons-that-call-your-code) |
-| `401` from `/api/sonner-ssr/realtime` in the console | Nobody has signed in, or `auth` returned `null`. With a `sessionKey`, `auth` and the `Toaster` must give the same one |
+| `401` from `/api/sonner-ssr/realtime` in the console | Nobody has signed in, or `auth` returned `null` |
+| Realtime stops at once, without an error | The `sessionKey` of the `Toaster` is not the one that `auth` returns. In development the log of your server says so |
 | Nothing after the redirect | `await` the call. Check the secret, the scope, the host, HTTPS and that less than 30 seconds passed |
 | It shows only after a reload | The page did not render again. After a `fetch` to a Route Handler, call `router.refresh()` |
 | Every message shows twice | `npx sonner-ssr doctor` says where. Mount one `Toaster`, and no `FlashReceiver` beside the one of `sonner-ssr/next` |

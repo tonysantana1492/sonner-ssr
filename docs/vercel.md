@@ -153,7 +153,8 @@ If you only need a message after a form or a Server Action, leave `realtime` out
 | --- | --- |
 | It works on your computer, but only sometimes on Vercel | The broker is missing, and each instance has its own memory. See step 3 |
 | `ECONNREFUSED 127.0.0.1:6379` in the build or the logs | `REDIS_URL` is missing in that environment |
-| `401` while signed in | `getSession` does not recognize the request. Read its cookies from the `request` that `auth` receives. If you share a connection between tabs, `auth` and the `Toaster` must have the same `sessionKey` |
+| `401` while signed in | `getSession` does not recognize the request. Read its cookies from the `request` that `auth` receives. |
+| Realtime stops at once, without an error | If you share a connection between tabs, `auth` and the `Toaster` must have the same `sessionKey` |
 | `504` in the logs of the route | `maxConnectionMs` is not below `maxDuration` |
 | The progress stops halfway | The work runs outside `after`, or passed the time limit |
 | `Socket timeout` in the logs after a quiet time | Expected. The client found a dead connection and opened another. A message sent at that moment can fail, and the call rejects, so you can send it again |

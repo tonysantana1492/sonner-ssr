@@ -105,6 +105,38 @@ test('the count starts again when the message before is already being shown', as
   assert.deepEqual(shown, ['One', 'Two']);
 });
 
+for (const persist of [false, true])
+  test('nothing is lost while the message before is being shown' + (persist ? ', also stored' : ''), async (t) => {
+    const { create } = page(t);
+    const shown = [];
+    let finish;
+    const deliver = (doc) => {
+      shown.push(words(doc));
+      if (shown.length === 1)
+        return new Promise((resolve, reject) => {
+          finish = { resolve, reject };
+        });
+    };
+    const urgent = create({ scope: 'a', persist, delay: 5, deliver });
+    urgent.send(card('Payment failed'), { critical: true });
+    await until(() => shown.length === 1);
+    const second = urgent.send(card('Payment failed'), { critical: true });
+    finish.resolve();
+    await second;
+    assert.deepEqual(shown, ['Payment failed', 'Payment failed']);
+    assert.equal(Object.keys(localStorage).filter((key) => key.includes('pending')).length, 0);
+
+    // One that failed is counted in the next of its group.
+    shown.length = 0;
+    const queue = create({ scope: 'b', persist, delay: 5, deliver, onError() {} });
+    queue.send(card('One'), { group: 'chat' });
+    await until(() => shown.length === 1);
+    queue.send(card('Two'), { group: 'chat' });
+    finish.reject(Error('No page'));
+    await until(() => shown.length === 2);
+    assert.deepEqual(shown, ['One', '× 2 Two']);
+  });
+
 test('it waits for every kind of editor, also inside a shadow root', async (t) => {
   const { create, document } = page(t);
   const shown = [];

@@ -129,7 +129,7 @@
 .ssr-themed{--mix:60%;--mark:var(--tone);--toast-text:var(--ssr-ink);--toast-secondary:color-mix(in srgb,var(--ssr-ink) 78%,transparent);--tone:var(--ssr-tint-ink,var(--status,var(--ssr-ink)));--demo-radius:var(--border-radius);isolation:isolate}
 :is([data-sonner-theme="dark"] .ssr-themed:not([data-sonner-theme="light"]),.ssr-themed:is([data-sonner-theme="dark"],[data-invert="true"])){--mix:42%;--mark:color-mix(in srgb,var(--tone) var(--mix),var(--toast-text))}
 .ssr-themed .qa-card{font:inherit}
-.ssr-themed .qa-solid:not([style*=color]){--qa-color:var(--ssr-ink);color:var(--ssr-bg)}
+.ssr-themed .qa-solid:not([style*=color]){--qa-color:var(--ssr-ink);--on-tone:var(--ssr-bg)}
 .ssr-themed .json-body{gap:0}
 .ssr-themed .json-block-title{font-size:inherit;font-weight:600}
 [data-sonner-toast].studio-still,.studio-still .toast-fill {transition:none!important;animation:none!important}
@@ -157,7 +157,7 @@
   .demo-toast,.demo-toast button{border:1px solid ButtonText!important}
   .demo-toast{background:Canvas!important}
   /* The browser paints the page behind the words, so words in the color of the page would disappear. */
-  .qa-buttons button{background:ButtonFace!important}
+  .qa-buttons button{background:ButtonFace!important;border:1px solid ButtonText!important}
   .qa-buttons button:not([data-done]){color:ButtonText!important}
   .qa-buttons [data-done]{forced-color-adjust:none}
   .qa-buttons [data-done]:after{color:ButtonText!important}
@@ -197,6 +197,8 @@
 .qa-buttons button:hover{filter:brightness(.85)}
 
 .qa-buttons.qa-icons button{flex-direction:column;background:transparent}
+/* Without its fill, a solid button has the color of the others. */
+.qa-buttons.qa-icons .qa-solid{--on-tone:color-mix(in srgb,var(--qa-color) var(--mix),var(--toast-text))!important}
 /* Keep the full rounded surface stationary. Only the trailing edge travels. */
 /* react-only */
 .toast-fill,

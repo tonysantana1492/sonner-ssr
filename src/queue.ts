@@ -87,6 +87,16 @@ export function createQueue({
       }
     storedEntries.delete(id);
   }
+  function store(id: string, entry: Entry) {
+    try {
+      const raw = JSON.stringify(entry);
+      localStorage.setItem(prefix + id, raw);
+      storedEntries.set(id, raw);
+    } catch (e) {
+      storedEntries.delete(id);
+      onError?.(e);
+    }
+  }
   function trim() {
     while (pending.size > 100) {
       // Ordinary messages make room first. Whoever sent the queue its messages learns about each loss.
@@ -181,11 +191,18 @@ export function createQueue({
           failures = 0;
         } catch (error) {
           failed = true;
+          // A newer message of the group began to count again. This one was not seen, so it counts too.
+          const newer = pending.get(id);
+          if (newer && newer !== entry) {
+            newer.count += entry.count;
+            if (storedEntries.has(id)) store(id, newer);
+          }
           throw error;
         } finally {
           showing.delete(entry);
         }
-        if (storedEntries.has(id))
+        // After a newer message of this tab, the copy is of that one.
+        if (storedEntries.has(id) && pending.get(id) === entry)
           try {
             // The copy that another tab stored is delivered too.
             const other = JSON.parse(localStorage.getItem(prefix + id) ?? 'null');
@@ -234,21 +251,14 @@ export function createQueue({
       const doc = composeNotification(card);
       const id = group ?? doc.id ?? doc.type + ':' + notificationTitle(doc);
       const existing = pending.get(id);
-      pending.set(id, {
+      const entry = {
         queuedAt: Date.now(),
         doc,
         count: existing && !showing.has(existing) ? existing.count + 1 : 1,
         critical: critical || !!existing?.critical,
-      });
-      if (persist)
-        try {
-          const raw = JSON.stringify(pending.get(id));
-          localStorage.setItem(prefix + id, raw);
-          storedEntries.set(id, raw);
-        } catch (e) {
-          storedEntries.delete(id);
-          onError?.(e);
-        }
+      };
+      pending.set(id, entry);
+      if (persist) store(id, entry);
       trim();
       if (critical) return run(true);
       schedule();

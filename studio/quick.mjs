@@ -3,6 +3,7 @@ import { createElement as h, useContext, useState, useRef, useEffect } from 'rea
 
 import { Felt, inUse, Reading, toast } from './renderer.js';
 import { say as inWords } from './labels.js';
+import { onScrollbar } from './scrollbar.js';
 import { paths, safeUrl, execute, ink, shapes, tall } from './primitives.mjs';
 export const actionIcon = (key) =>
   h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: paths[key] }));
@@ -112,7 +113,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
   function begin(e) {
     if (!e.isPrimary || e.button > 0) return;
     gesture.current = { startX: e.clientX, startY: e.clientY };
-    if (!quick.gestures || e.target.closest('button')) return;
+    if (!quick.gestures || e.target.closest('button') || onScrollbar(e.target, e.nativeEvent.offsetX)) return;
     e.target.setPointerCapture?.(e.pointerId);
     const g = (gesture.current = { x: e.clientX, y: e.clientY });
     if (fold)

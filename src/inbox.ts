@@ -286,7 +286,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   listen('sonner-ssr:clear', (s) => {
     if (s === scope) forget();
   });
-  listen('sonner-ssr:logout', forget);
+  // Also what is stored, which would return with the next page.
+  listen('sonner-ssr:logout', () => clearInbox(scope));
   window.addEventListener(
     'storage',
     (e) => {

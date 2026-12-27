@@ -1071,7 +1071,7 @@ test('doctor and init name a client file with the Toaster of the server', (t) =>
   const app = project(t, html("import { Providers } from '../components/providers';\n", '<Providers />'), files);
   for (const command of ['doctor', 'init']) {
     const { status, stderr } = app.run(command);
-    assert.equal(status, 0, stderr);
+    assert.equal(status, Number(command === 'doctor'), stderr);
     assert.match(stderr, /'use client'.*components\/providers\.tsx/);
   }
   const good = project(t, nextToaster, { ...secret, 'app/page.tsx': emptyPage });
@@ -1155,8 +1155,9 @@ test('doctor warns about a secret that Git keeps', (t) => {
     spawnSync('git', args, { cwd: empty.cwd });
   assert.doesNotMatch(empty.run('doctor').stderr, /Git/);
   git('add', '.env');
-  const { status, stderr } = app.run('doctor');
-  assert.equal(status, 0);
+  const { status, stderr, stdout } = app.run('doctor');
+  assert.equal(status, 1);
+  assert.match(stdout, /To do:\n- .*out of Git.*\.env/);
   assert.match(stderr, /Git.*\.env/);
   assert.doesNotMatch(stderr, /bbbb/);
 });
@@ -1175,11 +1176,38 @@ test('doctor calls the Toaster of Next.js a Toaster, and says when a page has tw
   assert.match(one.run('doctor').stdout, /Toasters: app\/layout\.tsx:2 · receivers: app\/layout\.tsx:2/);
   assert.doesNotMatch(one.run('doctor').stderr, /twice/);
   const both = "import { Toaster } from 'sonner-ssr/next';\nimport { Toaster as Mine } from 'sonner-ssr';\n";
-  const two = project(t, body('<Toaster /><Mine />', both));
-  assert.match(two.run('doctor').stderr, /show each toast twice.*layout\.tsx:3/);
+  const two = project(t, body('<Toaster />', "import { Toaster } from 'sonner-ssr/next';\n"), {
+    'app/page.tsx': "import { Toaster } from 'sonner-ssr';\nexport default () => <Toaster />;",
+  }).run('doctor');
+  assert.match(two.stderr, /show each toast twice.*layout\.tsx:2/);
+  assert.match(two.stdout, /To do:\n- Keep one Toaster on each page.*page\.tsx:2/);
+  assert.equal(two.status, 1);
+  // In one file they can be the two sides of a condition.
+  const either = project(t, body('{wide ? <Toaster /> : <Mine />}', both), secret).run('doctor');
+  assert.match(either.stderr, /Check that only one of these shows/);
+  assert.match(either.stdout, /Ready\. Check the warnings above\./);
   // One with an id only shows its own toasts.
   const apart = project(t, body('<Toaster /><Mine id="editor" />', both));
   assert.doesNotMatch(apart.run('doctor').stderr, /twice/);
+});
+test('doctor is not ready while a warning says that nothing shows', (t) => {
+  const alone = project(t, body('<FlashReceiver />', "import { FlashReceiver } from 'sonner-ssr/next';\n")).run(
+    'doctor',
+  );
+  assert.match(alone.stdout, /To do:\n- Mount the Toaster of sonner-ssr next to FlashReceiver/);
+  const inBrowser = project(t, "'use client';\n" + page('sonner-ssr/next')).run('doctor');
+  assert.match(inBrowser.stdout, /To do:\n- Do not import sonner-ssr\/next.*layout\.tsx/);
+  assert.deepEqual([alone.status, inBrowser.status], [1, 1]);
+});
+test('doctor reads a long page in no time', (t) => {
+  const row = '<div className="row" data-x={1}><span>Text</span></div>\n';
+  const app = project(t, page('sonner-ssr/next'), {
+    ...secret,
+    'app/page.tsx': 'export default () => <div>\n' + row.repeat(2500) + '</div>;',
+  });
+  const start = performance.now();
+  assert.equal(app.run('doctor').status, 0);
+  assert.ok(performance.now() - start < 5000);
 });
 test('doctor says what a redirect without a message can do', (t) => {
   const app = project(t, page('sonner-ssr/next'), {

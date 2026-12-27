@@ -12,6 +12,14 @@ const aliases = {
   font: ['--sonner-font', '--font-sans', '--font-family', '--font-body'],
 };
 
+/** Whether a rule is of the dark theme alone. `:root, .dark` is of both. */
+function onlyDark(rule: string) {
+  const text = rule.replace(/:not\([^)]*\)/g, '');
+  const parts = text.trimStart().startsWith('@')
+    ? [text]
+    : text.replace(/\([^()]*\)/g, (group) => group.replaceAll(',', ' ')).split(',');
+  return parts.every((part) => /\bdark\b/i.test(part));
+}
 // A whole stylesheet has a dark theme too. It only counts when there is no other.
 function variables(css: string) {
   const light: Record<string, string> = {},
@@ -22,7 +30,7 @@ function variables(css: string) {
   for (let i = 0; i < parts.length; i += 2) {
     const text = parts[i] ?? '',
       end = parts[i + 1];
-    if (end === '{') rules.push(!!rules.at(-1) || /\bdark\b/i.test(text.replace(/:not\([^)]*\)/g, '')));
+    if (end === '{') rules.push(!!rules.at(-1) || onlyDark(text));
     else {
       const [, name, value] = /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(text) ?? [];
       if (name && value !== undefined) (rules.at(-1) ? dark : light)[name] = value;

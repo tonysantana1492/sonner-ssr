@@ -88,7 +88,7 @@ New with it
 - `sonner-ssr/server` in a Client Component says what to import instead of asking for the secret. A page over plain HTTP says once in the console why the messages of the server do not arrive, and in development two Toasters that show the same toasts are named.
 - The errors of a card name the field that you wrote, such as `notification.actions[0].url`, and what it accepts. An unknown template is named next to the ones that exist.
 - The types ask for the `url` of a link, and options accept `undefined` under `exactOptionalPropertyTypes`.
-- `doctor` ends with `Ready` or with what is left to do, and finds two Toasters on one page. `init` and `migrate` follow the quotes and semicolons of the project, leave a complete `.gitignore` alone, and `migrate` names the settings that list `sonner`.
+- `doctor` ends with `Ready` or with what is left to do, and finds two Toasters on one page. A warning that means that nothing shows, or a secret that Git keeps, counts as something to do. `init` and `migrate` follow the quotes and semicolons of the project, leave a complete `.gitignore` alone, and `migrate` names the settings that list `sonner`.
 - The history of `NotificationCenter` and `NotificationInbox` has every message of the server and every card. Before, only Studio and live jobs reached it.
 
 Realtime and delivery
@@ -112,7 +112,7 @@ Realtime and delivery
 - An unreadable entry in the store no longer stops the ones after it. Redis Streams recovers when Redis lost its last writes. The memory broker forgets people beyond `maxRecipients`, 10,000 by default.
 - In development, the server says once when the `sessionKey` of the page and the one of `auth` differ.
 - `createNotifier` takes the short form of a card. A webhook refuses an address with a user and password, and `webPush` drops a link too long for its limit.
-- A queue tries again when a message fails (`retryMs`), and an urgent message no longer brings the others with it. A count that grows while its message shows is not lost.
+- A queue tries again when a message fails (`retryMs`), and an urgent message no longer brings the others with it. A count that grows while its message shows is not lost, also when that message fails or is stored.
 - `connectSocket` reports what it cannot read, and takes its running card away when it stops.
 - Under the ordinary `Toaster`, a realtime message without `appearance` follows its theme, rich colors and icons, and a running job shows the loading icon.
 - `init --realtime` recognizes the `Toaster` of shadcn/ui.
@@ -142,8 +142,8 @@ JSON cards
 - Selecting the words of a card does not open it.
 - In the Web Component a finger moves the card, and closes it with the distance or the speed that React asks for.
 - A press on the Inbox works while a job updates the list, and the list stays where it was.
-- A long plain toast scrolls inside when the screen is small or enlarged. Your own JSX and unstyled toasts take the font of the page.
-- `readTheme` no longer mixes the dark variables of a stylesheet into the light theme.
+- A long plain toast scrolls inside when the screen is small or enlarged, also when the window changes with the toast open. Dragging a scrollbar no longer moves or closes a toast. Your own JSX and unstyled toasts take the font of the page.
+- `readTheme` no longer mixes the dark variables of a stylesheet into the light theme. A rule for both, such as `:root, .dark`, counts.
 - A toast can be used over a Headless UI dialog whose panel has an `id` of its own.
 - The code of JSON cards, about 18 kB gzip with its styles, loads with the first card. It used to be in the first download. Messages that arrive while it loads wait and show in order. If it does not load in five seconds, the title and the description show as text, and `sonner-ssr:diagnostic` reports it.
 - Cards and `NotificationCenter` bring their own styles.

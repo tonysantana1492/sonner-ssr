@@ -65,7 +65,7 @@ function Talk() {
   window.change = setText;
   return h('div', null, h(Toaster), text && h('div', { role: 'dialog', 'aria-modal': true }, text));
 }
-Object.assign(window, { h, Talk, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
+Object.assign(window, { h, createRoot, Talk, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, clearInbox, mountAgent, mountWorkspace, readTheme, useSonner, agentFlow, agentTemplate, NotificationInbox, defaultInbox, flowTemplate,
   deliver, createFlash, FlashReceiver, NotificationCenter, root,
   // What a browser keeps after the server answers.
@@ -4700,16 +4700,23 @@ const tests = {
   async 'a toast of your own has the font of the page'(page) {
     const sizes = await page.evaluate(async () => {
       document.body.style.font = '18px/30px serif';
+      // The classic reset of many pages.
+      document.head.append(
+        Object.assign(document.createElement('style'), { textContent: 'ol,ul,li,div,span{font:inherit}' }),
+      );
       render(h(Toaster));
       await sleep(50);
       toast.custom(() => h('div', null, 'Own'), { duration: Infinity });
       toast('Plain', { duration: Infinity });
       await sleep(100);
       return cards().map((el) =>
-        [el.textContent, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight].join(' '),
+        // WebKit gives 20.300001px.
+        [el.textContent, getComputedStyle(el).fontSize, +parseFloat(getComputedStyle(el).lineHeight).toFixed(2)].join(
+          ' ',
+        ),
       );
     });
-    assert.deepEqual(sizes.toSorted(), ['Own 18px 30px', 'Plain 14px 20.3px']);
+    assert.deepEqual(sizes.toSorted(), ['Own 18px 30', 'Plain 14px 20.3']);
   },
   async 'selecting the words of a card does not open it'(page) {
     await page.evaluate(async () => {
@@ -4740,6 +4747,183 @@ const tests = {
     assert.deepEqual(await opened(), ['false', 'false']);
     for (const title of titles) await title.click();
     assert.deepEqual(await opened(), ['true', 'true']);
+  },
+  async 'a browser without :has shows toasts'(page) {
+    const texts = await page.evaluate(async () => {
+      for (const name of ['querySelector', 'querySelectorAll', 'matches', 'closest'])
+        for (const type of [Element, Document]) {
+          const own = type.prototype[name];
+          if (own)
+            type.prototype[name] = function (query) {
+              if (query.includes(':has(')) throw new DOMException('Unknown selector', 'SyntaxError');
+              return own.call(this, query);
+            };
+        }
+      render([h(Toaster, { key: 1 }), h('p', { key: 2 }, 'Page')]);
+      await sleep(50);
+      toast('Hi', { duration: Infinity });
+      showCard(card('Card'));
+      await sleep(300);
+      return [document.querySelector('p')?.textContent, cards().length];
+    });
+    assert.deepEqual(texts, ['Page', 2]);
+  },
+  async 'a long toast scrolls after the window gets smaller, and its scrollbar does not close it'(page) {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.evaluate(async () => {
+      window.failures = 0;
+      window.addEventListener('error', () => window.failures++);
+      render(h(Toaster));
+      await sleep(50);
+      // A border is where the scrollbar is, which this browser hides.
+      document.head.append(
+        Object.assign(document.createElement('style'), {
+          textContent: '.bar{border-right:20px solid red}.mine{max-height:120px;overflow:auto}',
+        }),
+      );
+      const words = { description: 'description '.repeat(90), duration: Infinity };
+      toast('Long', { ...words, id: 'long', classNames: { content: 'bar' } });
+      await sleep(500);
+    });
+    await page.setViewportSize({ width: 1000, height: 300 });
+    await page.waitForTimeout(500);
+    const box = await page.evaluate(() => {
+      const [el] = cards();
+      const { top, bottom } = el.getBoundingClientRect();
+      const bar = el.querySelector('.bar').getBoundingClientRect();
+      return { fits: top >= 0 && bottom <= innerHeight, x: bar.right - 10, y: bar.top + 20 };
+    });
+    assert.equal(box.fits, true);
+    const drag = async (x) => {
+      await page.mouse.move(x, box.y);
+      await page.mouse.down();
+      await page.mouse.move(x, box.y + 40, { steps: 3 });
+      await page.mouse.move(x, box.y + 90, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForTimeout(400);
+      return page.evaluate(() => cards().length);
+    };
+    assert.equal(await drag(box.x), 1);
+    // A window with room again, words that grow by themselves, and a height of the page.
+    await page.setViewportSize({ width: 1000, height: 700 });
+    const seen = await page.evaluate(async () => {
+      await sleep(400);
+      const long = () => cards().map((el) => el.querySelector('[data-content]').hasAttribute('data-long'));
+      const before = long();
+      const title = document.createElement('i');
+      cards()[0].querySelector('[data-description]').append(title);
+      title.textContent = ' more'.repeat(900);
+      await sleep(400);
+      const after = long();
+      toast('Mine', { id: 'long', classNames: { content: 'mine' } });
+      await sleep(400);
+      return [before, after, cards()[0].querySelector('.mine').clientHeight, window.failures];
+    });
+    assert.deepEqual(seen, [[false], [true], 120, 0]);
+  },
+  async 'a toast goes into the panel of a Headless UI dialog, never into a button or a title'(page) {
+    const places = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      toast('Saved', { duration: Infinity });
+      const state = 'data-headlessui-state="open"';
+      const out = [];
+      for (const inside of [
+        `<h2 id="headlessui-dialog-title-1" ${state}>T</h2><div id="headlessui-dialog-panel-1" ${state}></div>`,
+        `<h2 id="name" ${state}>T</h2><p id="text" ${state}>D</p><div id="mine" ${state}><button ${state}>B</button></div>`,
+        `<div id="name" ${state}>T</div><div id="mine" ${state}></div>`,
+        `<div><button ${state}>B</button></div>`,
+      ]) {
+        const dialog = document.createElement('div');
+        dialog.innerHTML = `<div id="dialog" role="dialog" aria-modal="true" aria-labelledby="name" ${state}>${inside}</div>`;
+        document.body.append(dialog);
+        await until(() => document.querySelector('ssr-host'));
+        out.push(document.querySelector('ssr-host')?.parentNode.id);
+        dialog.remove();
+        await until(() => !document.querySelector('ssr-host'));
+      }
+      return out;
+    });
+    assert.deepEqual(places, ['headlessui-dialog-panel-1', 'mine', 'mine', 'dialog']);
+  },
+  async 'a solid button can be read when it worked, with the icon above and in high contrast'(page) {
+    const luminance = (color) => {
+      const values = color.match(/[\d.]+/g).map(Number);
+      const [r, g, b] = values.slice(0, 3).map((part) => (color.startsWith('rgb') ? part / 255 : part) ** 2.2);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => {
+      const [low, high] = [luminance(a), luminance(b)].toSorted((x, y) => x - y);
+      return (high + 0.05) / (low + 0.05);
+    };
+    for (const theme of ['light', 'dark']) {
+      const seen = await page.evaluate(async (theme) => {
+        document.querySelector('main').replaceChildren();
+        const stop = mount(h(Toaster, { theme }));
+        await sleep(50);
+        const solid = { type: 'custom', label: 'Go', value: 'v', variant: 'solid', close: false };
+        const doc = (title, more) =>
+          card(title, { behavior: { sticky: true }, ...more }, [
+            { kind: 'actions', items: [solid] },
+            { kind: 'actions', layout: 'icons', items: [{ ...solid, label: 'Icon' }] },
+          ]);
+        showCard(doc('Themed'), { simulate() {} });
+        showCard(doc('Light accent', { appearance: { preset: 'glass', theme, accent: '#ffd54a' } }), { simulate() {} });
+        showCard(doc('No accent', { appearance: { preset: 'glass', theme } }), { simulate() {} });
+        await sleep(400);
+        const out = [];
+        for (const el of cards()) {
+          const [fill, icon] = el.querySelectorAll('.qa-solid');
+          fill.click();
+          await until(() => fill.dataset.done === '');
+          const done = getComputedStyle(fill);
+          out.push({
+            title: el.querySelector('.json-block-title').textContent,
+            label: done.color,
+            tick: getComputedStyle(fill, '::after').color,
+            fill: done.backgroundColor,
+            icon: getComputedStyle(icon).color,
+            card: theme === 'dark' ? 'rgb(24,24,27)' : 'rgb(255,255,255)',
+          });
+        }
+        toast.dismiss();
+        await sleep(400);
+        stop();
+        return out;
+      }, theme);
+      assert.equal(seen.length, 3);
+      for (const look of seen) {
+        const about = theme + ' ' + JSON.stringify(look);
+        assert.match(look.label, /, 0\)$/, about);
+        assert.ok(contrast(look.tick, look.fill) >= 3, about);
+        assert.ok(contrast(look.icon, look.card) >= 2.5, about);
+      }
+    }
+    if (name === 'webkit') return;
+    await page.emulateMedia({ forcedColors: 'active' });
+    const border = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      showCard(card('Themed', {}, [{ kind: 'actions', items: [{ type: 'custom', label: 'Go', value: 'v' }] }]));
+      await sleep(200);
+      return getComputedStyle(cards()[0].querySelector('.qa-buttons button')).borderTopWidth;
+    });
+    assert.equal(border, '1px');
+  },
+  async 'a card that is open or came early takes the language of its Toaster'(page) {
+    const names = await page.evaluate(async () => {
+      showCard(card('Early', { behavior: { sticky: true }, expanded: [{ kind: 'text', text: 'More' }] }));
+      const root = createRoot(document.querySelector('main'));
+      const read = () => cards()[0].querySelector('.qa-toggle').getAttribute('aria-label');
+      const out = [];
+      for (const text of ['Abrir aviso', 'Ouvrir']) {
+        root.render(h(Toaster, { labels: { 'Expand notification': text } }));
+        await sleep(300);
+        out.push(read());
+      }
+      return out;
+    });
+    assert.deepEqual(names, ['Abrir aviso', 'Ouvrir']);
   },
   async 'a socket that ends takes its running card away and reports what it cannot read'(page) {
     const seen = await page.evaluate(async () => {
@@ -4846,14 +5030,22 @@ window.draw = (...list) => root.render(h(StrictMode, null, list.map((props, i) =
     await page.evaluate(dev[0].text);
     const draw = async (...list) => {
       await page.evaluate((list) => window.draw(...list), list);
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(2300);
       return warnings.filter((text) => text.includes('more than one Toaster')).length;
     };
     assert.equal(await draw({}), 0);
     assert.equal(await draw({}, { id: 'editor' }), 0);
     // Another page brings its own.
     assert.equal(await draw({ key: 'other' }), 0);
-    assert.ok((await draw({}, {})) > 0);
+    // Both are there while the first one leaves.
+    await page.evaluate(() => {
+      window.draw({ key: 'other' }, { key: 'next' });
+      setTimeout(() => window.draw({ key: 'next' }), 800);
+    });
+    await page.waitForTimeout(1000);
+    assert.equal(await draw({ key: 'next' }), 0);
+    assert.equal(await draw({}, {}), 1);
+    assert.equal(await draw({ key: 'a' }, { key: 'b' }), 1);
   },
 };
 const name = process.env.BROWSER ?? 'chromium';

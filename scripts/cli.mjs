@@ -236,7 +236,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     }
   }
   /** The opening tags of a component: where the name ends, its own properties without their values, and what it spreads. */
-  function tags(code, local) {
+  function tags(code, local, first = false) {
     const found = [];
     for (const hit of code.matchAll(new RegExp('<' + local.replace(/[$.]/g, '\\$&') + '(?=[\\s/>])', 'g'))) {
       const at = hit.index + hit[0].length;
@@ -259,6 +259,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       const realtime = !off && /\srealtime(?=[\s=/]|$)/.test(own.replace(/\{[^}]*\}/g, ' {} '));
       const named = /\sid\s*=/.test(own);
       found.push({ at, spread, realtime, off, named, url: url && (url[2] ?? 'another address') });
+      if (first) break;
     }
     return found;
   }
@@ -548,10 +549,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       /(?:<|\bcreateElement\s*\(\s*)([A-Za-z_$][\w$.]*)(?=[\s/>,)])|self\.__toasts\b|\bredirect\s*\(/g,
     )) {
       const buckets = hit[1] ? mounts.get(hit[1]) : [hit[0].startsWith('redirect') ? redirects : legacy];
+      if (!buckets) continue;
       const path = file + ':' + code.slice(0, hit.index).split('\n').length;
-      for (const bucket of buckets ?? []) bucket.push(path);
+      for (const bucket of buckets) bucket.push(path);
       if (hit[1] === 'FlashReceiver') bare.add(path);
-      if (hit[1] && tags(code.slice(hit.index), hit[1])[0]?.named) apart.add(path);
+      if (buckets.includes(viewports) && hit[0][0] === '<' && tags(code.slice(hit.index), hit[1], true)[0]?.named)
+        apart.add(path);
     }
   }
   // What another component mounts counts where that component is used.
@@ -594,6 +597,13 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       )
       .filter((x) => x.length > 1)
       .flat(),
+  );
+  // Two in one file can be the two sides of a condition.
+  const sure = [...twice].filter((path) =>
+    pages.some((page) => {
+      const shown = on(page, [...twice]);
+      return shown.includes(path) && shown.some((other) => holder(other) !== holder(path));
+    }),
   );
   const silent = pages.filter((page) => !on(page, receivers).length);
   const depth = (file) => (isPage.test(file) ? 99 : isLayout.test(file) ? file.split(sep).length : 0);
@@ -653,12 +663,15 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       ...redirects,
     );
   if (legacy.length) console.log('Review legacy bootstrap:', ...legacy);
-  if (receivers.length && !toasters.length && receivers.every((path) => bare.has(path)))
+  const alone = receivers.length > 0 && !toasters.length && receivers.every((path) => bare.has(path));
+  if (alone)
     console.warn(
       'FlashReceiver shows nothing alone. Mount Toaster from sonner-ssr too, or only the one from sonner-ssr/next.',
     );
   if (doubled.length) console.warn('Possible duplicate receivers:', ...doubled);
-  if (twice.size) console.warn('These show each toast twice. Keep one Toaster on each page:', ...twice);
+  if (sure.length) console.warn('These show each toast twice. Keep one Toaster on each page:', ...sure);
+  else if (twice.size)
+    console.warn('Check that only one of these shows at a time, or each toast shows twice:', ...twice);
   const inBrowser = scan('.').filter(
     (file) =>
       /^\s*['"]use client['"]/.test(parsed(file)) &&
@@ -780,6 +793,10 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       !receivers.length &&
         'No page shows the messages of your server. Run npx sonner-ssr init, or mount Toaster from sonner-ssr/next in a shared layout.',
       doubled.length > 0 && 'Keep one receiver on each page: ' + doubled.join(', '),
+      sure.length > 0 && 'Keep one Toaster on each page: ' + sure.join(', '),
+      alone && 'Mount the Toaster of sonner-ssr next to FlashReceiver.',
+      inBrowser.length > 0 && 'Do not import sonner-ssr/next where it says use client: ' + inBrowser.join(', '),
+      tracked.length > 0 && 'Take the secret out of Git, and use a new one: ' + tracked.join(', '),
       !valid &&
         (key === undefined
           ? 'Set SONNER_SSR_SECRET. npx sonner-ssr init writes a random one in .env.local.'
@@ -790,7 +807,8 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       checkRealtime && !outside && !hasRoute && 'Create ' + route + '. npx sonner-ssr init --realtime does it.',
       checkRealtime && !outside && !configured && 'Return the user of your session in auth, in ' + config + '.',
     ].filter(Boolean);
-    console.log(steps.length ? '\nTo do:' : '\nReady.');
+    const doubts = twice.size > 0 || (receivers.length > 0 && silent.length > 0);
+    console.log(steps.length ? '\nTo do:' : doubts ? '\nReady. Check the warnings above.' : '\nReady.');
     for (const step of steps) console.log('- ' + step);
     process.exitCode = Number(steps.length > 0);
   } else {

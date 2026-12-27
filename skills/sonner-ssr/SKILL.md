@@ -227,7 +227,7 @@ After starting a job, call `revalidatePath('/', 'layout')` so the layout passes 
 - Never call `progress`, `send` or `update` inside `handle`. After the job is done they throw.
 - The × of a card only closes it in that browser, so a card that waits for an answer returns on reload. Give it a button that leads to `$dismiss`, as above.
 - Without a job, `resolve` answers 404 and the browser stops trying. Mount `LiveNotifications` only when there is one, and change its `url` for each new job.
-- Jobs live in the memory of one long-running process. For serverless or several replicas, tell the owner and save each state with the third argument of `createJob`, `{ restore, save }`, and a real queue.
+- Jobs live in the memory of one long-running process. For serverless or several replicas, tell the owner and save each state with the third argument of `createJob`, `{ restore, opened, save }`, and a real queue. `save(frame, previous, opened)` gets the number that keeps the idempotency key of the buttons. Store it with the frame, and give both back as `restore` and `opened`.
 
 One title and a bar is enough? `const job = live('Uploading')` from `sonner-ssr/realtime`, then `job.progress(40)`, `job.success('Uploaded')` or `job.error('Upload failed')`. Same route and same listener.
 

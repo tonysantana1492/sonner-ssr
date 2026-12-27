@@ -90,3 +90,14 @@ test('a whole stylesheet gives its light theme, wherever the dark one is', () =>
   // Only the dark theme was pasted, so that is the one to read.
   assert.deepEqual(readTheme('.dark { --primary: #ffffff }'), { accent: '#ffffff' });
 });
+
+test('a rule for both themes counts for the light one', () => {
+  for (const both of [':root, .dark', ':root,[data-theme="dark"]', ':is(.light, .dark), :root'])
+    assert.deepEqual(readTheme(both + ' { --radius: 12px } :root { --primary: #123456 } .dark { --primary: #fff }'), {
+      accent: '#123456',
+      radius: 12,
+    });
+  assert.deepEqual(readTheme(':root { --primary: #123456 } :is(.dark, .night) p { --radius: 12px }'), {
+    accent: '#123456',
+  });
+});

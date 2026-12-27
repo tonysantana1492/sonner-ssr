@@ -104,7 +104,7 @@ export function useReceiver({ deliveries, documents, secure = true, dedupeMs, ..
   const receive = useInbox();
   // No dependencies: a new message changes the cookies and none of these props. A consumed one is gone.
   useEffect(() => {
-    if (secure && !isSecureContext && !explained) {
+    if (secure && window.isSecureContext === false && !explained) {
       explained = true;
       console.warn('sonner-ssr: the messages of the server need HTTPS. Over HTTP a browser refuses their cookies.');
     }

@@ -94,8 +94,8 @@
   align-items: center;
   gap: 12px;
 }
-/* Yours have the font of the page. */
-:where(.ssr-native > li:not([data-own])) {
+/* Yours have the font of the page. Two elements win over a reset, and lose against a class. */
+ol:where(.ssr-native) > li:where(:not([data-own])) {
   font: 14px/1.45 system-ui;
 }
 /* Your own JSX and unstyled toasts are as wide as what they hold, and sit on the edge of the stack. */
@@ -144,7 +144,7 @@
   flex: 1;
 }
 /* A message taller than the screen scrolls inside, where the keyboard and a finger can reach its end. */
-.ssr-native [data-long] {
+:where(.ssr-native [data-long]) {
   max-height: max(60px, calc(100dvh - 130px));
   overflow: auto;
   overscroll-behavior: contain;

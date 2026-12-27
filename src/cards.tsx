@@ -1,9 +1,9 @@
 'use client';
-import { Component, createRef, type ReactNode, type Ref } from 'react';
+import { Component, createRef, useContext, type ReactNode, type Ref } from 'react';
 import { adopt } from './adopt.js';
 import { emit } from './emit.js';
 import { defaultsFor, type Appearance } from './card-loader.js';
-import { refresh, toast } from './renderer.js';
+import { refresh, Texts, toast } from './renderer.js';
 import type { Durations, Flash } from './core.js';
 import { createFlash } from './create-flash.js';
 import { Quick, statusIcon, type Buttons } from './quick.mjs';
@@ -142,7 +142,7 @@ function Body({
   onExpire?: (() => void) | undefined;
 }) {
   const b = doc.behavior ?? {},
-    labels = defaultsFor(event.toasterId)?.labels;
+    labels = useContext(Texts);
   return (
     <>
       <style href="sonner-ssr-cards" precedence="low" ref={(el) => adopt(el, css)}>

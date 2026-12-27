@@ -34,9 +34,10 @@ jobs:
             echo "::error::package.json has version $version, and this branch is $GITHUB_REF_NAME"
             exit 1
           fi
-          result=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
+          result=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --branch main --event push --limit 1 \
+            --json status,conclusion --jq '.[0] | if .status == "completed" then .conclusion else .status // "missing" end')
           if [ "$result" != success ]; then
-            echo "::error::The CI of $GITHUB_SHA is '$result'. Publish a commit of main whose CI has passed."
+            echo "::error::The CI of main for $GITHUB_SHA is '$result'. Publish a commit of main whose CI has passed."
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"

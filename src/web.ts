@@ -13,6 +13,7 @@ import { mediaURL, tint, view } from './json-view.js';
 import { media, news } from './media.js';
 import { execute, ink, paths, shapes, tall } from './primitives.mjs';
 import { say, type Labels } from './labels.js';
+import { onScrollbar } from './scrollbar.js';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
 import { adopt } from './adopt.js';
 import { glow, type Light } from './glow.js';
@@ -345,9 +346,10 @@ function makeCard(
     body.onpointerdown = (e) => {
       from = e;
       used = false;
-      if ((e.target as Element).closest('button,details') || !e.isPrimary || e.button !== 0) return;
+      const target = e.target as Element;
+      if (target.closest('button,details') || !e.isPrimary || e.button !== 0 || onScrollbar(target, e.offsetX)) return;
       down = e;
-      (e.target as Element).setPointerCapture?.(e.pointerId);
+      target.setPointerCapture?.(e.pointerId);
       if (expand)
         hold = window.setTimeout(() => {
           used = true;
@@ -356,7 +358,7 @@ function makeCard(
     };
     body.onpointermove = (e) => {
       // A long press and a click stay in their place.
-      if (!down) return;
+      if (!down || down.pointerId !== e.pointerId) return;
       const dx = e.clientX - down.clientX,
         dy = e.clientY - down.clientY;
       if (Math.hypot(dx, dy) > 10) {

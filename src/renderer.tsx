@@ -26,6 +26,7 @@ import type { MessageInput, NotificationJSON } from './json.js';
 import type { RealtimeOption } from './realtime-stream.js';
 import { useRealtime } from './use-realtime.js';
 import { say, type Labels } from './labels.js';
+import { onScrollbar } from './scrollbar.js';
 
 type Kind = 'message' | 'success' | 'error' | 'warning' | 'info' | 'loading';
 type ID = string | number;
@@ -127,6 +128,8 @@ type Memory = {
 export const Felt = createContext<Memory | null>(null);
 /** True while a tap keeps the whole stack open. */
 export const Reading = createContext(false);
+/** What the Toaster translates, for the cards inside it. */
+export const Texts = createContext<Labels | undefined>(undefined);
 type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: Memory };
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
@@ -671,6 +674,7 @@ function Notice({
             !e.isPrimary ||
             !(e.target instanceof Element) ||
             e.target.closest(interactive) ||
+            onScrollbar(e.target, e.nativeEvent.offsetX) ||
             !e.currentTarget.contains(e.target)
           )
             return;
@@ -834,6 +838,18 @@ function watch(fn: () => void) {
     modal = undefined;
   };
 }
+/** The panel of a Headless UI dialog. With an id of its own, it is the first part that can hold a toast. */
+function panelOf(dialog: Element) {
+  const named = [dialog.getAttribute('aria-labelledby'), dialog.getAttribute('aria-describedby')].join(' ').split(' ');
+  return (
+    dialog.querySelector('[id^=headlessui-dialog-panel]') ??
+    Array.from(
+      dialog.querySelectorAll(
+        headless + ':not([aria-hidden],a,button,input,select,textarea,label,p,h1,h2,h3,h4,h5,h6)',
+      ),
+    ).find((el) => !named.includes(el.id))
+  );
+}
 function useModalHost(scoped: boolean) {
   const anchor = useRef<HTMLSpanElement>(null);
   // True when the open dialog already holds this viewport.
@@ -848,8 +864,7 @@ function useModalHost(scoped: boolean) {
         return;
       }
       // Headless UI closes a dialog when a press comes from outside of its panel.
-      const parent =
-        (modal.matches(headless) && modal.querySelector(headless + ':not([aria-hidden],[id*=title])')) || modal;
+      const parent = (modal.matches(headless) && panelOf(modal)) || modal;
       if (node?.parentNode !== parent) {
         // An element of our own, because React fails when the page removes one of the elements that it drew.
         node ??= Object.assign(document.createElement('ssr-host'), { style: 'display:contents' });
@@ -883,6 +898,7 @@ function useMedia(query: string | false) {
   return matches;
 }
 const combination = ['altKey', 'KeyT'];
+let crowded = false;
 export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, ...rest }: ToasterProps) {
   const compact = useMedia(!!mobile && '(max-width: ' + mobileBreakpoint + 'px)');
   // As in Sonner, an empty id is no id.
@@ -918,14 +934,17 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
   useEffect(() => {
     mounts.set(home, (mounts.get(home) ?? 0) + 1);
     // A page can change one Toaster for another, so only the ones that stay count.
+    let crowd: ReturnType<typeof setTimeout> | undefined;
     if (process.env.NODE_ENV !== 'production')
-      setTimeout(() => {
-        if ((mounts.get(home) ?? 0) > 1)
-          console.warn(
-            'sonner-ssr: this page has more than one Toaster, and each toast shows in all of them. Keep one, or give the others an id.',
-          );
-      }, 300);
+      crowd = setTimeout(() => {
+        if (crowded || (mounts.get(home) ?? 0) < 2) return;
+        crowded = true;
+        console.warn(
+          'sonner-ssr: this page has more than one Toaster, and each toast shows in all of them. Keep one, or give the others an id.',
+        );
+      }, 2000);
     return () => {
+      clearTimeout(crowd);
       const count = (mounts.get(home) ?? 1) - 1;
       if (count) {
         mounts.set(home, count);
@@ -1005,8 +1024,13 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
             for (const card of el.children as HTMLCollectionOf<HTMLElement>) {
               if (card.inert) continue;
               // A card scrolls by itself.
-              const words = card.querySelector('[data-content]:not(:has(.qa-card))');
-              words?.toggleAttribute('data-long', words.scrollHeight > innerHeight - 130);
+              const words = card.querySelector('[data-content]');
+              if (words && !words.querySelector('.qa-card')) {
+                const mark = () => words.toggleAttribute('data-long', words.scrollHeight > innerHeight - 130);
+                // Another size inside the observer is an error event on the page.
+                if (resize) requestAnimationFrame(mark);
+                else mark();
+              }
               card.style.setProperty('--x', (side - start) * (el.clientWidth - card.offsetWidth) + 'px');
               // A resizing sibling is already animated. Following it with another
               // transition makes the cards overlap until that transition catches up.
@@ -1042,10 +1066,13 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
               if (entrance.test(a.id || a.animationName || a.transitionProperty || ''))
                 a.currentTime = now - item.felt.shown;
           });
-          const observer = window.ResizeObserver && new ResizeObserver(() => layout(true));
+          const again = () => layout(true);
+          const observer = window.ResizeObserver && new ResizeObserver(again);
+          window.addEventListener('resize', again);
           for (const card of el.children) observer?.observe(card);
           return () => {
             observer?.disconnect();
+            window.removeEventListener('resize', again);
             if (list.current === el) list.current = null;
           };
         }}
@@ -1145,7 +1172,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
         if (e.key === 'Escape' && e.defaultPrevented) e.stopPropagation();
       }}
     >
-      {lists}
+      <Texts value={props.labels}>{lists}</Texts>
     </section>
   );
   return (

@@ -2,7 +2,6 @@
 // in any other way, or it would reach the first download of every application.
 import type { Durations } from './core.js';
 import type { NotificationJSON } from './json.js';
-import type { Labels } from './labels.js';
 import { emit } from './emit.js';
 export type Cards = typeof import('./cards.js');
 let loading: Promise<Cards> | undefined, loaded: Cards | undefined;
@@ -29,7 +28,6 @@ export interface Defaults {
   appearance?: Appearance | undefined;
   durations?: Durations | undefined;
   duration?: number | undefined;
-  labels?: Labels | undefined;
   /** Its duration comes first, as in a plain toast. */
   toastOptions?: { duration?: number | undefined } | undefined;
 }
