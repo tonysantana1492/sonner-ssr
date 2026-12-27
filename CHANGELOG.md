@@ -76,6 +76,9 @@ New with it
 - `toast.send(card)` works on both sides, with the short form `{ type, title, description, icon, actions }` or the full document. In the browser it returns a promise, because the code of the cards loads with the first one.
 - The `Toaster` of `sonner-ssr/next` shows every message: of the browser, after a redirect, cards and realtime. It takes `templates`, `appearance` and `mobile`, and its `durations` now also apply to toasts sent in the browser.
 - `toast` from `sonner-ssr` in a Server Action fails with a message that says what to import, and so do the other browser names.
+- `disconnectRealtime()` empties `NotificationCenter` and deletes what it kept in the tab, so the next person of a tab does not read the messages of the one before. Use a `storageKey` for each account.
+- Two Inboxes of one account on a page show the same after a change in one of them. A live item or an agent task that was in progress before a reload says so again only when its next update arrives.
+- The agent workspace has a button that shows hidden tasks.
 - The history of `NotificationCenter` and `NotificationInbox` has every message of the server and every card. Before, only Studio and live jobs reached it.
 
 Realtime and delivery
@@ -111,7 +114,10 @@ Realtime and delivery
 - `email` and `resend` repeat the title in the text of a message that has nothing else.
 - A webhook that answers with a redirect counts as a failure. A long message for Discord is cut to its 2,000 characters and keeps the title and the links, and a web push to the 4 kB that push services take.
 - A live action or an approval that ends at a sign-in page fails, instead of counting as done.
-- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 9.7 kB gzip, and a check keeps it under 9.8. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
+- An update that a job refuses, such as a result with a blank title, leaves the job open. A progress that arrives when the state already changed no longer puts an old card back. What fails to be stored during a late action reaches `whenIdle`.
+- `postgresBroker` starts when the database does not answer yet, and tries again.
+- An approval that is sent again with other answers is refused, instead of taking the result of the first one. The summary of `complete` is cut at 2,400 characters, and a blank one counts as none.
+- The code of realtime loads after the page, and only with `realtime`. The first download of `toast` and `Toaster` is 9.8 kB gzip, and a check keeps it there. Bundlers that write a single file include the optional code from the start. See [delivery limits and setup](docs/realtime.md).
 
 JSON cards
 
@@ -166,6 +172,8 @@ Moving from Sonner
 - `unstyled`, `toast.custom`, `classNames`, `duration: 0`, `icons`, the swipes, the drag with a mouse and the width on phones match Sonner. A callback of `toast.promise` that throws shows the error toast.
 - Components render in Vitest and Jest without `ResizeObserver` or `matchMedia`.
 - More of the API agrees with Sonner: the result of a `promise` whose response is not `ok`, the order of `getToasts`, `useSonner` without the toasts that leave, the description, the icon and the buttons of `toast.custom`, the width of each toast, an empty `id`, and "Close toast" as the name of the close button.
+- `init` and `doctor` see a `FlashReceiver` inside a component of the project, and name the files with `'use client'` that import from `sonner-ssr/next`. `init` keeps the indentation of the layout, and `doctor` warns when Git has the secret.
+- `migrate` names the files of the other packages of a workspace that use `sonner`, and finds a Server Action written in one line.
 - `init` recognizes a `Toaster` that loads on demand, has another name or is passed on by a file, several root layouts, `baseUrl` without `paths`, and the secret that Next.js really reads. It keeps Windows line endings and never writes `realtime` twice.
 - `migrate` goes on when an action only reaches a file with a toast, and names that file.
 
@@ -181,7 +189,11 @@ Keyboard, touch and dialogs
 - A toast can be used over the dialogs of Headless UI and MUI without closing them.
 - The right button of the mouse no longer opens or drags a card.
 - The close button is at least 24 pixels wide.
-- Touch screens show the close button.
+- Touch screens show the close button, also in the Web Component.
+- `gestures: false` keeps a card where it is when a finger drags it.
+- A slow drag no longer opens a card.
+- A toast that closes no longer moves the focus to a field that the person left before.
+- The Web Component keeps a card with `startExpanded` folded when it is sent again, as React does.
 - A toast that comes back from the queue is not announced again.
 - Toasts have the `z-index` of Sonner, 999999999, above what a page puts on top.
 - `mobileOffset` takes a margin for each side, also with a toast in the center. `offset="0"` is a margin of zero.
