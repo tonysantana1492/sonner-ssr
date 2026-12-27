@@ -1115,3 +1115,65 @@ test('a broker with an impossible concurrency still delivers', async () => {
     assert.equal(seen.length, 3, String(concurrency));
   }
 });
+test('PostgreSQL that is down when the server starts is tried again', async () => {
+  const errors = [];
+  let attempts = 0,
+    wake;
+  const events = [];
+  const broker = await postgresBroker(
+    {
+      async query(sql, [value]) {
+        if (!/pg_notify/.test(sql)) return { rows: events.length ? [{ events: events.slice() }] : [] };
+        for (const { topic, events: added } of JSON.parse(value)) {
+          events.push(...added);
+          wake?.({ channel: 'sonner_realtime', payload: topic });
+        }
+        return { rows: [] };
+      },
+    },
+    async () => {
+      if (++attempts < 3) throw Error('starting up');
+      return {
+        async query() {},
+        on(name, listener) {
+          if (name === 'notification') wake = listener;
+        },
+        async end() {},
+      };
+    },
+    'default',
+    (error) => errors.push(error.message),
+  );
+  const seen = [];
+  await broker.subscribe('a', (frame) => seen.push(frame.seq), { ready() {}, error: assert.fail });
+  await broker.publish('a', { id: 'report', seq: 1 });
+  assert.deepEqual(seen, []);
+  await sleep(600);
+  assert.deepEqual([attempts, seen, errors], [3, [1], ['starting up']]);
+  await broker.close();
+
+  // Closing stops the attempts.
+  let more = 0;
+  const closed = await postgresBroker(
+    {},
+    async () => Promise.reject(Error('down ' + ++more)),
+    'default',
+    () => {},
+  );
+  await closed.close();
+  await sleep(250);
+  assert.equal(more, 1);
+});
+test('a result that is refused leaves the job open for another one', async () => {
+  const sent = [];
+  const api = createRealtime(undefined, {
+    delivery: createDelivery({
+      defaults: ['realtime', 'email'],
+      resolve: () => ({ email: async (payload) => void sent.push(payload) }),
+    }),
+  });
+  const job = await api.notify('u').loading('Working');
+  await assert.rejects(job.finish({ type: 'success', title: 'Done', description: '\0' }), TypeError);
+  await job.error('Failed');
+  assert.equal(sent.length, 1);
+});

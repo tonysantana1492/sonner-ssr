@@ -47,6 +47,8 @@ function sendable(input: unknown) {
   check(frame.notification);
   return frame;
 }
+const framed = (id: string, seq: number, notification: NotificationJSON | null, done: boolean) =>
+  sendable({ id, seq, notification, state: 'message', sentAt: Date.now(), done });
 /** Tells the page that another person is signed in now, without saying who. */
 function fingerprint(key: string) {
   let hash = 0x811c9dc5;
@@ -85,7 +87,7 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
     doc: NotificationJSON | null,
     done: boolean,
   ) {
-    const frame = sendable({ id, seq, notification: doc, state: 'message', sentAt: Date.now(), done });
+    const frame = framed(id, seq, doc, done);
     const publish = (key: string) => broker.publish(key, frame);
     if (done && doc && deliver) return deliver(doc, publish, broker.concurrency);
     const errors = await publishAll(users, publish, broker.concurrency);
@@ -125,7 +127,11 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         check(doc);
         const { users, deliver } = to;
         const external = done && doc && deliver && !sent;
-        if (external) sent = true;
+        if (external) {
+          // Refused here, nothing was sent yet and another result can follow.
+          framed(id, seq + 1, doc, done);
+          sent = true;
+        }
         try {
           await write(external ? to : { users }, id, ++seq, doc, done);
         } catch (e) {

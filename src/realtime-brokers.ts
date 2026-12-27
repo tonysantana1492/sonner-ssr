@@ -52,6 +52,7 @@ function replay({ rows, base }: Journal, listener: Listener, resume?: Resume) {
   return tail;
 }
 
+/** One process. Next.js can load a module once for its actions and once for its routes, so keep it on `globalThis`. */
 export function memoryBroker({ limit = 64, ttlMs = 120_000, maxBytes = 8 * 1024 * 1024 } = {}): RealtimeBroker {
   for (const n of [limit, ttlMs, maxBytes])
     if (!Number.isSafeInteger(n) || n < 1) throw RangeError('Invalid replay limit');
@@ -418,7 +419,13 @@ export async function postgresBroker(
       }
     }, delay);
   }
-  await listen();
+  // A server that starts during an outage would keep the failure of this module for as long as it runs.
+  try {
+    await listen();
+  } catch (error) {
+    report(error);
+    retry(100);
+  }
   const broker = journalBroker(
     'postgres:' + namespace,
     // Every process locks the rows in the same order, so two groups cannot block each other.

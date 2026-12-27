@@ -105,6 +105,13 @@ export function transition(flow: Flow, state: string, event: string) {
     invalid(typeof __SONNER_WEB__ === 'undefined' ? 'Event not allowed in ' + state : undefined);
   return node.on[event] as string;
 }
+export function measured(doc: NotificationJSON) {
+  let found = false;
+  walk(doc, (b) => {
+    found ||= b.kind === 'progress';
+  });
+  return found;
+}
 export function progress(input: NotificationJSON, value: number) {
   const doc = structuredClone(input);
   // Workers divide, so 33.3 is normal. Out of range values still fail validation.
