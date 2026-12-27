@@ -11,7 +11,9 @@ import { openStream } from './stream.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
 import { media, news } from './media.js';
-import { execute, paths, shapes, tall } from './primitives.mjs';
+import { execute, ink, paths, shapes, tall } from './primitives.mjs';
+import { say, type Labels } from './labels.js';
+import { onScrollbar } from './scrollbar.js';
 import { calm, halt, morph, play, shoot, type Shot } from './motion.js';
 import { adopt } from './adopt.js';
 import { glow, type Light } from './glow.js';
@@ -28,6 +30,8 @@ export interface SonnerNotifications extends HTMLElement {
   notification: NotificationJSON | string | null | undefined;
   src: string;
   realtime: boolean;
+  /** The texts of the library in your language. Cards already on screen keep theirs. */
+  labels: Labels | undefined;
   show(input: unknown): string;
   dismiss(id?: string): void;
   receive(input: unknown): boolean;
@@ -84,7 +88,7 @@ function glyph(d: string, size?: number) {
   return svg;
 }
 type Run = (a: JsonAction, key: HTMLElement) => void;
-function blocks(parent: HTMLElement, list: Block[], run: Run) {
+function blocks(parent: HTMLElement, list: Block[], run: Run, labels?: Labels) {
   for (const b of list) {
     const el = node('div', 'json-block json-block-' + b.kind);
     switch (b.kind) {
@@ -116,7 +120,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
         const meter = node('progress');
         meter.max = 100;
         meter.value = b.value;
-        meter.ariaLabel = b.label ?? 'Progress';
+        meter.ariaLabel = b.label ?? say(labels, 'Progress');
         el.append(meter);
         break;
       }
@@ -130,14 +134,14 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
       case 'column': {
         const wrap = node('div', 'json-' + b.kind);
         wrap.style.gap = (b.gap ?? 6) + 'px';
-        blocks(wrap, b.children, run);
+        blocks(wrap, b.children, run, labels);
         el.append(wrap);
         break;
       }
       case 'expandable': {
         const details = node('details');
-        details.append(node('summary', '', b.label ?? 'Details'));
-        blocks(details, b.children, run);
+        details.append(node('summary', '', b.label ?? say(labels, 'Details')));
+        blocks(details, b.children, run, labels);
         el.append(details);
         break;
       }
@@ -146,7 +150,10 @@ function blocks(parent: HTMLElement, list: Block[], run: Run) {
         for (const a of b.items) {
           const key = button(a.label, 'qa-' + (a.variant ?? 'plain'), '');
           key.title = a.label;
-          if (a.color) key.style.setProperty('--qa-color', a.color);
+          if (a.color) {
+            key.style.setProperty('--qa-color', a.color);
+            key.style.setProperty('--on-tone', ink(a.color));
+          }
           if (a.icon !== 'none') {
             const icon = typeof a.icon === 'object' ? picture(a.icon) : glyph(paths[a.icon ?? a.type]);
             icon.ariaHidden = 'true';
@@ -190,6 +197,7 @@ function makeCard(
   doc: NotificationJSON,
   close: (x?: number, expired?: boolean) => void,
   act: (action: JsonAction) => Promise<string | undefined>,
+  labels?: Labels,
 ) {
   const settings = doc.behavior ?? {},
     a = doc.appearance ?? {};
@@ -269,7 +277,7 @@ function makeCard(
       if (!disposed) {
         if (action.close !== false || action.type === 'dismiss') close();
         else {
-          notice.textContent = msg || action.label + ' ✓';
+          notice.textContent = msg ? say(labels, msg) : action.label + ' ✓';
           notice.className = msg ? '' : 'qa-said';
           key.dataset.done = '';
           setTimeout(() => delete key.dataset.done, 1700);
@@ -278,13 +286,14 @@ function makeCard(
     } catch (err) {
       // Closing the share sheet is a choice, not a failure.
       if (!disposed && (err as Error)?.name !== 'AbortError')
-        notice.textContent = err instanceof Error ? err.message : 'Action unavailable';
+        notice.textContent = say(labels, err instanceof Error ? err.message : 'Action unavailable');
     }
   };
-  blocks(content, doc.content, run);
+  blocks(content, doc.content, run, labels);
   summary.append(content);
   body.prepend(summary);
-  let used = false;
+  let used = false,
+    from: PointerEvent | undefined;
   let expand: ((yes: boolean) => void) | undefined, toggle: HTMLElement | undefined;
   if (doc.expanded) {
     const fold = node('div', 'fold'),
@@ -297,24 +306,26 @@ function makeCard(
       if (!yes && fold.matches(':focus-within')) key.focus({ preventScroll: true });
       fold.inert = !yes;
       key.ariaExpanded = String(yes);
-      key.ariaLabel = (yes ? 'Collapse' : 'Expand') + ' notification';
+      key.ariaLabel = say(labels, (yes ? 'Collapse' : 'Expand') + ' notification');
       if (settings.pauseOnExpand !== false) pause('expanded', yes);
       read();
     };
-    blocks(extra, doc.expanded, run);
+    blocks(extra, doc.expanded, run, labels);
     fold.append(extra);
     body.append(fold);
     summary.append(key);
     expand(!!settings.startExpanded);
     key.onclick = () => expand?.(!!fold.inert);
     summary.onclick = (e) => {
-      if (!used && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
+      // A drag that selects words is not a click. Assistive technology clicks without a pointer, and detail is 0.
+      const moved = e.detail > 0 && from && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 10;
+      if (!used && !moved && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
     };
   }
   body.append(notice);
   panel.append(body);
   if (settings.closeButton !== false) {
-    const dismiss = button('Dismiss notification', '', '×');
+    const dismiss = button(say(labels, 'Dismiss notification'), '', '×');
     dismiss.dataset.closeButton = '';
     dismiss.onclick = () => close();
     panel.append(dismiss);
@@ -327,13 +338,18 @@ function makeCard(
     if (toggle?.ariaExpanded === 'true') expand?.(false);
     else close();
   };
+  body.onpointerdown = (e) => {
+    from = e;
+  };
   if (settings.gestures !== false) {
     let down: PointerEvent | undefined;
     body.onpointerdown = (e) => {
+      from = e;
       used = false;
-      if ((e.target as Element).closest('button,details') || !e.isPrimary || e.button !== 0) return;
+      const target = e.target as Element;
+      if (target.closest('button,details') || !e.isPrimary || e.button !== 0 || onScrollbar(target, e.offsetX)) return;
       down = e;
-      (e.target as Element).setPointerCapture?.(e.pointerId);
+      target.setPointerCapture?.(e.pointerId);
       if (expand)
         hold = window.setTimeout(() => {
           used = true;
@@ -342,20 +358,29 @@ function makeCard(
     };
     body.onpointermove = (e) => {
       // A long press and a click stay in their place.
-      if (down && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 10) {
+      if (!down || down.pointerId !== e.pointerId) return;
+      const dx = e.clientX - down.clientX,
+        dy = e.clientY - down.clientY;
+      if (Math.hypot(dx, dy) > 10) {
         used = true;
         clearTimeout(hold);
       }
+      // Under a finger the card moves, as in React.
+      if (e.pointerType === 'touch') panel.style.translate = Math.abs(dx) > Math.abs(dy) ? dx + 'px' : '';
     };
     body.onpointerup = body.onpointercancel = (e) => {
       if (!down || down.pointerId !== e.pointerId) return;
       clearTimeout(hold);
       const dx = e.clientX - down.clientX,
         x = Math.abs(dx),
-        y = e.clientY - down.clientY;
+        y = e.clientY - down.clientY,
+        // A mouse needs more, because it also selects and presses. A quick flick of a finger is enough.
+        far = e.pointerType === 'touch' ? x >= 45 || (x > 15 && x / (e.timeStamp - down.timeStamp) > 0.11) : x > 76,
+        closes = e.type === 'pointerup' && far && x > Math.abs(y);
       down = undefined;
+      if (!closes) panel.style.translate = '';
       if (e.type === 'pointercancel') return;
-      if (x > 76 && x > Math.abs(y)) {
+      if (closes) {
         used = true;
         close(dx);
       } else if (expand && Math.abs(y) > 24) {
@@ -428,6 +453,7 @@ function register() {
     // What had the focus before it came to a card.
     #back: HTMLElement | null = null;
     #value: NotificationJSON | null = null;
+    #labels: Labels | undefined;
     constructor() {
       super();
       this.#root.append(this.#style);
@@ -458,7 +484,7 @@ function register() {
       // A style element has no sheet before it is in the page.
       adopt(this.#style, css, this.#root);
       // Recover properties assigned by a framework before the element was upgraded.
-      for (const key of ['src', 'notification', 'realtime'] as const)
+      for (const key of ['labels', 'src', 'notification', 'realtime'] as const)
         if (Object.hasOwn(this, key)) {
           const value = this[key];
           Reflect.deleteProperty(this, key);
@@ -530,6 +556,12 @@ function register() {
     }
     set realtime(value: boolean) {
       this.toggleAttribute('realtime', value);
+    }
+    get labels() {
+      return this.#labels;
+    }
+    set labels(value: Labels | undefined) {
+      this.#labels = value;
     }
     #emit(type: string, detail: unknown, cancelable = false) {
       return this.dispatchEvent(
@@ -693,6 +725,7 @@ function register() {
             expiresAt: issuedAt + (doc.behavior?.duration ?? 4000),
           });
         },
+        this.#labels,
       );
       if (route) card.route = route;
       if (live) card.live = live;

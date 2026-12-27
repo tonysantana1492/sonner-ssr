@@ -2,7 +2,9 @@
 import { createElement as h, useContext, useState, useRef, useEffect } from 'react';
 
 import { Felt, inUse, Reading, toast } from './renderer.js';
-import { paths, safeUrl, execute, shapes, tall } from './primitives.mjs';
+import { say as inWords } from './labels.js';
+import { onScrollbar } from './scrollbar.js';
+import { paths, safeUrl, execute, ink, shapes, tall } from './primitives.mjs';
 export const actionIcon = (key) =>
   h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: paths[key] }));
 export function statusIcon(type) {
@@ -11,7 +13,8 @@ export function statusIcon(type) {
     h("path", {d, fill, stroke:width ? "currentColor" : "none", strokeWidth:width, strokeLinecap:"round",strokeLinejoin:"round"}));
 }
 export { symbols, safeUrl, execute } from './primitives.mjs';
-export function Quick({ event, instance, round, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon }) {
+export function Quick({ event, instance, round, quick, close, simulate, preview = false, renderBody, renderExpanded, renderIcon, labels: texts }) {
+  const word = (text) => inWords(texts, text);
   // Following a dialog mounts the card again. What it shows, its time and a running action go on.
   const felt = useContext(Felt),
     [memory] = useState(
@@ -110,7 +113,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
   function begin(e) {
     if (!e.isPrimary || e.button > 0) return;
     gesture.current = { startX: e.clientX, startY: e.clientY };
-    if (!quick.gestures || e.target.closest('button')) return;
+    if (!quick.gestures || e.target.closest('button') || onScrollbar(e.target, e.nativeEvent.offsetX)) return;
     e.target.setPointerCapture?.(e.pointerId);
     const g = (gesture.current = { x: e.clientX, y: e.clientY });
     if (fold)
@@ -160,9 +163,9 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       if (a.close !== false || a.type === 'dismiss') {
         // The action can replace this card. The new one stays.
         if (card() === pressed) close();
-      } else say({ notice: message || a.label + ' ✓', done: a.label });
+      } else say({ notice: message ? word(message) : a.label + ' ✓', done: a.label });
     } catch (err) {
-      if (err.name !== 'AbortError') say({ notice: err.message || 'Action unavailable' });
+      if (err.name !== 'AbortError') say({ notice: word(err.message || 'Action unavailable') });
     } finally {
       say({ busy: false });
     }
@@ -183,7 +186,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
             'aria-disabled': busy || undefined,
             'data-done': done === a.label ? '' : undefined,
             className: 'qa-' + (a.variant || 'plain'),
-            style: { '--qa-color': a.color || undefined },
+            style: { '--qa-color': a.color || undefined, '--on-tone': a.color ? ink(a.color) : undefined },
             onTouchEnd: (e) => {
               // The card can leave before the browser sends its click, which would then press the page below.
               if (e.cancelable) e.preventDefault();
@@ -235,7 +238,10 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       {
         className: 'qa-summary',
         onClick: (e) => {
-          if (fold && !gesture.current.used && !e.target.closest('button,details')) setExpanded(!expanded);
+          const { used, startX, startY } = gesture.current;
+          // A drag that selects words is not a click. Assistive technology clicks without a pointer, and detail is 0.
+          const dragged = e.detail > 0 && Math.hypot(e.clientX - startX, e.clientY - startY) > 10;
+          if (fold && !used && !dragged && !e.target.closest('button,details')) setExpanded(!expanded);
         },
       },
       image &&
@@ -255,7 +261,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
             type: 'button',
             className: 'qa-toggle',
             'aria-expanded': expanded,
-            'aria-label': expanded ? 'Collapse notification' : 'Expand notification',
+            'aria-label': word(expanded ? 'Collapse notification' : 'Expand notification'),
             onClick: () => setExpanded(!expanded),
           },
           h('svg',{viewBox:'0 0 24 24','aria-hidden':true}, h('path',{d:'M5 9l7 7 7-7'})),

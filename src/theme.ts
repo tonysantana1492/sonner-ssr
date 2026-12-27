@@ -12,6 +12,33 @@ const aliases = {
   font: ['--sonner-font', '--font-sans', '--font-family', '--font-body'],
 };
 
+/** Whether a rule is of the dark theme alone. `:root, .dark` is of both. */
+function onlyDark(rule: string) {
+  const text = rule.replace(/:not\([^)]*\)/g, '');
+  const parts = text.trimStart().startsWith('@')
+    ? [text]
+    : text.replace(/\([^()]*\)/g, (group) => group.replaceAll(',', ' ')).split(',');
+  return parts.every((part) => /\bdark\b/i.test(part));
+}
+// A whole stylesheet has a dark theme too. It only counts when there is no other.
+function variables(css: string) {
+  const light: Record<string, string> = {},
+    dark: Record<string, string> = {};
+  const rules: boolean[] = [];
+  // Split first. One expression over the whole text takes minutes with some of what people can paste.
+  const parts = css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '').split(/([;{}])/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const text = parts[i] ?? '',
+      end = parts[i + 1];
+    if (end === '{') rules.push(!!rules.at(-1) || onlyDark(text));
+    else {
+      const [, name, value] = /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(text) ?? [];
+      if (name && value !== undefined) (rules.at(-1) ? dark : light)[name] = value;
+      if (end === '}') rules.pop();
+    }
+  }
+  return Object.keys(light).length ? light : dark;
+}
 // Parse declarations as data. Never attach pasted stylesheets or evaluate arbitrary CSS.
 function declarations(source: ThemeSource) {
   if (typeof Element !== 'undefined' && source instanceof Element) {
@@ -20,15 +47,7 @@ function declarations(source: ThemeSource) {
   }
   if (typeof source === 'string') {
     if (source.length > 65536) throw Error('Use at most 64 KiB of design tokens');
-    source = source.trimStart().startsWith('{')
-      ? JSON.parse(source)
-      : Object.fromEntries(
-          // Split first. One expression over the whole text takes minutes with some of what people can paste.
-          source
-            .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '')
-            .split(/[;{}]/)
-            .map((part) => /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(part)?.slice(1) ?? []),
-        );
+    source = source.trimStart().startsWith('{') ? JSON.parse(source) : variables(source);
   }
   if (!source || typeof source !== 'object' || Array.isArray(source))
     throw Error('Expected CSS variables or a JSON object');

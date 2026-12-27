@@ -4,6 +4,7 @@ import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
 import { kept } from './disconnect.js';
+import { say, type Labels } from './labels.js';
 import { loadCards, type Appearance } from './card-loader.js';
 import type { Frame } from './flow.js';
 import { toast } from './renderer.js';
@@ -22,6 +23,7 @@ type Props = {
   /** The design of a message that is shown again. */
   appearance?: Appearance;
   limit?: number;
+  labels?: Labels;
 };
 /** The same words with other numbers are progress, not news. */
 const words = (title: string) => title.replace(/\d+/g, '0');
@@ -48,7 +50,7 @@ function replay({ type, title, description }: Flash, appearance?: Appearance) {
 export function NotificationCenter(props: Props) {
   return <History key={props.storageKey} {...props} />;
 }
-function History({ storageKey, appearance, limit = 40 }: Props) {
+function History({ storageKey, appearance, limit = 40, labels }: Props) {
   const [entries, set] = useState<Entry[]>([]);
   const [ready, readySet] = useState(false);
   const [filter, filterSet] = useState('all');
@@ -121,19 +123,25 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
         {css}
       </style>
       <summary>
-        Notifications <span aria-live="polite">{unread}</span>
+        {say(labels, 'Notifications')} <span aria-live="polite">{unread}</span>
       </summary>
       <div>
-        <select aria-label="Filter notifications" value={filter} onChange={(e) => filterSet(e.target.value)}>
+        <select
+          aria-label={say(labels, 'Filter notifications')}
+          value={filter}
+          onChange={(e) => filterSet(e.target.value)}
+        >
           {['all', 'unread', 'success', 'info', 'warning', 'error'].map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {say(labels, v)}
+            </option>
           ))}
         </select>
         <button type="button" onClick={() => set((prev) => prev.map((x) => ({ ...x, read: true })))}>
-          Mark all read
+          {say(labels, 'Mark all read')}
         </button>
         <button type="button" onClick={() => set([])}>
-          Clear
+          {say(labels, 'Clear')}
         </button>
       </div>
       {entries

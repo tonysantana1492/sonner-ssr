@@ -69,7 +69,8 @@
     },
     "./flow.schema.json": {
       "default": "./dist/flow.schema.json"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "imports": {
     "#next/navigation": {
@@ -118,6 +119,7 @@
     }
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "skills"
   ],

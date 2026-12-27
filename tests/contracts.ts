@@ -136,3 +136,17 @@ void sns(clients, { phoneNumber: '+12025550123', topicArn: 'topic' });
 export const every: ToasterProps['toastOptions'] = { closeButton: true, duration: 6000, unstyled: true };
 // @ts-expect-error an id belongs to one toast
 export const single: ToasterProps['toastOptions'] = { id: 'one' };
+
+// A project with exactOptionalPropertyTypes can pass on what it may not have.
+declare const maybe: string | undefined;
+browserToast('Saved', { description: maybe, id: maybe, onDismiss: undefined, action: undefined });
+void browserToast.send({ type: 'info', title: 'Sent', description: maybe, icon: maybe, actions: undefined });
+void Toaster({ id: maybe, labels: maybe ? { Clear: maybe } : undefined, realtime: undefined });
+void Toaster({ labels: { 'Expand notification': 'Abrir' } });
+// @ts-expect-error a text that the library does not write
+void Toaster({ labels: { Open: 'Abrir' } });
+// @ts-expect-error a link needs its address
+void browserToast.send({ type: 'info', title: 'Sent', actions: [{ type: 'link', label: 'Open' }] });
+// @ts-expect-error and only a link, share or download has one
+void browserToast.send({ type: 'info', title: 'Sent', actions: [{ type: 'retry', label: 'Retry', url: '/' }] });
+void browserToast.send({ type: 'info', title: 'Sent', actions: [{ type: 'link', label: 'Open', url: '/orders' }] });

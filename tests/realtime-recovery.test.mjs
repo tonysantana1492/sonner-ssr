@@ -87,6 +87,8 @@ function redis() {
   let last = 0;
   const store = {
     away: false,
+    streams,
+    values,
     expireStreams: () => streams.clear(),
     client: {
       async sendCommand([command, ...args]) {
@@ -117,7 +119,9 @@ function redis() {
 }
 test('Redis Streams delivers the first notification after the stream expired', async () => {
   const store = redis();
-  const api = createRealtime(redisStreamsBroker(store.client, store.subscriber, 'test'));
+  const api = createRealtime(
+    redisStreamsBroker({ client: store.client, subscriber: store.subscriber, namespace: 'test' }),
+  );
   const open = await connect(api);
   await api.notify('u').info('First');
   await sleep(5);
@@ -142,8 +146,8 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
   let events = [],
     tail = null,
     wake;
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(sql, [value]) {
         if (/pg_notify/.test(sql)) {
           const [{ topic, events: added }] = JSON.parse(value);
@@ -154,15 +158,15 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
         return { rows: tail ? [{ events: events.slice(), tail }] : [] };
       },
     },
-    async () => ({
+    connect: async () => ({
       async query() {},
       on(event, fn) {
         if (event === 'notification') wake = fn;
       },
       async end() {},
     }),
-    'test',
-  );
+    namespace: 'test',
+  });
   const api = createRealtime(broker);
   const open = await connect(api);
   await api.notify('u').info('First');
@@ -181,8 +185,8 @@ test('PostgreSQL delivers the first notification after the events expired', asyn
 async function writes(query) {
   const batches = [];
   const connection = async () => ({ async query() {}, on() {}, async end() {} });
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(_, [value]) {
         const batch = JSON.parse(value);
         batches.push(batch);
@@ -190,9 +194,9 @@ async function writes(query) {
         return { rows: [] };
       },
     },
-    connection,
-    'test',
-  );
+    connect: connection,
+    namespace: 'test',
+  });
   return { broker, batches };
 }
 test('PostgreSQL writes a whole group in a few transactions', async () => {
@@ -369,7 +373,8 @@ test('the tab that serves the others keeps trying even if its first stream fails
   for (const [key, value] of Object.entries({ navigator, fetch: accepted })) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-    t.after(() => Object.defineProperty(globalThis, key, old));
+    // Node 20 has no navigator.
+    t.after(() => (old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]));
   }
   const stop = connectRealtime(undefined, undefined, 'login-1');
   try {
@@ -577,8 +582,8 @@ test('PostgreSQL listens again after it loses the connection, and delivers what 
     connections = [],
     errors = [];
   let refuse = 1;
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(sql, [value]) {
         if (!/pg_notify/.test(sql)) return { rows: topics.has(value) ? [{ events: topics.get(value).slice() }] : [] };
         for (const { topic, events } of JSON.parse(value)) {
@@ -588,7 +593,7 @@ test('PostgreSQL listens again after it loses the connection, and delivers what 
         return { rows: [] };
       },
     },
-    async () => {
+    connect: async () => {
       // The database needs a moment to come back.
       if (connections.length && refuse-- > 0) throw Error('starting up');
       const connection = Object.assign(new EventEmitter(), {
@@ -600,9 +605,9 @@ test('PostgreSQL listens again after it loses the connection, and delivers what 
       connections.push(connection);
       return connection;
     },
-    'default',
-    (error) => errors.push(error.message),
-  );
+    namespace: 'default',
+    onError: (error) => errors.push(error.message),
+  });
   const seen = [];
   await broker.subscribe('a', (frame) => seen.push(frame.seq), { ready() {}, error: assert.fail });
   await broker.publish('a', { id: 'report', seq: 1 });
@@ -630,7 +635,7 @@ test('PostgreSQL listens again after it loses the connection, and delivers what 
 test('Redis Streams delivers what was stored while the subscriber was away', async () => {
   const store = redis();
   const subscriber = Object.assign(new EventEmitter(), store.subscriber);
-  const api = createRealtime(redisStreamsBroker(store.client, subscriber, 'test'));
+  const api = createRealtime(redisStreamsBroker({ client: store.client, subscriber, namespace: 'test' }));
   const open = await connect(api);
   store.away = true;
   await api.notify('u').info('Sent during the cut');
@@ -789,12 +794,9 @@ test('a broker that is down gets the normal delay, also after a rotation', async
 
 test('two applications cannot share the keys of a broker by mistake', async () => {
   const store = redis();
-  assert.throws(() => redisStreamsBroker(store.client, store.subscriber), /namespace/);
-  assert.throws(() => redisBroker(store.client, store.subscriber, assert.fail), /namespace/);
-  await assert.rejects(
-    postgresBroker({}, () => assert.fail()),
-    /namespace/,
-  );
+  assert.throws(() => redisStreamsBroker({ client: store.client, subscriber: store.subscriber }), /namespace/);
+  assert.throws(() => redisBroker({ client: store.client, subscriber: store.subscriber }), /namespace/);
+  await assert.rejects(postgresBroker({ pool: {}, connect: () => assert.fail() }), /namespace/);
 });
 test('a page without a journal learns that its session is over', (t) => {
   const { sources } = browser(t);
@@ -1005,8 +1007,8 @@ test('a stream checks its session while updates never stop', async () => {
     wake?.({ channel: 'sonner_realtime', payload: topic });
   };
   let topic;
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(_, [key]) {
         topic = key;
         const events = [...rows];
@@ -1014,15 +1016,15 @@ test('a stream checks its session while updates never stop', async () => {
         return { rows: [{ events, tail: events.at(-1)?.cursor }] };
       },
     },
-    async () => ({
+    connect: async () => ({
       query: async () => {},
       end: async () => {},
       on(type, fn) {
         if (type === 'notification') wake = fn;
       },
     }),
-    'test',
-  );
+    namespace: 'test',
+  });
   add();
   const busy = setInterval(add, 5);
   const { GET } = createRealtime(broker).routes({ authorize: () => signedIn && 'u', revalidateMs: 1000 });
@@ -1120,8 +1122,8 @@ test('PostgreSQL that is down when the server starts is tried again', async () =
   let attempts = 0,
     wake;
   const events = [];
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(sql, [value]) {
         if (!/pg_notify/.test(sql)) return { rows: events.length ? [{ events: events.slice() }] : [] };
         for (const { topic, events: added } of JSON.parse(value)) {
@@ -1131,7 +1133,7 @@ test('PostgreSQL that is down when the server starts is tried again', async () =
         return { rows: [] };
       },
     },
-    async () => {
+    connect: async () => {
       if (++attempts < 3) throw Error('starting up');
       return {
         async query() {},
@@ -1141,9 +1143,9 @@ test('PostgreSQL that is down when the server starts is tried again', async () =
         async end() {},
       };
     },
-    'default',
-    (error) => errors.push(error.message),
-  );
+    namespace: 'default',
+    onError: (error) => errors.push(error.message),
+  });
   const seen = [];
   await broker.subscribe('a', (frame) => seen.push(frame.seq), { ready() {}, error: assert.fail });
   await broker.publish('a', { id: 'report', seq: 1 });
@@ -1154,12 +1156,12 @@ test('PostgreSQL that is down when the server starts is tried again', async () =
 
   // Closing stops the attempts.
   let more = 0;
-  const closed = await postgresBroker(
-    {},
-    async () => Promise.reject(Error('down ' + ++more)),
-    'default',
-    () => {},
-  );
+  const closed = await postgresBroker({
+    pool: {},
+    connect: async () => Promise.reject(Error('down ' + ++more)),
+    namespace: 'default',
+    onError: () => {},
+  });
   await closed.close();
   await sleep(250);
   assert.equal(more, 1);
@@ -1176,4 +1178,113 @@ test('a result that is refused leaves the job open for another one', async () =>
   await assert.rejects(job.finish({ type: 'success', title: 'Done', description: '\0' }), TypeError);
   await job.error('Failed');
   assert.equal(sent.length, 1);
+});
+
+test('Redis Streams sends what is stored when the page saw a message that Redis lost', async () => {
+  const store = redis();
+  const api = createRealtime(
+    redisStreamsBroker({ client: store.client, subscriber: store.subscriber, namespace: 'test' }),
+  );
+  const first = await connect(api);
+  await api.notify('u').loading('Exporting');
+  await api.notify('u').info('Seen');
+  await sleep(5);
+  await first.close();
+  // A replica that lagged behind takes over without the last write.
+  for (const [key, rows] of store.streams) {
+    rows.pop();
+    store.values.set('{' + key + '}:last', rows.at(-1)[0]);
+  }
+  const again = await connect(api, cursor(first.events.at(-1)));
+  assert.deepEqual(names(again.events), ['reset', 'Exporting']);
+  await again.close();
+});
+
+test('an entry that nobody can read does not stop the ones after it', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const store = redis();
+  const api = createRealtime(
+    redisStreamsBroker({ client: store.client, subscriber: store.subscriber, namespace: 'test' }),
+  );
+  const first = await connect(api);
+  await api.notify('u').info('Before');
+  await sleep(5);
+  await first.close();
+  const [key] = store.streams.keys();
+  for (const frame of ['not JSON', 'null', '7'])
+    await store.client.sendCommand(['EVAL', '', '2', key, '{' + key + '}:last', frame]);
+  await api.notify('u').info('After');
+  const again = await connect(api, cursor(first.events.at(-1)));
+  assert.equal(names(again.events).at(-1), 'After');
+  assert.equal(logged.mock.callCount(), 3);
+  await again.close();
+});
+
+test('the memory broker remembers as many quiet recipients as asked', async () => {
+  const quiet = async (maxRecipients) => {
+    const broker = memoryBroker({ ttlMs: 20, maxRecipients });
+    const api = createRealtime(broker);
+    const first = await connect(api);
+    await api.notify('u').info('Seen');
+    await sleep(5);
+    await first.close();
+    for (let i = 0; i < 5; i++) await api.notify('other' + i).info('Hi');
+    await sleep(40);
+    const again = await connect(api, cursor(first.events.at(-1)));
+    await again.close();
+    return names(again.events);
+  };
+  assert.deepEqual(await quiet(3), ['reset']);
+  assert.deepEqual(await quiet(6), ['ready']);
+  assert.throws(() => memoryBroker({ maxRecipients: 0 }), RangeError);
+});
+
+test('an open stream asks again when auth answers with another person or session', async () => {
+  for (const change of [
+    { userId: 'other', sessionKey: 'a' },
+    { userId: 'u', sessionKey: 'b' },
+  ]) {
+    let current = { userId: 'u', sessionKey: 'a' };
+    const { GET } = createRealtime(memoryBroker()).routes({ authorize: () => current, revalidateMs: 1000 });
+    const reader = (await GET(new Request('https://app.test/s?session=a'))).body.getReader();
+    const next = async () => new TextDecoder().decode((await reader.read()).value);
+    assert.match(await next(), /event: ready/);
+    current = change;
+    assert.match(await next(), /event: recheck/);
+    assert.equal((await reader.read()).done, true);
+  }
+});
+
+test('development explains a sessionKey that auth does not return', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const ask = async (environment) => {
+    process.env.NODE_ENV = environment;
+    const { GET } = createRealtime(memoryBroker()).routes({ authorize: () => 'u' });
+    for (let i = 0; i < 2; i++)
+      assert.match(await (await GET(new Request('https://app.test/s?session=v1'))).text(), /revoked/);
+  };
+  const before = process.env.NODE_ENV;
+  t.after(() => {
+    if (before === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = before;
+  });
+  await ask('production');
+  assert.equal(warned.mock.callCount(), 0);
+  await ask('development');
+  assert.equal(warned.mock.callCount(), 1);
+  assert.match(warned.mock.calls[0].arguments[0], /sessionKey/);
+});
+
+test('a restored job keeps the sequence of its open action', async () => {
+  const { createJob } = await import('sonner-ssr/realtime');
+  const { flowTemplate } = await import('sonner-ssr/json');
+  let stored;
+  const save = (frame, _, opened) => (stored = { restore: frame, opened });
+  const job = createJob(flowTemplate(), 'invoice', { save });
+  job.progress(10);
+  job.progress(20);
+  const seen = [];
+  const restored = createJob(flowTemplate(), 'invoice', { ...stored, save });
+  await restored.dispatch('cancel', 1, async (_, { seq }) => void seen.push(seq));
+  assert.deepEqual(seen, [1]);
 });

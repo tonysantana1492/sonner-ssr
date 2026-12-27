@@ -33,6 +33,7 @@ function address(value: Identity) {
     throw TypeError('tenantId is undefined. Leave it out if the application has no tenants');
   return value.tenantId === undefined ? 'u:' + user : 't:' + JSON.stringify([recipientKey(value.tenantId), user]);
 }
+let explained = false;
 function session(value: Identity) {
   return typeof value === 'object' && 'sessionKey' in value ? recipientKey(value.sessionKey) : '';
 }
@@ -206,6 +207,13 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
         };
         const expected = params.get('session');
         if (!owner || (expected !== null && expected !== session(owner))) {
+          if (owner && !explained && process.env.NODE_ENV === 'development') {
+            explained = true;
+            console.warn(
+              'sonner-ssr: this page has another sessionKey than the one that auth returns, so it gets no messages. ' +
+                'Unless somebody just signed in or out, return from auth the sessionKey of the Toaster.',
+            );
+          }
           if (['session', 'after', 'renew'].some((name) => params.has(name)) || request.headers.has('last-event-id'))
             return new Response('event: revoked\ndata: 1\n\n', { headers });
           return new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } });

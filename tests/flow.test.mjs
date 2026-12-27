@@ -443,18 +443,18 @@ test('a Redis client that throws once does not end the updates of a job', async 
   const sent = [],
     errors = [];
   let calls = 0;
-  const stop = redisPublisher(
+  const stop = redisPublisher({
     job,
-    {
+    client: {
       publish(_, value) {
         if (++calls === 1) throw Error('not connected');
         sent.push(JSON.parse(value).done);
         return Promise.resolve();
       },
     },
-    (error) => errors.push(error.message),
-    'test',
-  );
+    onError: (error) => errors.push(error.message),
+    namespace: 'test',
+  });
   await new Promise((done) => setImmediate(done));
   job.success('Done');
   await stop();

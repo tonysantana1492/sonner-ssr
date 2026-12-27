@@ -38,7 +38,11 @@ export const publicScope = 'public';
 /** The cookie suffix identifies one delivery, distinct from the public toast id. */
 export function createTransport({ secret, scope, ttl = 30, secure = true }: Config) {
   if (typeof secret !== 'string' || utf8.encode(secret).length < 32)
-    throw new Error('Set a random SONNER_SSR_SECRET of at least 32 bytes');
+    throw new Error(
+      'document' in globalThis
+        ? "sonner-ssr/server works on the server. In a Client Component import toast from 'sonner-ssr'."
+        : 'Set a random SONNER_SSR_SECRET of at least 32 bytes',
+    );
   if (typeof scope !== 'string' || !scope.trim() || scope.length > 512) throw new Error('Invalid flash scope');
   const prefix = flashPrefix(secure);
   // The browser reads public messages by itself. It leaves the ones with this mark to the server.

@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>9.7 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>10 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -136,7 +136,7 @@ export function CopyLink({ profileUrl }: { profileUrl: string }) {
 That is all most projects need: `toast` and `Toaster`. The import says where the code runs. `sonner-ssr` is the browser, and `sonner-ssr/server` is a Server Action or a Route Handler.
 
 > [!TIP]
-> No install needed to try it: the [playground](https://tonysantana1492.github.io/sonner-ssr/playground.html) sends, changes and takes back messages in your browser, then gives you the code.
+> No install needed to try it: the [playground](https://tonysantana1492.github.io/sonner-ssr/playground.html) sends, changes and takes back messages in your browser, then gives you the code. Every method, option and prop is in the [browser reference](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/toast.md).
 
 ## Let your AI do it
 
@@ -164,11 +164,11 @@ npx sonner-ssr migrate --dry-run
 npx sonner-ssr migrate
 ```
 
-It changes `sonner` to `sonner-ssr` in the whole project: components, hooks, tests and the `Toaster` of shadcn/ui. Your calls and your theme stay as they are. When it cannot tell where the messages of the server go, as with one `Toaster` in each group of routes, it changes the imports and prints the line to add by hand. It also lists what still names `sonner`, such as a stylesheet, or a file in another package of your workspace. If a Server Action imports `toast` from `sonner`, it changes nothing and names the file, because server code needs `sonner-ssr/server`. A file that an action only reaches through its imports is changed and listed, for you to check. Then `npx sonner-ssr doctor` checks the versions, the secret and that only one component receives the messages of the server. It does not see a second `Toaster` for the browser, so check that you mount one.
+It changes `sonner` to `sonner-ssr` in the whole project: components, hooks, tests and the `Toaster` of shadcn/ui. Your calls and your theme stay as they are. When it cannot tell where the messages of the server go, as with one `Toaster` in each group of routes, it changes the imports and prints the line to add by hand. It also lists what still names `sonner`, such as a stylesheet, or a file in another package of your workspace. If a Server Action imports `toast` from `sonner`, it changes nothing and names the file, because server code needs `sonner-ssr/server`. A file that an action only reaches through its imports is changed and listed, for you to check. It also names the settings that list the package, such as `optimizePackageImports`. Then `npx sonner-ssr doctor` checks the versions, the secret and that each page has one `Toaster` and one receiver. It ends with `Ready`, or with what is left to do.
 
 Without the App Router, as in Vite or the Pages Router, `migrate` changes the imports and leaves your `Toaster` where it is. It also names each `toast.promise` that your code waits for, because of the first difference below.
 
-It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, positions, class slots, swipes and keyboard shortcuts. Its theme variables work too, such as `--normal-bg`, `--border-radius` and `--success-bg`. These things differ:
+It has the names of Sonner 2.0.8 ([full reference](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/toast.md)), with custom JSX, action and cancel buttons, positions, class slots, swipes and keyboard shortcuts. Its theme variables work too, such as `--normal-bg`, `--border-radius` and `--success-bg`. These things differ:
 
 **In your code**
 
@@ -181,7 +181,7 @@ It has the names of Sonner 2.0.8, with custom JSX, action and cancel buttons, po
 
 **On the screen**
 
-- The title is bolder, and the close button sits inside the toast and shows on hover or focus.
+- The title is bolder, the toasts are 6 pixels apart instead of 14, and the close button sits inside the toast and shows on hover or focus. `closeOnHover={false}` keeps it in sight.
 - `richColors` colors the background and the icon, and keeps the text neutral for contrast.
 - A toast that waits behind the visible ones keeps its whole time, so ten at once take longer to go.
 - Escape closes the toast that has the focus, or the front one when the shortcut has focused the list. Each press of the shortcut goes to the next position with toasts. A loading toast can have a close button.
@@ -529,6 +529,7 @@ Mount it in place of the one of `sonner-ssr/next`, beside a `Toaster` of `sonner
 
 ### More for the Toaster
 
+- **Your language.** `labels={{ 'Close toast': 'Cerrar aviso' }}` translates [what the library writes](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/toast.md#your-language).
 - **Time of each kind.** `durations={{ error: 8000 }}`. The time of a message wins, then `toastOptions.duration`, the one of its kind and `duration`, 4 seconds by default.
 - **Small screens.** `mobile={{ position: 'top-center', visibleToasts: 2 }}` below `mobileBreakpoint`, 600 pixels by default.
 - **Several places.** `<Toaster id="dashboard" />` shows what is sent with `toasterId: 'dashboard'`.
@@ -548,7 +549,7 @@ export function MessageHistory({ userId }: { userId: string }) {
 }
 ```
 
-The list stays in memory unless you pass a `storageKey`, which keeps it in this tab. Give each account its own key, or the next person to sign in on that tab reads the list of the one before. Call `disconnectRealtime()` from `sonner-ssr` when someone signs out. It deletes the lists of that tab and closes the realtime connection. `NotificationInbox` keeps it in this browser. It needs a `scope`, an opaque name for each account, and `clearInbox(scope)` from `sonner-ssr/inbox` deletes it when the person signs out. Toasts of `toast.success()` in the browser stay out of both.
+The list stays in memory unless you pass a `storageKey`, which keeps it in this tab. Give each account its own key, or the next person to sign in on that tab reads the list of the one before. Call `disconnectRealtime()` from `sonner-ssr` when someone signs out. It closes the realtime connection, deletes the lists of that tab, and deletes every Inbox and the waiting messages of the queues of this browser. `NotificationInbox` keeps its list in this browser. It needs a `scope`, an opaque name for each account, and `clearInbox(scope)` from `sonner-ssr/inbox` deletes only that one. Toasts of `toast.success()` in the browser stay out of both.
 
 `createQueue({ scope })` groups messages, and holds them while the person types, looks at another tab or has no connection. [More about queues](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/flows.md#optional-features)
 
@@ -564,12 +565,12 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **25.0 kB** | **9.8 kB** |
+| **Sonner SSR 2.6.0** | **26.3 kB** | **10.2 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 11.8 kB. The first card loads another 17.2 kB with its styles, after the page. A `Toaster` with `realtime` loads 19.7 kB, cards included. A bundler that writes a single file includes all of it from the start, about 30 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 12.4 kB. The first card loads another 17.9 kB with its styles, after the page. A `Toaster` with `realtime` loads 20.0 kB, cards included. A bundler that writes a single file includes all of it from the start, about 31 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 
@@ -578,9 +579,15 @@ Delivery is best effort. Tabs share cookies, so usually the first one that is ac
 | You see | What to check |
 | --- | --- |
 | `toast from 'sonner-ssr' runs in the browser` | Server code imports it from `sonner-ssr/server` |
+| `Set a random SONNER_SSR_SECRET of at least 32 bytes` | The server does not have the secret. Run `npx sonner-ssr init` on your computer, and add the variable in the settings of your host |
+| `sonner-ssr/server works on the server` | A file with `'use client'` imports it. Use `toast` from `sonner-ssr` there |
+| `the messages of the server need HTTPS` in the console | The page is open over plain HTTP, as with `next start` and the address of your computer in the network. Browsers accept these cookies only over HTTPS or on `localhost` |
+| `Action not connected` on a button | Nothing is registered for its `value`. See [buttons that call your code](#buttons-that-call-your-code) |
+| `401` from `/api/sonner-ssr/realtime` in the console | Nobody has signed in, or `auth` returned `null` |
+| Realtime stops at once, without an error | The `sessionKey` of the `Toaster` is not the one that `auth` returns. In development the log of your server says so |
 | Nothing after the redirect | `await` the call. Check the secret, the scope, the host, HTTPS and that less than 30 seconds passed |
 | It shows only after a reload | The page did not render again. After a `fetch` to a Route Handler, call `router.refresh()` |
-| Every message shows twice | Mount one `Toaster`, and no `FlashReceiver` beside the one of `sonner-ssr/next` |
+| Every message shows twice | `npx sonner-ssr doctor` says where. Mount one `Toaster`, and no `FlashReceiver` beside the one of `sonner-ssr/next` |
 | `toast.send` on the server throws `Design too large for a cookie` or `Notification exceeds 2300 bytes` | Use [a template](#cards-that-do-not-fit-in-a-cookie) |
 | The title and the description show without the design | The code of the cards did not load in five seconds. The page sends a `sonner-ssr:diagnostic` event. In the browser, `toast.send` does this for the short form, and that message stays out of the history. With a full document it rejects |
 | `async Client Component` in the console of `next dev`, or a page that never loads | A file with `'use client'` imports from `sonner-ssr/next`. Mount `Toaster` from `sonner-ssr` there, and `FlashReceiver` from `sonner-ssr/next` in the layout |

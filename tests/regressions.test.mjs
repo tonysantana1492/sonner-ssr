@@ -368,7 +368,7 @@ test('a slow Redis gets the newest frame of a job, not every one', async () => {
     },
   };
   const job = live('Working');
-  const stop = redisPublisher(job, client, assert.fail, 'test');
+  const stop = redisPublisher({ job, client, onError: assert.fail, namespace: 'test' });
   await null;
   for (let percent = 1; percent <= 50; percent++) job.progress(percent);
   job.success('Ready');
@@ -529,4 +529,35 @@ test('a store that fails when an action runs out of time does not hold the click
   settle(Error('late'));
   await new Promise(setImmediate);
   assert.deepEqual(errors, ['disk', 'late']);
+});
+
+test('channels take the same cards as toast.send and refuse a wrong base at once', async () => {
+  const mails = [];
+  const notify = createNotifier({ email: email((mail) => mails.push(mail)) }, { base: 'https://shop.test' });
+  await notify({ type: 'info', title: 'Order', actions: [{ type: 'link', label: 'Open', url: '/orders/1' }] }, [
+    'email',
+  ]);
+  assert.deepEqual(mails, [{ subject: 'Order', text: 'Order\nOpen https://shop.test/orders/1' }]);
+  for (const base of ['shop', 'mailto:a@b.test', 'javascript:alert(1)'])
+    assert.throws(() => createNotifier({}, { base }), /HTTP\(S\) base URL/);
+});
+
+test('no error repeats a webhook address, also one with credentials', () => {
+  assert.throws(
+    () => webhook('slack', 'https://user:secret@chat.test/hook'),
+    (error) => /webhook of slack/.test(error.message) && !error.message.includes('secret'),
+  );
+});
+
+test('a push message fits also with a very long link', async () => {
+  const pushed = [];
+  const client = { sendNotification: async (_, data) => pushed.push(data) };
+  const notify = createNotifier({ push: webPush(client, 'phone', 'https://app.test/inbox') });
+  const link = (path) => ({ type: 'link', label: 'Open', url: 'https://app.test/' + path });
+  await notify({ type: 'info', title: 'Report', actions: [link('标'.repeat(1000))] }, ['push']);
+  await notify({ type: 'info', title: 'Report', actions: [link('report')] }, ['push']);
+  const [long, short] = pushed.map((data) => JSON.parse(data));
+  assert.ok(Buffer.byteLength(pushed[0]) <= 3993, Buffer.byteLength(pushed[0]) + ' bytes');
+  assert.equal(long.notification.navigate, 'https://app.test/inbox');
+  assert.equal(short.notification.navigate, 'https://app.test/report');
 });

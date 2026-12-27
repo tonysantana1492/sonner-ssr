@@ -4,17 +4,20 @@ import { openStream } from './stream.js';
 import { notificationTitle, type NotificationJSON } from './json.js';
 import { notifyInbox, mountInbox } from './inbox.js';
 import { panel, el, button } from './panel.js';
+import { say, type Label, type Labels } from './labels.js';
 export type Decision = { id: string; seq: number; event: string; answers: Answers };
 type Options = {
   scope: string;
   preview?: boolean;
+  labels?: Labels;
   onError?: (e: unknown) => void;
   onFrame?: (frame: Frame) => void;
 } & (
   | { url: string; id?: string }
   | { subscribe: (receive: (frame: Frame) => void) => () => void; respond: (command: Decision) => Promise<void> }
 );
-function fields(form: HTMLFormElement, design: AgentDesign) {
+type Word = (text: Label) => string;
+function fields(form: HTMLFormElement, design: AgentDesign, word: Word) {
   const read = new Map<string, () => string | number | boolean>();
   for (const field of design.fields) {
     const label = el('label', field.label + (field.required ? ' *' : ''));
@@ -29,7 +32,7 @@ function fields(form: HTMLFormElement, design: AgentDesign) {
         const option = el('label'),
           control = el('input');
         Object.assign(control, { type: 'radio', name, required, value });
-        control.setAttribute('aria-label', kind === 'rating' ? value + ' stars' : value);
+        control.setAttribute('aria-label', kind === 'rating' ? value + ' ' + word('stars') : value);
         option.append(control, el('span', kind === 'rating' ? '★' : value));
         choices.append(option);
       }
@@ -43,7 +46,7 @@ function fields(form: HTMLFormElement, design: AgentDesign) {
     }
     const input = el(kind === 'select' ? 'select' : kind === 'textarea' ? 'textarea' : 'input');
     if (input instanceof HTMLSelectElement) {
-      input.add(new Option('Select…', ''));
+      input.add(new Option(word('Select…'), ''));
       for (const value of field.options ?? []) input.add(new Option(value, value));
     } else if (input instanceof HTMLInputElement && kind === 'checkbox') {
       input.type = 'checkbox';
@@ -64,7 +67,8 @@ function fields(form: HTMLFormElement, design: AgentDesign) {
 }
 export function mountAgent(host: HTMLElement, input: unknown, options: Options) {
   const d = parseAgent(input),
-    flow = agentFlow(d);
+    flow = agentFlow(d),
+    word: Word = (text) => say(options.labels, text);
   const box = panel(
     host,
     d,
@@ -80,14 +84,14 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
  .stars span{padding:0 4px;font-size:25px;background:none;color:var(--muted)}
  .stars label:has(~label input:checked) span,.stars input:checked+span{color:var(--tint);box-shadow:none;background:none}
  footer{margin:2px 0 -7px;gap:0}footer button{flex:1;position:relative;font-size:14px}footer button+button{color:var(--muted)}
- footer button+button:before{content:"";position:absolute;left:0;height:50%;top:25%;width:1px;background:var(--line)}
+ footer button+button:before{content:"";position:absolute;inset-inline-start:0;height:50%;top:25%;width:1px;background:var(--line)}
  progress{appearance:none;border:0;border-radius:6px;overflow:hidden;width:100%;height:6px;display:block;margin-top:14px;background:color-mix(in srgb,var(--accent) 22%,transparent)}
  progress::-webkit-progress-bar{background:none}
  progress::-webkit-progress-value{background-color:var(--accent);border-radius:6px;transition:width .6s cubic-bezier(.22,1,.36,1)}
  progress::-moz-progress-bar{background-color:var(--accent);border-radius:6px}
  progress:indeterminate::-moz-progress-bar{background:none}
  @media(prefers-reduced-motion:reduce){progress::-webkit-progress-value{transition:none}}
- @media(forced-colors:active){progress{appearance:auto}}
+ @media(forced-colors:active){progress{height:10px;border:1px solid CanvasText;background:Canvas;forced-color-adjust:none}progress::-webkit-progress-value{background-color:Highlight}progress::-moz-progress-bar{background-color:Highlight}header b{background:none;color:CanvasText}}
  @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
  progress:not([value="100"]){background-size:50% 100%;background-repeat:no-repeat;animation:flow 1.8s linear infinite}
  progress::-webkit-progress-inner-element,progress::-webkit-progress-bar{background-size:inherit;background-position:inherit;background-repeat:inherit}
@@ -110,7 +114,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     closed = false;
   function error(e: unknown) {
     if (!closed) {
-      status.textContent = 'Unable to continue. Check your response or reconnect.';
+      status.textContent = word('Unable to continue. Check your response or reconnect.');
       options.onError?.(e);
     }
   }
@@ -197,7 +201,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
       const form = el('form'),
         footer = el('footer');
       form.onsubmit = (e) => e.preventDefault();
-      const read = f.state === 'review' ? fields(form, d) : () => ({});
+      const read = f.state === 'review' ? fields(form, d, word) : () => ({});
       let busy = false;
       async function act(event: string) {
         const now = current;
@@ -246,7 +250,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     // The button that had the focus is gone. What comes next starts at the title.
     if (focused) heading.focus({ preventScroll: true });
   }
-  box.append(el('p', 'Connecting…'), status);
+  box.append(el('p', word('Connecting…')), status);
   if (url)
     stop = openStream(url.href, {
       message(data) {
@@ -277,12 +281,14 @@ export function mountWorkspace(
     scope: string;
     design: AgentDesign;
     jobs: { id: string; url: string; design?: AgentDesign }[];
+    labels?: Labels;
     onOpen?: (item: import('./inbox.js').InboxItem) => void;
     onError?: (error: unknown) => void;
   },
 ) {
-  const { scope, jobs, onError } = options,
-    design = parseAgent(options.design);
+  const { scope, jobs, onError, labels } = options,
+    design = parseAgent(options.design),
+    word: Word = (text) => say(labels, text);
   const cards = new Map<string, HTMLElement>();
   const tray = el('div'),
     feed = el('div');
@@ -291,7 +297,7 @@ export function mountWorkspace(
   wrap.style.display = 'grid';
   wrap.style.gap = '12px';
   // Its item in the Inbox opens it too, until somebody clears the Inbox.
-  const show = button('Show hidden tasks', () => {
+  const show = button(word('Show hidden tasks'), () => {
     const hidden = Array.from(cards.values()).filter((card) => card.hidden);
     for (const card of hidden) card.hidden = false;
     show.hidden = true;
@@ -308,6 +314,7 @@ export function mountWorkspace(
       theme: design.theme,
       accent: design.accent,
       radius: design.radius,
+      ...(labels && { labels }),
       ...(onError && { onError }),
       onOpen(item) {
         const card = cards.get(item.id);
@@ -326,7 +333,7 @@ export function mountWorkspace(
       if (!validId(task.id) || cards.has(task.id)) throw TypeError('Invalid task id');
       const card = el('div'),
         host = el('div'),
-        close = button('Hide', () => {
+        close = button(word('Hide'), () => {
           card.hidden = true;
           show.hidden = false;
           // The button goes away with its card.
@@ -335,12 +342,18 @@ export function mountWorkspace(
       card.tabIndex = -1;
       card.dataset.job = task.id;
       cards.set(task.id, card);
-      close.setAttribute('aria-label', 'Hide task ' + task.id);
+      close.setAttribute('aria-label', word('Hide task') + ' ' + task.id);
       close.style.cssText = 'display:block;margin:0 0 4px auto;' + plain;
       card.append(close, host);
       tray.append(card);
       stops.push(
-        mountAgent(host, task.design ?? design, { scope, url: task.url, id: task.id, ...(onError && { onError }) }),
+        mountAgent(host, task.design ?? design, {
+          scope,
+          url: task.url,
+          id: task.id,
+          ...(labels && { labels }),
+          ...(onError && { onError }),
+        }),
       );
     }
     root.append(wrap);

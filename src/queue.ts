@@ -11,11 +11,12 @@ import {
   type NotificationJSON,
 } from './json.js';
 import { toast } from './renderer.js';
+import { keptQueue } from './disconnect.js';
 import type { payload } from './channels.js';
 
 /** A channel of createNotifier that only adds the message to the history of the page. */
 export const inboxChannel = ({ notification, title, body }: ReturnType<typeof payload>) =>
-  emit('delivered', createFlash(notification.type, title, body ? { description: body.slice(0, 480) } : {}));
+  emit('delivered', createFlash(notification.type, title, body ? { description: body } : {}));
 type Entry = { queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
 /** The card, or its text when the code that draws cards did not load. */
 const show = (doc: NotificationJSON) =>
@@ -39,18 +40,40 @@ export interface QueueSettings {
   delay?: number;
   /** Show the message. `toast.send` by default. */
   deliver?: (card: NotificationJSON) => unknown;
+  /** A message that `deliver` could not show is tried again after this many ms, then after twice that, six times. */
+  retryMs?: number;
   onError?: (error: unknown) => void;
 }
+const field =
+  'input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset]),textarea';
+function typing() {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return !!element && (element.matches(field) || (element as HTMLElement).isContentEditable);
+}
 /** Groups messages, and waits while the reader types, is on another tab or has no connection. */
-export function createQueue({ scope, persist = false, delay = 350, deliver = show, onError }: QueueSettings) {
-  if (!scope.trim() || !Number.isFinite(delay) || delay < 0) throw TypeError('Provide a scope and nonnegative delay');
+export function createQueue({
+  scope,
+  persist = false,
+  delay = 350,
+  deliver = show,
+  retryMs = 1000,
+  onError,
+}: QueueSettings) {
+  if (!scope.trim() || ![delay, retryMs].every((ms) => Number.isFinite(ms) && ms >= 0))
+    throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
   const key = 'sonner-ssr:claims:' + scope;
   let timer: number | undefined,
     disposed = false;
   let claims: Record<string, number> = {};
   let last: Promise<void> = Promise.resolve();
-  const prefix = 'sonner-ssr:pending:' + JSON.stringify(scope) + ':';
+  // What this tab showed itself, and what it is showing now.
+  const own = new Map<string, number>();
+  const showing = new WeakSet<Entry>();
+  let failures = 0,
+    again: number | undefined;
+  const prefix = keptQueue + JSON.stringify(scope) + ':';
   const storedEntries = new Map<string, string>();
   function remove(id: string, entry: Entry) {
     if (pending.get(id) !== entry) return;
@@ -63,6 +86,16 @@ export function createQueue({ scope, persist = false, delay = 350, deliver = sho
         onError?.(e);
       }
     storedEntries.delete(id);
+  }
+  function store(id: string, entry: Entry) {
+    try {
+      const raw = JSON.stringify(entry);
+      localStorage.setItem(prefix + id, raw);
+      storedEntries.set(id, raw);
+    } catch (e) {
+      storedEntries.delete(id);
+      onError?.(e);
+    }
   }
   function trim() {
     while (pending.size > 100) {
@@ -110,13 +143,14 @@ export function createQueue({ scope, persist = false, delay = 350, deliver = sho
         void flush();
       }, delay);
   }
-  async function flush() {
+  const flush = () => run();
+  async function run(urgent = false) {
     if (disposed || !navigator.onLine) return;
-    const typing =
-      'input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset]),textarea,[contenteditable=true]';
-    const deferred = () => document.hidden || document.activeElement?.matches(typing);
+    const deferred = () => document.hidden || typing();
+    let failed = false;
     for (const [id, entry] of [...pending].sort((a, b) => Number(b[1].critical) - Number(a[1].critical))) {
-      if (!entry.critical && deferred()) continue;
+      // The others keep waiting for the rest of their group.
+      if (!entry.critical && (urgent || deferred())) continue;
       const send = async () => {
         if (disposed || pending.get(id) !== entry) return;
         const now = Date.now();
@@ -139,7 +173,9 @@ export function createQueue({ scope, persist = false, delay = 350, deliver = sho
         if (storedEntries.has(id) && localStorage.getItem(prefix + id) === null) return remove(id, entry);
         // Compare the enqueue time so a background tab cannot replay an already delivered message.
         const at = claims[token];
-        if (typeof at === 'number' && at <= now && entry.queuedAt - at < Math.max(delay, 1500))
+        // Sent again by this same tab, an urgent one is another event, such as a second failed payment.
+        const repeated = entry.critical && at !== undefined && own.get(token) === at;
+        if (typeof at === 'number' && at <= now && entry.queuedAt - at < Math.max(delay, 1500) && !repeated)
           return remove(id, entry);
         claims = Object.fromEntries(
           Object.entries(claims)
@@ -149,15 +185,34 @@ export function createQueue({ scope, persist = false, delay = 350, deliver = sho
         const doc = structuredClone(entry.doc);
         if (entry.count > 1 && doc.content.length < 48)
           doc.content.unshift({ kind: 'badge', text: '× ' + entry.count });
-        await deliver(doc);
-        if (storedEntries.has(id))
+        showing.add(entry);
+        try {
+          await deliver(doc);
+          failures = 0;
+        } catch (error) {
+          failed = true;
+          // A newer message of the group began to count again. This one was not seen, so it counts too.
+          const newer = pending.get(id);
+          if (newer && newer !== entry) {
+            newer.count += entry.count;
+            if (storedEntries.has(id)) store(id, newer);
+          }
+          throw error;
+        } finally {
+          showing.delete(entry);
+        }
+        // After a newer message of this tab, the copy is of that one.
+        if (storedEntries.has(id) && pending.get(id) === entry)
           try {
             // The copy that another tab stored is delivered too.
             const other = JSON.parse(localStorage.getItem(prefix + id) ?? 'null');
             if (JSON.stringify(other?.doc) === JSON.stringify(entry.doc)) localStorage.removeItem(prefix + id);
           } catch {}
         remove(id, entry);
-        claims = { ...claims, [token]: Date.now() };
+        const shown = Date.now();
+        claims = { ...claims, [token]: shown };
+        own.set(token, shown);
+        if (own.size > 100) own.delete(own.keys().next().value ?? token);
         if (hash)
           try {
             localStorage.setItem(key, JSON.stringify(claims));
@@ -174,7 +229,15 @@ export function createQueue({ scope, persist = false, delay = 350, deliver = sho
         onError?.(e);
       }
     }
+    if (failed && !disposed && failures < 6) {
+      clearTimeout(again);
+      again = window.setTimeout(flush, retryMs * 2 ** failures++);
+    }
   }
+  function clear() {
+    for (const [id, entry] of pending) remove(id, entry);
+  }
+  window.addEventListener('sonner-ssr:logout', clear);
   window.addEventListener('online', schedule);
   document.addEventListener('focusout', schedule);
   document.addEventListener('visibilitychange', schedule);
@@ -188,33 +251,26 @@ export function createQueue({ scope, persist = false, delay = 350, deliver = sho
       const doc = composeNotification(card);
       const id = group ?? doc.id ?? doc.type + ':' + notificationTitle(doc);
       const existing = pending.get(id);
-      pending.set(id, {
+      const entry = {
         queuedAt: Date.now(),
         doc,
-        count: (existing?.count ?? 0) + 1,
+        count: existing && !showing.has(existing) ? existing.count + 1 : 1,
         critical: critical || !!existing?.critical,
-      });
-      if (persist)
-        try {
-          const raw = JSON.stringify(pending.get(id));
-          localStorage.setItem(prefix + id, raw);
-          storedEntries.set(id, raw);
-        } catch (e) {
-          storedEntries.delete(id);
-          onError?.(e);
-        }
+      };
+      pending.set(id, entry);
+      if (persist) store(id, entry);
       trim();
-      if (critical) return flush();
+      if (critical) return run(true);
       schedule();
     },
     flush,
-    clear() {
-      for (const [id, entry] of pending) remove(id, entry);
-    },
+    clear,
     dispose() {
       disposed = true;
       clearTimeout(timer);
+      clearTimeout(again);
       pending.clear();
+      window.removeEventListener('sonner-ssr:logout', clear);
       window.removeEventListener('online', schedule);
       document.removeEventListener('focusout', schedule);
       document.removeEventListener('visibilitychange', schedule);

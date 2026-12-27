@@ -25,6 +25,8 @@ import { failed } from './outcome.js';
 import type { MessageInput, NotificationJSON } from './json.js';
 import type { RealtimeOption } from './realtime-stream.js';
 import { useRealtime } from './use-realtime.js';
+import { say, type Labels } from './labels.js';
+import { onScrollbar } from './scrollbar.js';
 
 type Kind = 'message' | 'success' | 'error' | 'warning' | 'info' | 'loading';
 type ID = string | number;
@@ -51,42 +53,42 @@ export type ToastClassnames = Partial<
 export interface Action {
   label: ReactNode;
   /** Without it the button only closes the toast. */
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-  actionButtonStyle?: CSSProperties;
+  onClick?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  actionButtonStyle?: CSSProperties | undefined;
 }
 export interface ToastOptions {
-  id?: ID;
+  id?: ID | undefined;
   /** Vibrate the phone, or keep it still, whatever the Toaster says. */
-  haptics?: boolean;
+  haptics?: boolean | undefined;
   /** Text that stands for a card drawn with JSX. The phone vibrates again when it changes. */
-  hapticKey?: string;
-  toasterId?: string;
+  hapticKey?: string | undefined;
+  toasterId?: string | undefined;
   /** Start clean: take nothing from the toast that had this id, and leave nothing to its next update. */
-  replace?: boolean;
-  duration?: number;
-  action?: Action | ReactNode;
-  cancel?: Action | ReactNode;
-  icon?: ReactNode;
-  description?: Content;
-  classNames?: ToastClassnames;
-  className?: string;
-  descriptionClassName?: string;
-  style?: CSSProperties;
-  cancelButtonStyle?: CSSProperties;
-  actionButtonStyle?: CSSProperties;
-  closeButtonAriaLabel?: string;
-  closeButton?: boolean;
-  richColors?: boolean;
-  unstyled?: boolean;
-  invert?: boolean;
-  dismissible?: boolean;
-  testId?: string;
-  position?: Position;
+  replace?: boolean | undefined;
+  duration?: number | undefined;
+  action?: Action | ReactNode | undefined;
+  cancel?: Action | ReactNode | undefined;
+  icon?: ReactNode | undefined;
+  description?: Content | undefined;
+  classNames?: ToastClassnames | undefined;
+  className?: string | undefined;
+  descriptionClassName?: string | undefined;
+  style?: CSSProperties | undefined;
+  cancelButtonStyle?: CSSProperties | undefined;
+  actionButtonStyle?: CSSProperties | undefined;
+  closeButtonAriaLabel?: string | undefined;
+  closeButton?: boolean | undefined;
+  richColors?: boolean | undefined;
+  unstyled?: boolean | undefined;
+  invert?: boolean | undefined;
+  dismissible?: boolean | undefined;
+  testId?: string | undefined;
+  position?: Position | undefined;
   /** The toast was closed or dismissed. Its action and cancel buttons only run their own onClick. */
-  onDismiss?: (toast: ToastT) => void;
-  onAutoClose?: (toast: ToastT) => void;
+  onDismiss?: ((toast: ToastT) => void) | undefined;
+  onAutoClose?: ((toast: ToastT) => void) | undefined;
   /** @internal A card of toast.send, which has its own design and its own gestures. A still one has none. */
-  card?: boolean | 'still';
+  card?: boolean | 'still' | undefined;
   /** @internal Where a card asks to be. The viewport decides what it leaves out. One position is always one stack. */
   place?: () => Arrangement | undefined;
 }
@@ -126,11 +128,15 @@ type Memory = {
 export const Felt = createContext<Memory | null>(null);
 /** True while a tap keeps the whole stack open. */
 export const Reading = createContext(false);
+/** What the Toaster translates, for the cards inside it. */
+export const Texts = createContext<Labels | undefined>(undefined);
 type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: Memory };
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
-  haptics?: boolean;
-  ref?: Ref<HTMLElement>;
+  haptics?: boolean | undefined;
+  /** The texts of the library in your language, such as `{ 'Expand notification': 'Abrir' }`. */
+  labels?: Labels | undefined;
+  ref?: Ref<HTMLElement> | undefined;
   /** What each toast has unless it says something else. */
   toastOptions?: Pick<
     ToastOptions,
@@ -148,40 +154,41 @@ export interface ToasterProps {
     | 'toasterId'
     | 'unstyled'
   >;
-  invert?: boolean;
-  hotkey?: string[];
-  customAriaLabel?: string;
-  dir?: 'ltr' | 'rtl' | 'auto';
-  swipeDirections?: Side[];
-  containerAriaLabel?: string;
-  closeButtonPosition?: 'left' | 'right';
-  closeOnHover?: boolean;
-  direction?: 'top' | 'bottom';
-  popover?: boolean;
-  durations?: Partial<Record<Kind, number>>;
+  invert?: boolean | undefined;
+  hotkey?: string[] | undefined;
+  customAriaLabel?: string | undefined;
+  dir?: 'ltr' | 'rtl' | 'auto' | undefined;
+  swipeDirections?: Side[] | undefined;
+  containerAriaLabel?: string | undefined;
+  closeButtonPosition?: 'left' | 'right' | undefined;
+  closeOnHover?: boolean | undefined;
+  direction?: 'top' | 'bottom' | undefined;
+  popover?: boolean | undefined;
+  durations?: Partial<Record<Kind, number>> | undefined;
 
-  id?: string;
-  theme?: 'system' | 'light' | 'dark';
-  position?: Position;
-  duration?: number;
-  closeButton?: boolean;
-  visibleToasts?: number;
-  richColors?: boolean;
-  expand?: boolean;
-  icons?: Partial<Record<Kind | 'close', ReactNode>>;
-  style?: CSSProperties;
-  className?: string;
-  gap?: number;
-  offset?: Insets;
-  mobileOffset?: Insets;
+  id?: string | undefined;
+  theme?: 'system' | 'light' | 'dark' | undefined;
+  position?: Position | undefined;
+  duration?: number | undefined;
+  closeButton?: boolean | undefined;
+  visibleToasts?: number | undefined;
+  richColors?: boolean | undefined;
+  expand?: boolean | undefined;
+  icons?: Partial<Record<Kind | 'close', ReactNode>> | undefined;
+  style?: CSSProperties | undefined;
+  className?: string | undefined;
+  gap?: number | undefined;
+  offset?: Insets | undefined;
+  mobileOffset?: Insets | undefined;
   /** Show the realtime messages of the person who signed in. */
-  realtime?: RealtimeOption;
+  realtime?: RealtimeOption | undefined;
   /** The default design for messages of the server and for cards that bring none. */
-  appearance?: Appearance;
+  appearance?: Appearance | undefined;
   /** What changes on a narrow screen. */
-  mobile?: Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'>;
+  mobile?:
+    Pick<ToasterProps, 'position' | 'visibleToasts' | 'expand' | 'richColors' | 'closeButton' | 'duration'> | undefined;
   /** In pixels. 600 by default. */
-  mobileBreakpoint?: number;
+  mobileBreakpoint?: number | undefined;
 }
 // The server and the first render of the browser see this one.
 const empty: Item[] = [];
@@ -358,7 +365,7 @@ export const toast = Object.assign(send('message'), {
     if (!('title' in card)) throw failure;
     return send(card.type)(card.title, { id, description: card.description });
   },
-  getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
+  getHistory: (): Omit<ToastT, 'card' | 'place'>[] => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
   /** From the oldest to the newest. */
   getToasts: () => [...open].reverse(),
@@ -667,6 +674,7 @@ function Notice({
             !e.isPrimary ||
             !(e.target instanceof Element) ||
             e.target.closest(interactive) ||
+            onScrollbar(e.target, e.nativeEvent.offsetX) ||
             !e.currentTarget.contains(e.target)
           )
             return;
@@ -749,7 +757,7 @@ function Notice({
                   type="button"
                   data-close-button=""
                   className={slot('closeButton')}
-                  aria-label={data.closeButtonAriaLabel ?? 'Close toast'}
+                  aria-label={data.closeButtonAriaLabel ?? say(options.labels, 'Close toast')}
                   onClick={() => expire(item)}
                 >
                   {options.icons?.close ?? '×'}
@@ -764,6 +772,8 @@ function Notice({
 }
 // A modal can make every sibling of its portal inert, including a global live region.
 const dialogs = 'dialog[open],[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
+// Headless UI marks its dialog, the panel and the backdrop. An application can give the panel its own id.
+const headless = '[data-headlessui-state]';
 const hosts = new Set<() => void>();
 let modal: Element | undefined,
   frame: number | undefined,
@@ -828,6 +838,18 @@ function watch(fn: () => void) {
     modal = undefined;
   };
 }
+/** The panel of a Headless UI dialog. With an id of its own, it is the first part that can hold a toast. */
+function panelOf(dialog: Element) {
+  const named = [dialog.getAttribute('aria-labelledby'), dialog.getAttribute('aria-describedby')].join(' ').split(' ');
+  return (
+    dialog.querySelector('[id^=headlessui-dialog-panel]') ??
+    Array.from(
+      dialog.querySelectorAll(
+        headless + ':not([aria-hidden],a,button,input,select,textarea,label,p,h1,h2,h3,h4,h5,h6)',
+      ),
+    ).find((el) => !named.includes(el.id))
+  );
+}
 function useModalHost(scoped: boolean) {
   const anchor = useRef<HTMLSpanElement>(null);
   // True when the open dialog already holds this viewport.
@@ -842,7 +864,7 @@ function useModalHost(scoped: boolean) {
         return;
       }
       // Headless UI closes a dialog when a press comes from outside of its panel.
-      const parent = modal.querySelector('[id^="headlessui-dialog-panel"]') ?? modal;
+      const parent = (modal.matches(headless) && panelOf(modal)) || modal;
       if (node?.parentNode !== parent) {
         // An element of our own, because React fails when the page removes one of the elements that it drew.
         node ??= Object.assign(document.createElement('ssr-host'), { style: 'display:contents' });
@@ -876,6 +898,7 @@ function useMedia(query: string | false) {
   return matches;
 }
 const combination = ['altKey', 'KeyT'];
+let crowded = false;
 export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, ...rest }: ToasterProps) {
   const compact = useMedia(!!mobile && '(max-width: ' + mobileBreakpoint + 'px)');
   // As in Sonner, an empty id is no id.
@@ -910,7 +933,18 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
   const back = useRef<HTMLElement>(null);
   useEffect(() => {
     mounts.set(home, (mounts.get(home) ?? 0) + 1);
+    // A page can change one Toaster for another, so only the ones that stay count.
+    let crowd: ReturnType<typeof setTimeout> | undefined;
+    if (process.env.NODE_ENV !== 'production')
+      crowd = setTimeout(() => {
+        if (crowded || (mounts.get(home) ?? 0) < 2) return;
+        crowded = true;
+        console.warn(
+          'sonner-ssr: this page has more than one Toaster, and each toast shows in all of them. Keep one, or give the others an id.',
+        );
+      }, 2000);
     return () => {
+      clearTimeout(crowd);
       const count = (mounts.get(home) ?? 1) - 1;
       if (count) {
         mounts.set(home, count);
@@ -989,6 +1023,14 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
               start = +(getComputedStyle(el).direction === 'rtl');
             for (const card of el.children as HTMLCollectionOf<HTMLElement>) {
               if (card.inert) continue;
+              // A card scrolls by itself.
+              const words = card.querySelector('[data-content]');
+              if (words && !words.querySelector('.qa-card')) {
+                const mark = () => words.toggleAttribute('data-long', words.scrollHeight > innerHeight - 130);
+                // Another size inside the observer is an error event on the page.
+                if (resize) requestAnimationFrame(mark);
+                else mark();
+              }
               card.style.setProperty('--x', (side - start) * (el.clientWidth - card.offsetWidth) + 'px');
               // A resizing sibling is already animated. Following it with another
               // transition makes the cards overlap until that transition catches up.
@@ -1024,10 +1066,13 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
               if (entrance.test(a.id || a.animationName || a.transitionProperty || ''))
                 a.currentTime = now - item.felt.shown;
           });
-          const observer = window.ResizeObserver && new ResizeObserver(() => layout(true));
+          const again = () => layout(true);
+          const observer = window.ResizeObserver && new ResizeObserver(again);
+          window.addEventListener('resize', again);
           for (const card of el.children) observer?.observe(card);
           return () => {
             observer?.disconnect();
+            window.removeEventListener('resize', again);
             if (list.current === el) list.current = null;
           };
         }}
@@ -1104,7 +1149,9 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     <section
       className="ssr-live"
       data-keys={keys}
-      aria-label={props.customAriaLabel ?? (props.containerAriaLabel ?? 'Notifications') + (keys && ' ' + keys)}
+      aria-label={
+        props.customAriaLabel ?? (props.containerAriaLabel ?? say(props.labels, 'Notifications')) + (keys && ' ' + keys)
+      }
       aria-live="polite"
       aria-relevant="additions text"
       onFocus={(e) => {
@@ -1125,12 +1172,12 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
         if (e.key === 'Escape' && e.defaultPrevented) e.stopPropagation();
       }}
     >
-      {lists}
+      <Texts value={props.labels}>{lists}</Texts>
     </section>
   );
   return (
     <>
-      <style href="sonner-ssr-2.2" precedence="low" ref={(el) => adopt(el, css)}>
+      <style href={'sonner-ssr-' + css.length} precedence="low" ref={(el) => adopt(el, css)}>
         {css}
       </style>
       <span hidden ref={anchor} />

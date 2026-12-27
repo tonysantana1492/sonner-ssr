@@ -76,3 +76,28 @@ test('a variable can bring the value to use without it', () => {
     radius: 6,
   });
 });
+
+test('a whole stylesheet gives its light theme, wherever the dark one is', () => {
+  const light = ':root { --primary: #112233; --radius: 8px }';
+  const theme = '@theme inline { --font-sans: Inter }';
+  for (const dark of [
+    '.dark { --primary: #ffffff }',
+    ':root[data-theme="dark"] { --primary: #ffffff }',
+    '@media (prefers-color-scheme: dark) { :root { --primary: #ffffff } }',
+  ])
+    for (const css of [light + dark + theme, dark + light + theme])
+      assert.deepEqual(readTheme(css), { accent: '#112233', radius: 8, font: 'system' }, css);
+  // Only the dark theme was pasted, so that is the one to read.
+  assert.deepEqual(readTheme('.dark { --primary: #ffffff }'), { accent: '#ffffff' });
+});
+
+test('a rule for both themes counts for the light one', () => {
+  for (const both of [':root, .dark', ':root,[data-theme="dark"]', ':is(.light, .dark), :root'])
+    assert.deepEqual(readTheme(both + ' { --radius: 12px } :root { --primary: #123456 } .dark { --primary: #fff }'), {
+      accent: '#123456',
+      radius: 12,
+    });
+  assert.deepEqual(readTheme(':root { --primary: #123456 } :is(.dark, .night) p { --radius: 12px }'), {
+    accent: '#123456',
+  });
+});

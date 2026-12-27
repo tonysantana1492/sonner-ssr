@@ -15,7 +15,12 @@ import { parseNotification, composeNotification, titled, type NotificationJSON, 
 export function createJob(
   input: unknown,
   id = 'job_' + crypto.randomUUID(),
-  persistence?: { restore?: Frame; save: (frame: Frame, previous: number) => void },
+  /** `save` also gets the sequence that opened the state. Give it back as `opened`, or its actions get a new key. */
+  persistence?: {
+    restore?: Frame;
+    opened?: number;
+    save: (frame: Frame, previous: number, opened: number) => void;
+  },
 ) {
   const flow = parseFlow(input);
   if (!validId(id)) throw TypeError('Invalid job id');
@@ -29,9 +34,9 @@ export function createJob(
   if (persistence?.restore) {
     latest = parseFrame(persistence.restore);
     if (latest.id !== id || !Object.hasOwn(flow.states, latest.state)) throw TypeError('Invalid checkpoint');
-  } else persistence?.save(structuredClone(latest), 0);
+  } else persistence?.save(structuredClone(latest), 0, 1);
   // First sequence that shows the current state. Ticks after it keep the same buttons.
-  let opened = latest.seq;
+  let opened = persistence?.opened ?? latest.seq;
   let pending = false;
   // An action that did not answer in time. It can still be working, so its outcome is unknown until it settles.
   let late: { event: string; done: Promise<Frame> } | undefined;
@@ -51,7 +56,7 @@ export function createJob(
     if (doc) verify(state, doc, done);
     const next = frame(state, doc, latest.seq + 1, done);
     try {
-      persistence?.save(structuredClone(next), latest.seq);
+      persistence?.save(structuredClone(next), latest.seq, tick ? opened : next.seq);
     } catch (error) {
       unsaved = error;
       throw error;
@@ -417,12 +422,17 @@ function channelOf(namespace: string, id: string) {
   return 'sonner-ssr:live:' + encodeURIComponent(namespace) + ':' + id;
 }
 // One authoritative writer per job. Consumers use a dedicated node-redis subscriber.
-export function redisPublisher(
-  job: ReturnType<typeof createJob>,
-  client: { publish: (channel: string, value: string) => Promise<unknown> },
-  onError: (error: unknown) => void,
-  namespace: string,
-) {
+export function redisPublisher({
+  job,
+  client,
+  namespace,
+  onError = console.error,
+}: {
+  job: ReturnType<typeof createJob>;
+  client: { publish: (channel: string, value: string) => Promise<unknown> };
+  namespace: string;
+  onError?: (error: unknown) => void;
+}) {
   const channel = channelOf(namespace, job.snapshot().id);
   // Every frame is a full snapshot, so a slow Redis only needs the last one.
   let next: Frame | undefined, busy: Promise<void> | undefined;
@@ -448,16 +458,23 @@ export function redisPublisher(
     await busy;
   };
 }
-export async function redisSubscriber(
-  id: string,
-  client: {
+export async function redisSubscriber({
+  jobId: id,
+  subscriber: client,
+  receive,
+  namespace,
+  onError = console.error,
+}: {
+  jobId: string;
+  /** A connection of its own, for subscriptions only. */
+  subscriber: {
     subscribe: (channel: string, listener: (value: string) => void) => Promise<unknown>;
     unsubscribe: (channel: string, listener: (value: string) => void) => Promise<unknown>;
-  },
-  receive: (frame: Frame) => void,
-  onError: (error: unknown) => void,
-  namespace: string,
-) {
+  };
+  receive: (frame: Frame) => void;
+  namespace: string;
+  onError?: (error: unknown) => void;
+}) {
   if (!validId(id)) throw TypeError('Invalid job id');
   const channel = channelOf(namespace, id);
   let latest = 0;

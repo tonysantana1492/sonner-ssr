@@ -2,6 +2,7 @@
 import { redirect, unstable_rethrow } from '#next/navigation';
 import { cookies } from 'next/headers.js';
 import type { Kind, Options } from './core.js';
+import { createFlash } from './create-flash.js';
 import { failed } from './outcome.js';
 import {
   composeNotification,
@@ -32,10 +33,14 @@ function destination(path: string) {
     !path.startsWith('/') ||
     path.startsWith('//') ||
     path.includes('\\') ||
-    [...path].some((c) => c.charCodeAt(0) < 32)
+    [...path].some((c) => c.charCodeAt(0) < 32) ||
+    // A browser reads '/.//site' as '//site', which is another site.
+    !URL.canParse(path, 'http://site') ||
+    new URL(path, 'http://site').pathname.startsWith('//')
   )
     throw new Error('Expected a local redirect path');
 }
+const shorter = (letters: string[]) => letters.slice(0, letters.length * 0.8).join('') + '…';
 export function createServer({ templates = {}, ...options }: ServerOptions = {}) {
   const transport = () =>
     createTransport({
@@ -62,7 +67,7 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
           const letters = Array.from(description ?? settings.description ?? '');
           if (!(error instanceof RangeError) || letters.length < 20) throw error;
           // The action has done its work by now. A shorter description is better than a failure.
-          return write(letters.slice(0, letters.length * 0.8).join('') + '…');
+          return write(shorter(letters));
         }
       };
       const result = await write();
@@ -86,8 +91,16 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
     ...plain,
     /** Send a card. Rejects when it is not valid or does not fit in a cookie. */
     async send(card: MessageInput | NotificationJSON, settings: CardSettings = {}) {
-      const doc = composeNotification(card);
-      return write(doc, doc, settings);
+      for (let input = card; ;) {
+        const doc = composeNotification(input);
+        try {
+          return await write(doc, doc, settings);
+        } catch (error) {
+          const letters = Array.from(('title' in input && input.description) || '');
+          if (!(error instanceof RangeError) || letters.length < 20) throw error;
+          input = { ...input, description: shorter(letters) } as MessageInput;
+        }
+      }
     },
     /** Send a card of `templates` by its name. */
     async template(name: string, variables: Variables = {}, settings: CardSettings = {}) {
@@ -109,12 +122,22 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
       },
     ) {
       let value: T;
-      const { redirect: _path, ...rest } = settings;
+      const { redirect: path, ...rest } = settings;
+      // Work that is done cannot be undone, so a mistake in the options shows before it starts.
+      try {
+        if (path !== undefined) destination(path);
+        transport();
+        createFlash('success', title, rest);
+      } catch (mistake) {
+        if (typeof operation !== 'function') Promise.resolve(operation).catch(() => {});
+        throw mistake;
+      }
       try {
         value = await (typeof operation === 'function' ? (operation as () => T | PromiseLike<T>)() : operation);
       } catch (reason) {
         unstable_rethrow(reason);
-        await error(failure, rest);
+        // The reason matters more than a message that could not be sent.
+        await error(failure, rest).catch(console.error);
         throw reason;
       }
       if (failed(value)) await error(failure, rest);

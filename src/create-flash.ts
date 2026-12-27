@@ -13,7 +13,7 @@ export function createFlash(type: Kind, title: string, options: Options = {}, tt
   const event = {
     ...rest,
     type,
-    title: shorten(String(title ?? ''), titleLength),
+    title: shorten(String(title ?? ''), titleLength).trim() || type.charAt(0).toUpperCase() + type.slice(1),
     ...(words.trim() && { description: shorten(words, descriptionLength) }),
     // As in the browser, 0 is the same as nothing.
     ...(duration && { duration: Math.min(Math.ceil(duration), longest) }),

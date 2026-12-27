@@ -1071,7 +1071,7 @@ test('doctor and init name a client file with the Toaster of the server', (t) =>
   const app = project(t, html("import { Providers } from '../components/providers';\n", '<Providers />'), files);
   for (const command of ['doctor', 'init']) {
     const { status, stderr } = app.run(command);
-    assert.equal(status, 0, stderr);
+    assert.equal(status, Number(command === 'doctor'), stderr);
     assert.match(stderr, /'use client'.*components\/providers\.tsx/);
   }
   const good = project(t, nextToaster, { ...secret, 'app/page.tsx': emptyPage });
@@ -1155,8 +1155,121 @@ test('doctor warns about a secret that Git keeps', (t) => {
     spawnSync('git', args, { cwd: empty.cwd });
   assert.doesNotMatch(empty.run('doctor').stderr, /Git/);
   git('add', '.env');
-  const { status, stderr } = app.run('doctor');
-  assert.equal(status, 0);
+  const { status, stderr, stdout } = app.run('doctor');
+  assert.equal(status, 1);
+  assert.match(stdout, /To do:\n- .*out of Git.*\.env/);
   assert.match(stderr, /Git.*\.env/);
   assert.doesNotMatch(stderr, /bbbb/);
+});
+test('doctor ends with Ready, or with what to do', (t) => {
+  const ready = project(t, page('sonner-ssr/next'));
+  assert.equal(ready.run('init').status, 0);
+  assert.match(ready.run('doctor').stdout, /\nReady\.\n$/);
+  const missing = project(t, body(''));
+  const { status, stdout } = missing.run('doctor');
+  assert.equal(status, 1);
+  assert.match(stdout, /\nTo do:\n- .*npx sonner-ssr init.*\n- .*SONNER_SSR_SECRET.*\n$/);
+  assert.doesNotMatch(stdout, /Ready/);
+});
+test('doctor calls the Toaster of Next.js a Toaster, and says when a page has two', (t) => {
+  const one = project(t, page('sonner-ssr/next'));
+  assert.match(one.run('doctor').stdout, /Toasters: app\/layout\.tsx:2 · receivers: app\/layout\.tsx:2/);
+  assert.doesNotMatch(one.run('doctor').stderr, /twice/);
+  const both = "import { Toaster } from 'sonner-ssr/next';\nimport { Toaster as Mine } from 'sonner-ssr';\n";
+  const two = project(t, body('<Toaster />', "import { Toaster } from 'sonner-ssr/next';\n"), {
+    'app/page.tsx': "import { Toaster } from 'sonner-ssr';\nexport default () => <Toaster />;",
+  }).run('doctor');
+  assert.match(two.stderr, /show each toast twice.*layout\.tsx:2/);
+  assert.match(two.stdout, /To do:\n- Keep one Toaster on each page.*page\.tsx:2/);
+  assert.equal(two.status, 1);
+  // In one file they can be the two sides of a condition.
+  const either = project(t, body('{wide ? <Toaster /> : <Mine />}', both), secret).run('doctor');
+  assert.match(either.stderr, /Check that only one of these shows/);
+  assert.match(either.stdout, /Ready\. Check the warnings above\./);
+  // One with an id only shows its own toasts.
+  const apart = project(t, body('<Toaster /><Mine id="editor" />', both));
+  assert.doesNotMatch(apart.run('doctor').stderr, /twice/);
+});
+test('doctor is not ready while a warning says that nothing shows', (t) => {
+  const alone = project(t, body('<FlashReceiver />', "import { FlashReceiver } from 'sonner-ssr/next';\n")).run(
+    'doctor',
+  );
+  assert.match(alone.stdout, /To do:\n- Mount the Toaster of sonner-ssr next to FlashReceiver/);
+  const inBrowser = project(t, "'use client';\n" + page('sonner-ssr/next')).run('doctor');
+  assert.match(inBrowser.stdout, /To do:\n- Do not import sonner-ssr\/next.*layout\.tsx/);
+  assert.deepEqual([alone.status, inBrowser.status], [1, 1]);
+});
+test('doctor reads a long page in no time', (t) => {
+  const row = '<div className="row" data-x={1}><span>Text</span></div>\n';
+  const app = project(t, page('sonner-ssr/next'), {
+    ...secret,
+    'app/page.tsx': 'export default () => <div>\n' + row.repeat(2500) + '</div>;',
+  });
+  const start = performance.now();
+  assert.equal(app.run('doctor').status, 0);
+  assert.ok(performance.now() - start < 5000);
+});
+test('doctor says what a redirect without a message can do', (t) => {
+  const app = project(t, page('sonner-ssr/next'), {
+    'app/save.ts':
+      "'use server';\nimport { redirect } from 'next/navigation';\nexport async function save() {\n  redirect('/');\n}",
+  });
+  assert.match(app.run('doctor').stdout, /toast\.success\(title, \{ redirect \}\).*app\/save\.ts:4/);
+});
+test('the first message says why this folder is not enough', (t) => {
+  const run = (files) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'ssr-none-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(cwd, path, '..'), { recursive: true });
+      writeFileSync(join(cwd, path), text);
+    }
+    return spawnSync(process.execPath, [resolve('dist/cli.mjs'), 'init'], { cwd, encoding: 'utf8' }).stderr;
+  };
+  const deps = (dependencies) => JSON.stringify({ dependencies });
+  assert.match(run({}), /No package\.json/);
+  assert.match(run({ 'package.json': deps({ next: '16.5.3', react: '19.3.1' }) }), /pages\/_app/);
+  assert.match(run({ 'package.json': deps({ react: '19.3.1' }) }), /mount <Toaster \/> from 'sonner-ssr'/);
+});
+test('init and migrate write the import with the quotes and the semicolons of the project', (t) => {
+  const text = body('{children}', 'import "./globals.css"\nimport { Inter } from "next/font/google"\n');
+  const app = project(t, text);
+  assert.equal(app.run('init', '--realtime').status, 0);
+  assert.match(app.layout(), /^import \{ Toaster \} from "sonner-ssr\/next"\nimport/);
+  assert.match(file(app, 'sonner.config.ts'), /^import \{ defineConfig \} from "sonner-ssr\/realtime"\n/);
+  assert.doesNotMatch(file(app, 'sonner.config.ts'), /;$/m);
+  assert.doesNotMatch(file(app, 'app/api/sonner-ssr/realtime/route.ts'), /[';]/);
+});
+test('init leaves a layout of CommonJS to its author', (t) => {
+  const text = body('{children}').replace('export default', 'module.exports =');
+  const app = project(t, text);
+  const { status, stderr } = app.run('init');
+  assert.equal(status, 1);
+  assert.match(stderr, /Review this layout manually/);
+  assert.equal(app.layout(), text);
+});
+test('init adds nothing to a .gitignore that already covers the secret', (t) => {
+  for (const [rule, changed] of [
+    ['.env*', false],
+    ['.env*.local', false],
+    ['.env.production', true],
+  ]) {
+    const app = project(t, page('sonner-ssr/next'), { '.gitignore': rule + '\n' });
+    assert.equal(app.run('init').status, 0);
+    assert.equal(file(app, '.gitignore') !== rule + '\n', changed, rule);
+  }
+});
+test('migrate names the settings that list sonner, and nothing as changed when it stops', (t) => {
+  const app = project(t, page('sonner'), {
+    'next.config.mjs': "export default {\n  experimental: { optimizePackageImports: ['sonner'] },\n};\n",
+    'vitest.config.ts': "export default { resolve: { alias: { 'sonner': './mock.ts' } } };\n",
+  });
+  assert.match(app.run('migrate').stdout, /still name sonner.*next\.config\.mjs:2.*vitest\.config\.ts:1/i);
+  const stopped = project(t, page('sonner'), {
+    'app/save.ts': "'use server';\nimport { toast } from 'sonner';\nexport async function save() {\n  toast('x');\n}",
+  });
+  const { status, stdout, stderr } = stopped.run('migrate');
+  assert.equal(status, 1);
+  assert.match(stderr, /No files changed/);
+  assert.doesNotMatch(stdout, /Update client imports/);
 });

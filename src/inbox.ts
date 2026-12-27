@@ -1,7 +1,9 @@
+import { keptInbox } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
 import { notificationTitle } from './json.js';
 import { el, panel, button, type Skin } from './panel.js';
+import { say, type Label, type Labels } from './labels.js';
 export interface InboxItem {
   id: string;
   title: string;
@@ -17,6 +19,7 @@ export interface InboxItem {
 }
 export type InboxOptions = Skin & {
   scope: string;
+  labels?: Labels;
   onOpen?: (item: InboxItem) => void;
   onError?: (error: unknown) => void;
 };
@@ -24,10 +27,9 @@ type Notice = Pick<InboxItem, 'id' | 'title'> & Partial<Omit<InboxItem, 'id' | '
 export function notifyInbox(item: Notice, scope: string) {
   window.dispatchEvent(new CustomEvent('sonner-ssr:inbox', { detail: { item, scope } }));
 }
-const prefix = 'sonner-ssr:inbox:';
 export function clearInbox(scope: string) {
   try {
-    localStorage.removeItem(prefix + scope);
+    localStorage.removeItem(keptInbox + scope);
   } catch {
     // Without storage there is nothing to remove. Signing out goes on.
   }
@@ -47,9 +49,10 @@ function valid(x: InboxItem) {
 }
 export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultInbox, options: InboxOptions) {
   const config = checkInbox(settings);
-  const { scope, onOpen, onError } = options;
+  const { scope, onOpen, onError, labels } = options;
+  const word = (text: Label) => say(labels, text);
   if (!scope) throw TypeError('Provide an account scope');
-  const key = prefix + scope;
+  const key = keptInbox + scope;
   const box = panel(
     host,
     options,
@@ -71,37 +74,59 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     list = el('div', '', 'list');
   badge.setAttribute('aria-live', 'polite');
   search.type = 'search';
-  search.placeholder = 'Search notifications';
+  search.placeholder = word('Search notifications');
   search.setAttribute('aria-label', search.placeholder);
   head.append(
     el('h3', config.title),
     badge,
-    button('Mark all read', () => {
+    button(word('Mark all read'), () => {
       change((list) => list.map((i) => ({ ...i, read: true })));
     }),
   );
-  for (const name of ['All', 'Unread', 'Active'])
-    nav.append(
-      button(name, () => {
-        filter = name;
-        draw();
-      }),
-    );
+  const tabs = (['All', 'Unread', 'Active'] as const).map((name) => {
+    const tab = button(word(name), () => {
+      filter = name;
+      draw();
+    });
+    nav.append(tab);
+    return { name, tab };
+  });
   nav.append(
-    button('Clear', () => {
+    button(word('Clear'), () => {
       change(() => []);
     }),
   );
   box.append(head, search, nav, list);
+  type Row = { row: HTMLElement; title: Text; details: HTMLElement; toggle: HTMLButtonElement };
+  // Each item keeps its elements. A press or the focus on one does not end because the list changed meanwhile.
+  const rows = new Map<string, Row>();
+  function rowOf({ id }: InboxItem) {
+    const known = rows.get(id);
+    if (known) return known;
+    const row = el('article'),
+      title = new Text(),
+      details = el('small'),
+      now = () => items.find((i) => i.id === id);
+    const open = button('', () => {
+      const item = now();
+      mark(id, true);
+      if (item) onOpen?.({ ...item, read: true });
+    });
+    const toggle = button('', () => mark(id, !now()?.read));
+    open.append(title, details);
+    row.append(open, toggle);
+    const made = { row, title, details, toggle };
+    rows.set(id, made);
+    return made;
+  }
+  function write(node: Node, text: string) {
+    if (node.textContent !== text) node.textContent = text;
+  }
   function draw() {
-    badge.textContent = String(items.filter((i) => !i.read).length);
-    for (const tab of nav.querySelectorAll('button'))
-      if (tab.textContent !== 'Clear') tab.setAttribute('aria-pressed', String(tab.textContent === filter));
-    // Drawing again removes the button that has the focus.
-    const root = list.getRootNode() as Document | ShadowRoot;
-    const from = root.activeElement as HTMLButtonElement;
-    const at = Array.from(list.querySelectorAll('button')).indexOf(from);
-    list.replaceChildren();
+    write(badge, String(items.filter((i) => !i.read).length));
+    for (const { name, tab } of tabs) tab.setAttribute('aria-pressed', String(name === filter));
+    const { activeElement: from } = list.getRootNode() as Document | ShadowRoot;
+    const at = Array.from(list.querySelectorAll('button')).indexOf(from as HTMLButtonElement);
     const groups = new Map<string, InboxItem[]>();
     for (const item of items) {
       if (
@@ -114,43 +139,41 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       if (!groups.has(group)) groups.set(group, []);
       groups.get(group)?.push(item);
     }
-    if (!groups.size) list.append(el('p', items.length ? 'No matches' : 'No notifications yet'));
+    const next: HTMLElement[] = [];
+    if (!groups.size) next.push(el('p', word(items.length ? 'No matches' : 'No notifications yet')));
     for (const [group, entries] of groups) {
-      if (group) list.append(el('h4', group));
+      if (group) next.push(el('h4', group));
       for (const item of entries) {
-        const row = el('article'),
-          open = button(item.title, () => {
-            mark(item.id, true);
-            onOpen?.({ ...item, read: true });
-          });
-        open.append(
-          el(
-            'small',
-            [
-              item.sender,
-              item.app,
-              working(item) ? 'In progress' : '',
-              new Date(item.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          ),
+        const { row, title, details, toggle } = rowOf(item);
+        write(title, item.title);
+        write(
+          details,
+          [
+            item.sender,
+            item.app,
+            working(item) ? word('In progress') : '',
+            new Date(item.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          ]
+            .filter(Boolean)
+            .join(' · '),
         );
-        const toggle = button(item.read ? '○' : '●', () => {
-          mark(item.id, !item.read);
-        });
-        toggle.setAttribute('aria-label', (item.read ? 'Mark unread ' : 'Mark read ') + item.title);
-        open.dataset.item = toggle.dataset.item = item.id;
-        row.append(open, toggle);
-        list.append(row);
+        write(toggle, item.read ? '○' : '●');
+        toggle.setAttribute('aria-label', word(item.read ? 'Mark unread' : 'Mark read') + ' ' + item.title);
+        next.push(row);
       }
     }
-    if (at >= 0) {
-      const buttons = Array.from(list.querySelectorAll('button'));
-      const same = buttons.filter((key) => key.dataset.item === from.dataset.item)[
-        from.matches(':first-child') ? 0 : 1
-      ];
-      (same ?? buttons[Math.min(at, buttons.length - 1)] ?? search).focus();
+    for (const [i, node] of next.entries()) {
+      const old = list.children[i];
+      // A heading has no state, so one with the same words serves.
+      if (old !== node && !(old?.matches('h4,p') && old.isEqualNode(node))) list.insertBefore(node, old ?? null);
+    }
+    while (list.childElementCount > next.length) list.lastElementChild?.remove();
+    for (const id of rows.keys()) if (!items.some((i) => i.id === id)) rows.delete(id);
+    // An item can leave the list, or move in it, while it has the focus.
+    if (at >= 0 && !list.contains((list.getRootNode() as Document | ShadowRoot).activeElement)) {
+      const buttons = list.querySelectorAll('button');
+      const same = from?.isConnected ? (from as HTMLElement) : undefined;
+      (same ?? buttons[Math.min(at, buttons.length - 1)] ?? search).focus({ preventScroll: true });
     }
   }
   function load(shared = false) {
@@ -254,14 +277,17 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       save();
     }
   });
+  function forget() {
+    clearTimeout(timer);
+    timer = undefined;
+    items = [];
+    draw();
+  }
   listen('sonner-ssr:clear', (s) => {
-    if (s === scope) {
-      clearTimeout(timer);
-      timer = undefined;
-      items = [];
-      draw();
-    }
+    if (s === scope) forget();
   });
+  // Also what is stored, which would return with the next page.
+  listen('sonner-ssr:logout', () => clearInbox(scope));
   window.addEventListener(
     'storage',
     (e) => {

@@ -43,6 +43,9 @@ try {
   });
   assert.equal(await first.evaluate(() => window.log.length), 0);
   await first.evaluate(() => window.send('critical', true));
+  // While the person still types.
+  await first.waitForFunction(() => window.log.length === 1);
+  assert.equal(await first.evaluate(() => document.activeElement.tagName), 'INPUT');
   await first.evaluate(() => document.activeElement.blur());
   await first.waitForFunction(() => window.log.length === 2);
   assert.equal(await first.evaluate(() => window.log[1].text), '× 20');

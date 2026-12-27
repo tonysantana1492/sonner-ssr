@@ -74,8 +74,14 @@ test('Redis forwarding keeps order and rejects cross-job and stale updates', asy
     },
   };
   const error = (e) => errors.push(e.message);
-  const close = await redisSubscriber('invoice', client, (f) => received.push(f.seq), error, 'production');
-  const stop = redisPublisher(job, client, error, 'production');
+  const close = await redisSubscriber({
+    jobId: 'invoice',
+    subscriber: client,
+    receive: (f) => received.push(f.seq),
+    onError: error,
+    namespace: 'production',
+  });
+  const stop = redisPublisher({ job, client, onError: error, namespace: 'production' });
   job.progress(25);
   job.send('complete');
   await stop();
@@ -94,17 +100,20 @@ test('jobs with the same id in two namespaces never meet in Redis', async () => 
     publish: async (channel, data) => listeners.get(channel)?.(data),
   };
   const received = [];
-  const close = await redisSubscriber('42', client, (frame) => received.push(frame.seq), assert.fail, 'tenant-a');
+  const close = await redisSubscriber({
+    jobId: '42',
+    subscriber: client,
+    receive: (frame) => received.push(frame.seq),
+    onError: assert.fail,
+    namespace: 'tenant-a',
+  });
   for (const namespace of ['tenant-b', 'tenant-a'])
-    await redisPublisher(createJob(flowTemplate(), '42'), client, assert.fail, namespace)();
+    await redisPublisher({ job: createJob(flowTemplate(), '42'), client, onError: assert.fail, namespace })();
   assert.deepEqual(received, [1]);
   await close();
   // Without one, two applications that share a Redis would read each other.
-  await assert.rejects(
-    redisSubscriber('42', client, () => {}, assert.fail),
-    /namespace/,
-  );
-  assert.throws(() => redisPublisher(createJob(flowTemplate(), '42'), client, assert.fail), /namespace/);
+  await assert.rejects(redisSubscriber({ jobId: '42', subscriber: client, receive() {} }), /namespace/);
+  assert.throws(() => redisPublisher({ job: createJob(flowTemplate(), '42'), client }), /namespace/);
 });
 test('configured mail and web push adapters send through bound clients', async () => {
   const sent = [];
