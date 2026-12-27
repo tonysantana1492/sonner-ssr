@@ -268,6 +268,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     box.remove();
   };
 }
+const plain = 'padding:5px 8px;border:0;color:inherit;background:none;cursor:pointer;font:inherit;font-size:12px';
 // The caller supplies a fresh, authenticated task list on each visit. Closing a
 // card only hides its view. The worker and its subscription continue.
 export function mountWorkspace(
@@ -289,9 +290,18 @@ export function mountWorkspace(
   wrap.tabIndex = -1;
   wrap.style.display = 'grid';
   wrap.style.gap = '12px';
+  // Its item in the Inbox opens it too, until somebody clears the Inbox.
+  const show = button('Show hidden tasks', () => {
+    const hidden = Array.from(cards.values()).filter((card) => card.hidden);
+    for (const card of hidden) card.hidden = false;
+    show.hidden = true;
+    hidden[0]?.focus({ preventScroll: true });
+  });
+  show.hidden = true;
+  show.style.cssText = 'justify-self:start;' + plain;
   tray.style.display = 'grid';
   tray.style.gap = '12px';
-  wrap.append(tray, feed);
+  wrap.append(tray, show, feed);
   const stops = [
     mountInbox(feed, design.inbox, {
       scope,
@@ -303,6 +313,7 @@ export function mountWorkspace(
         const card = cards.get(item.id);
         if (card) {
           card.hidden = false;
+          show.hidden = !Array.from(cards.values()).some((other) => other.hidden);
           card.scrollIntoView({ block: 'nearest' });
           card.focus({ preventScroll: true });
         }
@@ -317,6 +328,7 @@ export function mountWorkspace(
         host = el('div'),
         close = button('Hide', () => {
           card.hidden = true;
+          show.hidden = false;
           // The button goes away with its card.
           (Array.from(cards.values()).find((other) => !other.hidden) ?? wrap).focus({ preventScroll: true });
         });
@@ -324,8 +336,7 @@ export function mountWorkspace(
       card.dataset.job = task.id;
       cards.set(task.id, card);
       close.setAttribute('aria-label', 'Hide task ' + task.id);
-      close.style.cssText =
-        'display:block;margin:0 0 4px auto;padding:5px 8px;border:0;color:inherit;background:none;cursor:pointer;font:inherit;font-size:12px';
+      close.style.cssText = 'display:block;margin:0 0 4px auto;' + plain;
       card.append(close, host);
       tray.append(card);
       stops.push(

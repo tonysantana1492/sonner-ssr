@@ -85,8 +85,8 @@ export interface ToastOptions {
   /** The toast was closed or dismissed. Its action and cancel buttons only run their own onClick. */
   onDismiss?: (toast: ToastT) => void;
   onAutoClose?: (toast: ToastT) => void;
-  /** @internal A card of toast.send, which has its own design and its own gestures. */
-  card?: boolean;
+  /** @internal A card of toast.send, which has its own design and its own gestures. A still one has none. */
+  card?: boolean | 'still';
   /** @internal Where a card asks to be. The viewport decides what it leaves out. One position is always one stack. */
   place?: () => Arrangement | undefined;
 }
@@ -660,6 +660,7 @@ function Notice({
         onPointerDown={(e) => {
           if (
             !dismissible ||
+            card === 'still' ||
             !swipe.length ||
             (item.type === 'loading' && !item.jsx) ||
             (e.pointerType === 'mouse' && (card || e.button)) ||
@@ -1112,13 +1113,13 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           back.current = e.relatedTarget as HTMLElement;
         keep(e.target);
       }}
-      onBlur={(e) =>
-        keep(
-          // Where the focus goes, or what is pressed, because Safari does not give it to a button. When the person goes
-          // to another window, it stays.
-          e.relatedTarget ?? e.currentTarget.querySelector('li:active') ?? document.activeElement,
-        )
-      }
+      onBlur={(e) => {
+        // Where the focus goes, or what is pressed, because Safari does not give it to a button. When the person goes
+        // to another window, it stays.
+        const next = e.relatedTarget ?? e.currentTarget.querySelector('li:active') ?? document.activeElement;
+        if (!e.currentTarget.contains(next)) back.current = null;
+        keep(next);
+      }}
       onKeyDown={(e) => {
         // MUI closes its dialog also when a toast already used the key.
         if (e.key === 'Escape' && e.defaultPrevented) e.stopPropagation();

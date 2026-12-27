@@ -340,6 +340,13 @@ function makeCard(
           expand?.(true);
         }, 480);
     };
+    body.onpointermove = (e) => {
+      // A long press and a click stay in their place.
+      if (down && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 10) {
+        used = true;
+        clearTimeout(hold);
+      }
+    };
     body.onpointerup = body.onpointercancel = (e) => {
       if (!down || down.pointerId !== e.pointerId) return;
       clearTimeout(hold);
@@ -396,6 +403,9 @@ function register() {
     #hover: HTMLElement | undefined;
     #press: HTMLElement | undefined;
     #update = () => this.#layout();
+    #outside = (e: Event) => {
+      if (!e.composedPath().includes(this)) this.#back = null;
+    };
     #release = () => {
       this.#press = undefined;
       for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
@@ -426,6 +436,10 @@ function register() {
         // It is empty when the browser gives the focus back, as after a visit to another tab.
         this.#back = (e.relatedTarget as HTMLElement | null) ?? this.#back;
       });
+      this.addEventListener('focusout', () => {
+        // It stays when the person goes to another window. Safari does not give the focus to a button that is pressed.
+        if (!this.#root.activeElement && !this.#root.querySelector('.entry:active')) this.#back = null;
+      });
       // From one card to another, the events stay inside of the root.
       this.#root.addEventListener('focusin', () => this.#hold());
       this.#root.addEventListener('focusout', (e) => {
@@ -452,6 +466,7 @@ function register() {
         }
       for (const query of [this.#mobile, this.#dark]) query.addEventListener('change', this.#update);
       document.addEventListener('visibilitychange', this.#update);
+      document.addEventListener('pointerdown', this.#outside, true);
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
       if (!this.#stream) this.#try(() => this.#connect());
@@ -465,6 +480,7 @@ function register() {
     #stop() {
       for (const query of [this.#mobile, this.#dark]) query.removeEventListener('change', this.#update);
       document.removeEventListener('visibilitychange', this.#update);
+      document.removeEventListener('pointerdown', this.#outside, true);
       this.#disconnect();
       this.#hover = undefined;
       this.#release();
@@ -685,17 +701,13 @@ function register() {
       // An update continues the arrival light where the previous card left it.
       card.light = old?.light;
       card.light?.follow(card.panel);
-      const { activeElement } = this.#root,
+      const back = this.#back,
+        { activeElement } = this.#root,
         name = (el: Element | null) => el?.ariaLabel || el?.textContent,
         focused = old?.el.contains(activeElement) && name(activeElement);
-      // As in React, sending the card again keeps it open. Another state or another start does not.
-      if (
-        old?.toggle?.ariaExpanded === 'true' &&
-        same &&
-        !doc.behavior?.startExpanded &&
-        !old.doc.behavior?.startExpanded
-      )
-        card.expand?.(true);
+      // As in React, sending the card again keeps it open or folded. Another state or another start does not.
+      if (old?.toggle && same && !doc.behavior?.startExpanded === !old.doc.behavior?.startExpanded)
+        card.expand?.(old.toggle.ariaExpanded === 'true');
       if (same) {
         // The person goes on reading, and a second press does not repeat an action.
         const details = old.el.querySelectorAll('details:not(.qa-ghost *)');
@@ -712,7 +724,6 @@ function register() {
         // The same button, or the one that cannot do harm. Another in its place could take a second press.
         const keys = [...card.el.querySelectorAll<HTMLElement>(':is(button,summary):not(.qa-ghost *,[inert] *)')];
         const next = keys.find((key) => name(key) === focused) ?? card.toggle ?? keys.at(-1);
-        const back = this.#back;
         (next ?? back)?.focus({ preventScroll: true });
         this.#back = back;
       }
@@ -725,7 +736,8 @@ function register() {
       this.#close(id);
     }
     #close(id?: string, x = 0, expired = false) {
-      const before = this.#where();
+      const before = this.#where(),
+        back = this.#back;
       let focused = false;
       for (const [key, c] of this.#items)
         if (id === undefined || key === id) {
@@ -740,7 +752,7 @@ function register() {
             this.#value = null;
           }
         }
-      if (focused) this.#back?.focus({ preventScroll: true });
+      if (focused) back?.focus({ preventScroll: true });
       this.#layout(before);
     }
     play(input: unknown, id: string = nextId()) {

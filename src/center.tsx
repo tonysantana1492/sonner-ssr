@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
+import { kept } from './disconnect.js';
 import { loadCards, type Appearance } from './card-loader.js';
 import type { Frame } from './flow.js';
 import { toast } from './renderer.js';
@@ -16,7 +17,7 @@ const css = `.ssr-center{font:14px system-ui;max-width:360px;padding:12px;border
 /** Realtime messages change. Their sequence tells which one is the latest. */
 type Entry = { event: Flash; read: boolean; seq?: number; sentAt?: number; active?: boolean };
 type Props = {
-  /** Keep the list in this tab, under this name. */
+  /** Keep the list in this tab, under this name. Use another one for each account. */
   storageKey?: string;
   /** The design of a message that is shown again. */
   appearance?: Appearance;
@@ -52,7 +53,7 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
   const [ready, readySet] = useState(false);
   const [filter, filterSet] = useState('all');
   const max = Math.min(100, Math.max(1, limit));
-  const key = storageKey ? 'sonner-ssr:' + storageKey : null;
+  const key = storageKey ? kept + storageKey : null;
   useEffect(() => {
     if (key)
       try {
@@ -64,17 +65,27 @@ function History({ storageKey, appearance, limit = 40 }: Props) {
     function add(event: Flash, frame?: Partial<Entry>) {
       if (listable(event)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));
     }
+    // How many times someone signed out.
+    let left = 0;
     const deliver = (e: Event) => add((e as CustomEvent<Flash>).detail);
     const receive = (e: Event) => {
       const { id, notification, seq, sentAt, done } = (e as CustomEvent<Frame>).detail;
+      const before = left;
       if (notification)
         loadCards()
-          .then(({ asFlash }) => add(asFlash(notification, id), { seq, sentAt, active: !done }))
+          .then(({ asFlash }) => before === left && add(asFlash(notification, id), { seq, sentAt, active: !done }))
           .catch(() => {});
     };
+    // The next person of this tab does not see it.
+    const clear = () => {
+      left++;
+      set([]);
+    };
+    window.addEventListener('sonner-ssr:logout', clear);
     window.addEventListener('sonner-ssr:delivered', deliver);
     window.addEventListener('sonner-ssr:frame', receive);
     return () => {
+      window.removeEventListener('sonner-ssr:logout', clear);
       window.removeEventListener('sonner-ssr:delivered', deliver);
       window.removeEventListener('sonner-ssr:frame', receive);
     };

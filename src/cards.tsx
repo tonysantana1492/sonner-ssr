@@ -292,7 +292,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       id: event.id,
       ...(event.toasterId && { toasterId: event.toasterId }),
       replace: true,
-      card: true,
+      card: doc.behavior?.gestures === false ? 'still' : true,
       hapticKey: notificationTitle(doc),
       ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
       onDismiss: () => expired || options.onClose?.(),
