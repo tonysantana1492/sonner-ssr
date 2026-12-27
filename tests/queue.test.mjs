@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { createQueue, disconnectRealtime, inboxChannel } from 'sonner-ssr';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async (check) => {
+  for (let tries = 0; tries < 400 && !check(); tries++) await sleep(5);
+};
 const card = (title) => ({ type: 'info', title });
 const words = (doc) => doc.content.map((block) => block.text).join(' ');
 
@@ -82,18 +85,23 @@ test('a critical message leaves the others together', async (t) => {
 test('the count starts again when the message before is already being shown', async (t) => {
   const { create } = page(t);
   const shown = [];
+  let finish;
   const queue = create({
     scope: 'a',
     delay: 5,
     async deliver(doc) {
       shown.push(words(doc));
-      await sleep(20);
+      if (shown.length === 1)
+        await new Promise((resolve) => {
+          finish = resolve;
+        });
     },
   });
   queue.send(card('One'), { group: 'chat' });
-  await sleep(12);
+  await until(() => shown.length === 1);
   queue.send(card('Two'), { group: 'chat' });
-  await sleep(60);
+  finish();
+  await until(() => shown.length === 2);
   assert.deepEqual(shown, ['One', 'Two']);
 });
 

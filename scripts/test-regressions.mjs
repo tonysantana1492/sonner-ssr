@@ -1279,6 +1279,31 @@ const tests = {
     });
     assert.equal(left, 0);
   },
+  async 'an action answers no more after its cleanup'(page) {
+    const seen = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const ran = [];
+      const stop = registerActions({ retry: () => ran.push('retry') });
+      const press = async () => {
+        await toast.send({
+          id: 'a',
+          type: 'error',
+          title: 'Failed',
+          behavior: { sticky: true, startExpanded: true },
+          actions: [{ type: 'custom', label: 'Retry', value: 'retry', close: false }],
+        });
+        await until(() => cards()[0]?.textContent.includes('Retry'));
+        [...cards()[0].querySelectorAll('button')].find((button) => button.textContent === 'Retry').click();
+        await sleep(200);
+      };
+      await press();
+      stop();
+      await press();
+      return [ran.length, cards()[0].textContent.includes('Action not connected')];
+    });
+    assert.deepEqual(seen, [1, true]);
+  },
   async 'an action that updates its card keeps the new one'(page) {
     const text = await page.evaluate(async () => {
       render(h(GlassToaster));

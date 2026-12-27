@@ -373,7 +373,8 @@ test('the tab that serves the others keeps trying even if its first stream fails
   for (const [key, value] of Object.entries({ navigator, fetch: accepted })) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-    t.after(() => Object.defineProperty(globalThis, key, old));
+    // Node 20 has no navigator.
+    t.after(() => (old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]));
   }
   const stop = connectRealtime(undefined, undefined, 'login-1');
   try {

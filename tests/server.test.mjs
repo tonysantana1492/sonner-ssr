@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import { register } from 'node:module';
 import { decodeNotification } from 'sonner-ssr/json';
 
 // Outside a request Next.js has no cookies. Only the copy of the server that this file loads gets these.
@@ -8,15 +8,14 @@ const jar = [];
 globalThis.testJar = jar;
 const stub =
   'export const cookies = async () => ({ getAll: () => testJar, set: (name, value) => testJar.push({ name, value }) });';
-const hooks = registerHooks({
-  resolve: (specifier, context, next) =>
-    specifier === 'next/headers.js' && context.parentURL?.endsWith('?test')
-      ? { url: 'data:text/javascript,' + encodeURIComponent(stub), shortCircuit: true }
-      : next(specifier, context),
-});
+// module.registerHooks is newer than Node 20, where this package also works.
+const hook = `export const resolve = (specifier, context, next) =>
+  specifier === 'next/headers.js' && context.parentURL?.endsWith('?test')
+    ? { url: 'data:text/javascript,${encodeURIComponent(stub)}', shortCircuit: true }
+    : next(specifier, context);`;
+register('data:text/javascript,' + encodeURIComponent(hook));
 process.env.SONNER_SSR_SECRET ??= 'x'.repeat(32);
 const { createServer, toast, readFlashes } = await import('../dist/server.js?test');
-hooks.deregister();
 const received = async () => {
   const [{ event }] = await readFlashes();
   return event;
