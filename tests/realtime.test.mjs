@@ -131,7 +131,7 @@ test('redis broker bridges different instances, scopes subscriptions and unsubsc
       if (!listeners.get(topic).size) listeners.delete(topic);
     },
   };
-  const broker = () => redisBroker(publisher, subscriber, assert.fail, 'test');
+  const broker = () => redisBroker({ client: publisher, subscriber, onError: assert.fail, namespace: 'test' });
   const sender = createRealtime(broker());
   const receiver = createRealtime(broker());
   const r = await connect(receiver, 'tenant:alice');
@@ -247,8 +247,8 @@ test('authorized group and organization lookup, progress and rechecking a revoke
 test('Redis Streams drains a wake-up during the initial read and unsubscribes after replay', async () => {
   const rows = [];
   let wake, topic;
-  const broker = redisStreamsBroker(
-    {
+  const broker = redisStreamsBroker({
+    client: {
       async sendCommand([cmd, ...args]) {
         if (cmd === 'EVAL') {
           rows.push([rows.length + 1 + '-0', ['frame', args[4]]]);
@@ -265,7 +265,7 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
         return rows.filter(([id]) => id >= args[1]);
       },
     },
-    {
+    subscriber: {
       async subscribe(key, fn) {
         topic = key;
         wake = fn;
@@ -276,8 +276,8 @@ test('Redis Streams drains a wake-up during the initial read and unsubscribes af
         wake = undefined;
       },
     },
-    'test',
-  );
+    namespace: 'test',
+  });
   await broker.publish('a', { id: 'report', seq: 1 });
   const seen = [];
   const receive = (f, cursor) => seen.push([f.seq, cursor]);
@@ -308,8 +308,8 @@ test('PostgreSQL replays the latest snapshot per card and ends its connection on
   const calls = [],
     events = [];
   let listener;
-  const broker = await postgresBroker(
-    {
+  const broker = await postgresBroker({
+    pool: {
       async query(sql, [value]) {
         if (/pg_notify/.test(sql)) {
           for (const batch of JSON.parse(value)) {
@@ -320,7 +320,7 @@ test('PostgreSQL replays the latest snapshot per card and ends its connection on
         return { rows: [{ events: events.slice() }] };
       },
     },
-    async () => ({
+    connect: async () => ({
       async query(sql) {
         calls.push(sql);
       },
@@ -331,8 +331,8 @@ test('PostgreSQL replays the latest snapshot per card and ends its connection on
         calls.push('end');
       },
     }),
-    'test',
-  );
+    namespace: 'test',
+  });
   await broker.publish('a', { id: 'report', seq: 1 });
   await broker.publish('a', { id: 'report', seq: 2 });
   await broker.publish('a', { id: 'report', seq: 3 });

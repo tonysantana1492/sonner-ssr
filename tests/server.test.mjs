@@ -47,7 +47,7 @@ test('one server toast sends plain messages, cards and templates', async (t) => 
     assert.equal(long.description.length, 480);
     assert.match(long.description, /…$/);
     // A cut never leaves half an emoji.
-    assert.equal((await sent('a' + '😀'.repeat(150))).title.isWellFormed(), true);
+    assert.equal((await sent('😀'.repeat(150))).title.isWellFormed(), true);
     for (const description of ['', '  ', null, undefined])
       assert.equal('description' in (await sent('Failed', { description })), false);
     assert.equal((await sent('Failed', { duration: Infinity })).duration, 2 ** 31 - 1);
@@ -56,9 +56,10 @@ test('one server toast sends plain messages, cards and templates', async (t) => 
     assert.equal((await sent('Failed', { id: 1 })).id, '1');
     assert.equal((await sent('Failed', { id: 'user:1' })).id, 'user:1');
     assert.equal((await sent(404)).title, '404');
+    // The message of an error can be empty.
+    for (const title of ['', '  ', undefined]) assert.equal((await sent(title)).title, 'Error');
   });
   await t.test('an error names the field', async () => {
-    await assert.rejects(toast.error(''), /title/);
     await assert.rejects(toast.error('Failed', { action: { label: 'Undo' } }), /action/);
     await assert.rejects(toast.error('Failed', { metadata: { a: {} } }), /metadata/);
   });
@@ -112,4 +113,67 @@ test('one server toast sends plain messages, cards and templates', async (t) => 
       await assert.rejects(send(), /Expected a local redirect path/);
     assert.equal(jar.length, 0);
   });
+});
+
+test('redirect never leaves the site', async (t) => {
+  t.beforeEach(() => jar.splice(0));
+  // The browser removes the dots, and what is left names another site.
+  for (const redirect of [
+    '/.//evil.test/login',
+    '/x/..//evil.test',
+    '/%2e//evil.test',
+    '/a/%2E%2e//evil.test',
+    '//evil.test',
+  ])
+    await assert.rejects(toast.success('Signed in', { redirect }), /local redirect path/, redirect);
+  assert.equal(jar.length, 0);
+  for (const redirect of ['/ok', '/a//b', '/a?next=//x', '/a#//x', '/日本'])
+    await assert.rejects(toast.success('Signed in', { redirect }), { message: 'NEXT_REDIRECT' }, redirect);
+});
+
+test('promise keeps the error of the work and checks its options first', async (t) => {
+  t.beforeEach(() => jar.splice(0));
+  const texts = { success: 'Paid', error: 'Failed' };
+  await t.test('the message cannot be sent', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    jar.push = () => {
+      throw Error('Cookies can only be modified in a Server Action');
+    };
+    t.after(() => delete jar.push);
+    const declined = Error('Card declined');
+    await assert.rejects(
+      toast.promise(async () => Promise.reject(declined), texts),
+      (error) => error === declined,
+    );
+    assert.match(String(logged.mock.calls[0].arguments), /Cookies can only be modified/);
+  });
+  await t.test('wrong options never start it', async () => {
+    let runs = 0;
+    const work = async () => ++runs;
+    await assert.rejects(toast.promise(work, { ...texts, redirect: 'https://evil.test' }), /local redirect path/);
+    await assert.rejects(toast.promise(work, { ...texts, id: 'x'.repeat(65) }), /id/);
+    await assert.rejects(createServer({ secret: 'short' }).toast.promise(work, texts), /SONNER_SSR_SECRET/);
+    assert.equal(runs, 0);
+  });
+  await t.test('a redirect inside it is not a failure', async () => {
+    const { redirect } = await import('next/navigation.js');
+    await assert.rejects(
+      toast.promise(() => redirect('/next'), texts),
+      { message: 'NEXT_REDIRECT' },
+    );
+    assert.equal(jar.length, 0);
+  });
+});
+
+test('a card with a long description arrives', async (t) => {
+  t.beforeEach(() => jar.splice(0));
+  for (const letter of ['x', '文', '😀']) {
+    jar.splice(0);
+    await toast.send({ type: 'error', title: 'Import failed', description: letter.repeat(600) });
+    const [, description] = decodeNotification(await received()).content;
+    assert.match(description.text, new RegExp(`^${letter}{60,}…$`, 'u'));
+  }
+  jar.splice(0);
+  await toast.send({ type: 'error', title: 'T'.repeat(700) });
+  assert.match(decodeNotification(await received()).content[0].text, /^T+…$/);
 });

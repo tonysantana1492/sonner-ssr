@@ -1,12 +1,12 @@
 import type { Recipient } from './realtime-server.js';
 import { ChannelError, pool, publishAll } from './fanout.js';
-import { parseNotification, notificationTitle, type NotificationJSON } from './json.js';
+import { composeNotification, notificationTitle, type MessageInput, type NotificationJSON } from './json.js';
 import { actions, walk } from './flow.js';
 import { shorten } from './shorten.js';
 export type Channel = 'toast' | 'inbox' | 'push' | 'sms' | 'sns' | 'email' | 'slack' | 'discord';
 /** Relative links only work on your site. Pass its address as base to resolve them for other channels. */
-export function payload(input: unknown, base?: string) {
-  return describe(parseNotification(input), base);
+export function payload(input: MessageInput | NotificationJSON, base?: string) {
+  return describe(composeNotification(input), base);
 }
 function describe(notification: NotificationJSON, base?: string) {
   const lines: string[] = [];
@@ -23,9 +23,14 @@ function describe(notification: NotificationJSON, base?: string) {
   };
 }
 export type Adapter = (message: ReturnType<typeof payload>) => unknown;
+// A link of another scheme would only fail when a message with a relative one is sent.
+function checkBase(base?: string) {
+  if (base && !(URL.canParse(base) && /^https?:$/.test(new URL(base).protocol)))
+    throw TypeError('Expected an HTTP(S) base URL');
+}
 export function createNotifier(adapters: Partial<Record<Channel, Adapter>>, { base }: { base?: string } = {}) {
-  if (base) new URL(base);
-  return async function notify(input: unknown, channels: Channel[]) {
+  checkBase(base);
+  return async function notify(input: MessageInput | NotificationJSON, channels: Channel[]) {
     const message = payload(input, base);
     return Promise.all(
       [...new Set(channels)].map(async (channel) => {
@@ -51,7 +56,9 @@ const discordLength = 2000;
 const pushBytes = 3993;
 export function webhook(channel: 'slack' | 'discord', endpoint: string): Adapter {
   // The address is a secret, so no error repeats it.
-  if (!/^https?:$/.test(URL.canParse(endpoint) ? new URL(endpoint).protocol : ''))
+  const address = URL.canParse(endpoint) && new URL(endpoint);
+  // fetch refuses credentials in an address, and repeats it whole.
+  if (!address || !/^https?:$/.test(address.protocol) || address.username || address.password)
     throw TypeError('Expected the address of a webhook of ' + channel);
   return async ({ title, body, links }) => {
     const safe = channel === 'slack' ? (text: string) => text : escaped;
@@ -125,18 +132,22 @@ export function webPush<T>(
   if (page !== undefined && !['http:', 'https:'].includes(new URL(page).protocol))
     throw TypeError('Expected an HTTP(S) page');
   return push(({ title, body, url }) => {
+    const large = (data: string) => new TextEncoder().encode(data).length > pushBytes;
+    let link = url;
     const write = (text: string) =>
       JSON.stringify({
         ...(page && {
           web_push: 8030,
-          notification: { title, body: text, navigate: new URL(url ?? page, page).href },
+          notification: { title, body: text, navigate: new URL(link ?? page, page).href },
         }),
         title,
         body: text,
-        url,
+        url: link,
       });
+    // A link that leaves no room is left out, and the notification opens the page.
+    if (large(write(''))) link = undefined;
     let data = write(body);
-    for (let max = body.length; max > 1 && new TextEncoder().encode(data).length > pushBytes;) {
+    for (let max = body.length; max > 1 && large(data);) {
       max = Math.floor(max * 0.9);
       data = write(shorten(body, max));
     }
@@ -160,7 +171,7 @@ export { ChannelError };
 export function createDelivery({ defaults = ['realtime'], base, timeoutMs = 30_000, resolve }: DeliveryOptions) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600_000)
     throw RangeError('Expected a timeout of 1–600000 ms');
-  if (base && !['http:', 'https:'].includes(new URL(base).protocol)) throw TypeError('Expected an HTTP(S) base URL');
+  checkBase(base);
   const allowed = new Set(['realtime', 'email', 'sms', 'push', 'sns', 'slack', 'discord']);
   function select(channels: readonly DeliveryChannel[]) {
     if (!channels.length || channels.some((channel) => !allowed.has(channel)))

@@ -164,8 +164,9 @@ export const titled = (text: string, name: string) =>
 export function composeNotification(input: unknown): NotificationJSON {
   if (!input || typeof input !== 'object' || !('title' in input)) return parseNotification(input);
   const { title, description, icon, actions, ...props } = input as MessageInput;
-  const content: Block[] = [{ kind: 'title', text: title }];
-  if (description) content.push({ kind: 'description', text: description });
+  const short = (text: string) => (typeof text === 'string' ? shorten(text, 480) : text);
+  const content: Block[] = [{ kind: 'title', text: short(title) }];
+  if (description) content.push({ kind: 'description', text: short(description) });
   if (icon)
     content.unshift({
       kind: 'icon',

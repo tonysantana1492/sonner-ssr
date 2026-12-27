@@ -1,3 +1,4 @@
+import { keptInbox } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
 import { notificationTitle } from './json.js';
@@ -24,10 +25,9 @@ type Notice = Pick<InboxItem, 'id' | 'title'> & Partial<Omit<InboxItem, 'id' | '
 export function notifyInbox(item: Notice, scope: string) {
   window.dispatchEvent(new CustomEvent('sonner-ssr:inbox', { detail: { item, scope } }));
 }
-const prefix = 'sonner-ssr:inbox:';
 export function clearInbox(scope: string) {
   try {
-    localStorage.removeItem(prefix + scope);
+    localStorage.removeItem(keptInbox + scope);
   } catch {
     // Without storage there is nothing to remove. Signing out goes on.
   }
@@ -49,7 +49,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   const config = checkInbox(settings);
   const { scope, onOpen, onError } = options;
   if (!scope) throw TypeError('Provide an account scope');
-  const key = prefix + scope;
+  const key = keptInbox + scope;
   const box = panel(
     host,
     options,
@@ -254,14 +254,16 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       save();
     }
   });
+  function forget() {
+    clearTimeout(timer);
+    timer = undefined;
+    items = [];
+    draw();
+  }
   listen('sonner-ssr:clear', (s) => {
-    if (s === scope) {
-      clearTimeout(timer);
-      timer = undefined;
-      items = [];
-      draw();
-    }
+    if (s === scope) forget();
   });
+  listen('sonner-ssr:logout', forget);
   window.addEventListener(
     'storage',
     (e) => {

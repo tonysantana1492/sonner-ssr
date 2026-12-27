@@ -30,6 +30,15 @@ function topic(namespace: string, recipient: string) {
 // What a journal still holds. base is the cursor right before the first row, or '0' when nothing is known.
 type Journal = { rows: Entry[]; base: string };
 
+// Another program can write in the store. Its entry is refused later, but the ones after it still arrive.
+function readFrame(raw: string): Frame {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null as unknown as Frame;
+  }
+}
+
 // A fresh connection starts at the current tail. Reconnects replay only newer
 // snapshots, coalescing progress ticks by card, never by per-card sequence alone.
 // Expiry alone is not a gap: the client missed something only if it saw neither a stored row nor base.
@@ -45,16 +54,23 @@ function replay({ rows, base }: Journal, listener: Listener, resume?: Resume) {
   resume?.ready(missing ? base : after, missing);
   const latest = new Map<string, Entry>();
   for (const row of rows.slice(index + 1)) {
-    latest.delete(row.frame.id);
-    latest.set(row.frame.id, row);
+    const id = row.frame?.id ?? row.cursor;
+    latest.delete(id);
+    latest.set(id, row);
   }
   for (const row of latest.values()) listener(row.frame, row.cursor);
   return tail;
 }
 
 /** One process. Next.js can load a module once for its actions and once for its routes, so keep it on `globalThis`. */
-export function memoryBroker({ limit = 64, ttlMs = 120_000, maxBytes = 8 * 1024 * 1024 } = {}): RealtimeBroker {
-  for (const n of [limit, ttlMs, maxBytes])
+export function memoryBroker({
+  limit = 64,
+  ttlMs = 120_000,
+  maxBytes = 8 * 1024 * 1024,
+  /** Recipients whose last position is remembered after their messages expire. One beyond them clears its cards. */
+  maxRecipients = 10_000,
+} = {}): RealtimeBroker {
+  for (const n of [limit, ttlMs, maxBytes, maxRecipients])
     if (!Number.isSafeInteger(n) || n < 1) throw RangeError('Invalid replay limit');
   const channels = new Map<string, Set<Listener>>();
   type Item = Entry & { expires: number; bytes: number; owner: string };
@@ -73,7 +89,7 @@ export function memoryBroker({ limit = 64, ttlMs = 120_000, maxBytes = 8 * 1024 
     bases.delete(item.owner);
     bases.set(item.owner, item.cursor);
     const oldest = bases.keys().next().value;
-    if (bases.size > 10_000 && oldest !== undefined) bases.delete(oldest);
+    if (bases.size > maxRecipients && oldest !== undefined) bases.delete(oldest);
   }
   function prune() {
     const now = Date.now();
@@ -132,16 +148,24 @@ type Subscriber = {
   unsubscribe(channel: string, listener: (value: string) => void): Promise<unknown>;
   on?(event: 'ready', listener: () => void): unknown;
 };
-export function redisBroker(
-  publisher: { publish(channel: string, value: string): Promise<unknown> },
-  subscriber: Subscriber,
-  onError: (error: unknown) => void,
-  namespace: string,
-): RealtimeBroker {
+type Failures = { onError?: (error: unknown) => void };
+/** Redis Pub/Sub. Nothing is stored, so a page misses what is sent while it is away. */
+export function redisBroker({
+  client,
+  subscriber,
+  namespace,
+  onError = console.error,
+}: {
+  client: { publish(channel: string, value: string): Promise<unknown> };
+  /** A connection of its own, for subscriptions only. */
+  subscriber: Subscriber;
+  /** Keeps applications and environments apart in one Redis. */
+  namespace: string;
+} & Failures): RealtimeBroker {
   named(namespace);
   return {
     async publish(recipient, frame) {
-      await publisher.publish(topic(namespace, recipient), JSON.stringify(frame));
+      await client.publish(topic(namespace, recipient), JSON.stringify(frame));
     },
     async subscribe(recipient, listener) {
       const key = topic(namespace, recipient);
@@ -222,11 +246,17 @@ function journalBroker(
 }
 
 // A single atomic append + wake-up, no blocking Redis connection per browser.
-export function redisStreamsBroker(
-  client: { sendCommand(args: string[]): Promise<unknown> },
-  subscriber: Subscriber,
-  namespace: string,
-): RealtimeBroker {
+export function redisStreamsBroker({
+  client,
+  subscriber,
+  namespace,
+}: {
+  client: { sendCommand(args: string[]): Promise<unknown> };
+  /** A connection of its own, for subscriptions only. */
+  subscriber: Subscriber;
+  /** Keeps applications and environments apart in one Redis. */
+  namespace: string;
+}): RealtimeBroker {
   named(namespace);
   // A wake-up sent while the subscriber was away is lost, but its frame is stored. node-redis emits
   // 'ready' once it has subscribed again.
@@ -247,10 +277,11 @@ return id`;
       await client.sendCommand(['EVAL', append, '2', key, last(key), JSON.stringify(frame)]);
     },
     async (key, cursor) => {
-      const command =
+      const from = (start: string) => ['XRANGE', key, start, '+'];
+      let command =
         cursor === undefined
           ? ['XREVRANGE', key, '+', '-', 'COUNT', '1']
-          : ['XRANGE', key, /^\d{1,19}-\d{1,19}$/.test(cursor) ? cursor : '-', '+'];
+          : from(/^\d{1,19}-\d{1,19}$/.test(cursor) ? cursor : '-');
       const load = async () => (await client.sendCommand(command)) as [string, string[]][];
       let rows = await load(),
         base = '0';
@@ -259,9 +290,14 @@ return id`;
         // An update can land between the two reads.
         rows = await load();
       }
+      // The page saw a message that Redis lost, as when a replica takes over. It gets everything that is stored.
+      if (cursor !== undefined && rows[0]?.[0] !== cursor && (rows[0]?.[1][3] ?? base) !== cursor) {
+        command = from('-');
+        rows = await load();
+      }
       return {
         base: rows[0]?.[1][3] ?? base,
-        rows: rows.map(([cursor, [, raw = '']]) => ({ cursor, frame: JSON.parse(raw) })),
+        rows: rows.map(([cursor, [, raw = '']]) => ({ cursor, frame: readFrame(raw) })),
       };
     },
     async (key, wake) => {
@@ -351,12 +387,17 @@ type PostgresListener = {
   end(): Promise<unknown>;
 };
 /** `connect` opens a dedicated connection. The broker owns it, and calls `connect` again when it is lost. */
-export async function postgresBroker(
-  db: { query(sql: string, params: string[]): Promise<{ rows: { events: Stored[]; tail?: string | null }[] }> },
-  connect: () => Promise<PostgresListener>,
-  namespace: string,
-  onError: (error: unknown) => void = console.error,
-) {
+export async function postgresBroker({
+  pool: db,
+  connect,
+  namespace,
+  onError = console.error,
+}: {
+  pool: { query(sql: string, params: string[]): Promise<{ rows: { events: Stored[]; tail?: string | null }[] }> };
+  connect: () => Promise<PostgresListener>;
+  /** Keeps applications and environments apart in one database. */
+  namespace: string;
+} & Failures) {
   if (typeof connect !== 'function') throw TypeError('Pass a function that opens the LISTEN connection');
   named(namespace);
   const handlers = new Map<string, Set<() => void>>();

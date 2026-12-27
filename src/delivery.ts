@@ -2,6 +2,7 @@ import { defaultsFor, loadCards, loadedCards, type Cards } from './card-loader.j
 import { documentText, type Durations, type Flash } from './core.js';
 import type { NotificationJSON } from './json.js';
 import { toast, type ToastOptions } from './renderer.js';
+import { shorten } from './shorten.js';
 
 export interface ReceiveOptions {
   /** How long each kind of message stays, in ms. */
@@ -21,7 +22,7 @@ export function outline(event: Flash, card?: NotificationJSON): Flash {
       if (value?.kind === 'description' || value?.kind === 'text') description ??= value.text;
       return value;
     });
-    return { ...event, ...(id && { id }), ...(description && { description: description.slice(0, 480) }) };
+    return { ...event, ...(id && { id }), ...(description && { description: shorten(description, 480) }) };
   } catch {
     return event;
   }
