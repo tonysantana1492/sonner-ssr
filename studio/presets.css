@@ -126,7 +126,8 @@
 .demo-toast--compact[data-sonner-toast][data-styled=true],.demo-toast--compact.style-preview {min-height:48px;gap:8px;--card-gap:8px;--icon-size:28px;--demo-radius:14px}
 /* react-only */
 /* A message without a design takes the colors of the ordinary toasts next to it. */
-.ssr-themed{--toast-text:var(--ssr-ink);--toast-secondary:color-mix(in srgb,var(--ssr-ink) 78%,transparent);--tone:var(--ssr-tint-ink,var(--status,var(--ssr-ink)));--demo-radius:var(--border-radius);isolation:isolate}
+.ssr-themed{--mix:60%;--mark:var(--tone);--toast-text:var(--ssr-ink);--toast-secondary:color-mix(in srgb,var(--ssr-ink) 78%,transparent);--tone:var(--ssr-tint-ink,var(--status,var(--ssr-ink)));--demo-radius:var(--border-radius);isolation:isolate}
+:is([data-sonner-theme="dark"] .ssr-themed:not([data-sonner-theme="light"]),.ssr-themed:is([data-sonner-theme="dark"],[data-invert="true"])){--mix:42%;--mark:color-mix(in srgb,var(--tone) var(--mix),var(--toast-text))}
 .ssr-themed .qa-card{font:inherit}
 .ssr-themed .qa-solid:not([style*=color]){--qa-color:var(--ssr-ink);color:var(--ssr-bg)}
 .ssr-themed .json-body{gap:0}
@@ -155,6 +156,11 @@
   span:is(.json-icon,.json-avatar,.json-image){background:CanvasText!important}
   .demo-toast,.demo-toast button{border:1px solid ButtonText!important}
   .demo-toast{background:Canvas!important}
+  /* The browser paints the page behind the words, so words in the color of the page would disappear. */
+  .qa-buttons button{background:ButtonFace!important}
+  .qa-buttons button:not([data-done]){color:ButtonText!important}
+  .qa-buttons [data-done]{forced-color-adjust:none}
+  .qa-buttons [data-done]:after{color:ButtonText!important}
 }
 .qa-summary,.qa-inline,.qa-buttons{display:flex;align-items:center;gap:8px}
 .qa-summary,.qa-text{flex:1;min-width:0}
@@ -180,10 +186,13 @@
 .qa-buttons button{--qa-color:color-mix(in srgb,var(--tone) var(--mix),var(--toast-text));display:flex;align-items:center;justify-content:center;gap:5px;flex:1 1 auto;min-width:44px;max-width:100%;color:var(--qa-color)}
 .qa-buttons button>*{flex:none}
 .qa-buttons .qa-soft{background:color-mix(in srgb,var(--qa-color) 12%,transparent)}
-.qa-buttons .qa-solid{--qa-color:var(--tone);background:var(--qa-color);color:white}
+.qa-buttons .qa-solid{--qa-color:var(--tone);background:var(--qa-color);color:var(--on-tone,white)}
 .qa-buttons .qa-outline{border:1px solid var(--qa-color)}
-.qa-buttons .qa-plain{--qa-color:currentColor;min-height:40px;padding-inline:2px}
-.qa-buttons .qa-plain+.qa-plain{background:linear-gradient(#8886,#8886) left center/1px 18px no-repeat}
+.qa-buttons .qa-plain{--qa-color:var(--toast-text);min-height:40px;padding-inline:2px}
+/* The line is in the gap. In the first button of a row it would be outside, where the group cuts it. */
+.qa-buttons:has(.qa-plain+.qa-plain){clip-path:inset(-9px -3px)}
+.qa-buttons .qa-plain+.qa-plain{position:relative}
+.qa-buttons .qa-plain+.qa-plain:before{content:'';position:absolute;inset-inline-start:-4px;height:18px;width:1px;background:#8886}
 .qa-toggle svg,.qa-buttons button span>svg{display:block;width:17px;height:17px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
 .qa-buttons button:hover{filter:brightness(.85)}
 
@@ -225,10 +234,14 @@
   border:0;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--tone) 25%,transparent);
 }
 .json-block progress::-webkit-progress-bar{background:none}
-.json-block progress::-webkit-progress-value{background-color:var(--tone);border-radius:4px;transition:width .6s cubic-bezier(.22,1,.36,1)}
-.json-block progress::-moz-progress-bar{background-color:var(--tone);border-radius:4px;transition:width .6s cubic-bezier(.22,1,.36,1)}
+.json-block progress::-webkit-progress-value{background-color:var(--mark);border-radius:4px;transition:width .6s cubic-bezier(.22,1,.36,1)}
+.json-block progress::-moz-progress-bar{background-color:var(--mark);border-radius:4px;transition:width .6s cubic-bezier(.22,1,.36,1)}
 @media(prefers-reduced-motion:reduce){.json-block progress::-webkit-progress-value{transition:none}.json-block progress::-moz-progress-bar{transition:none}}
-@media(forced-colors:active){.json-block progress{appearance:auto;height:10px}}
+@media(forced-colors:active){
+  .json-block progress{height:10px;border:1px solid CanvasText;background:Canvas;forced-color-adjust:none}
+  .json-block progress::-webkit-progress-value{background-color:Highlight}
+  .json-block progress::-moz-progress-bar{background-color:Highlight}
+}
 /* Light keeps running along the filled part while the work goes on, so a slow job never looks finished. The rest stays still.
    The filled part inherits its position through the two boxes around it, because WebKit does not animate it by itself.
    It rests when the bar is full, and on a card that says something went wrong. */
@@ -289,5 +302,5 @@
 /* The pressed action confirms in place. Its text stays in the status for screen readers. */
 .qa-buttons [data-done]{position:relative;color:#0000}
 .qa-buttons [data-done]:after{content:'✓';position:absolute;inset:0;display:grid;place-items:center;color:var(--qa-color);font-size:16px}
-.qa-buttons .qa-solid[data-done]:after{color:#fff}
+.qa-buttons .qa-solid[data-done]:after{color:var(--on-tone,#fff)}
 .qa-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

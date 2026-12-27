@@ -33,7 +33,6 @@
   padding: 0;
   width: var(--width);
   max-width: calc(100% - 2 * var(--edge));
-  font: 14px/1.45 system-ui;
   pointer-events: none;
 }
 /* A drawer that CSS hides does not hide the toasts it holds. */
@@ -95,6 +94,10 @@
   align-items: center;
   gap: 12px;
 }
+/* Yours have the font of the page. */
+:where(.ssr-native > li:not([data-own])) {
+  font: 14px/1.45 system-ui;
+}
 /* Your own JSX and unstyled toasts are as wide as what they hold, and sit on the edge of the stack. */
 .ssr-native[data-x-position='right'] > li[data-own] {
   justify-self: right;
@@ -139,6 +142,13 @@
 .ssr-native :where(li:not([data-own])) [data-content] {
   min-width: 0;
   flex: 1;
+}
+/* A message taller than the screen scrolls inside, where the keyboard and a finger can reach its end. */
+.ssr-native [data-long] {
+  max-height: max(60px, calc(100dvh - 130px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 /* The buttons go below when the words would not fit beside them. */
 .ssr-native [data-styled='true'] {
@@ -270,8 +280,15 @@
   }
 }
 @media (forced-colors: active) {
-  .ssr-native [data-icon] {
+  .ssr-native [data-icon],
+  .ssr-native [data-cross] {
+    background: none;
     color: CanvasText;
+  }
+  .ssr-native [data-styled='true'] [data-button] {
+    border: 1px solid;
+    background: ButtonFace;
+    color: ButtonText;
   }
 }
 /* A finger cannot hover, so a touch screen always shows it. */

@@ -23,6 +23,7 @@ import {
 
 import { view, mediaURL, tint } from './json-view.js';
 import { glow } from './glow.js';
+import { say, type Labels } from './labels.js';
 import { media } from './media.js';
 import { morph, shoot, type Shot } from './motion.js';
 function picture(source: IconSource, alt = '', size = 20, kind = 'icon') {
@@ -41,7 +42,7 @@ function picture(source: IconSource, alt = '', size = 20, kind = 'icon') {
   // biome-ignore lint/performance/noImgElement: static SVG data images must work outside Next.js.
   return <img className={'json-' + kind} alt={alt} width={size} height={size} referrerPolicy="no-referrer" src={url} />;
 }
-function blocks(contents: Block[], buttons: Buttons): ReactNode {
+function blocks(contents: Block[], buttons: Buttons, labels?: Labels): ReactNode {
   return contents.map((block, i) => {
     const body = () => {
       switch (block.kind) {
@@ -77,19 +78,19 @@ function blocks(contents: Block[], buttons: Buttons): ReactNode {
         case 'spacer':
           return <div style={{ height: block.size ?? 8, width: block.size ?? 8 }} />;
         case 'progress':
-          return <progress value={block.value} max={100} aria-label={block.label ?? 'Progress'} />;
+          return <progress value={block.value} max={100} aria-label={block.label ?? say(labels, 'Progress')} />;
         case 'expandable':
           return (
             <details>
-              <summary>{block.label ?? 'Details'}</summary>
-              {blocks(block.children, buttons)}
+              <summary>{block.label ?? say(labels, 'Details')}</summary>
+              {blocks(block.children, buttons, labels)}
             </details>
           );
         case 'row':
         case 'column':
           return (
             <div className={'json-' + block.kind} style={{ gap: block.gap ?? 6 }}>
-              {blocks(block.children, buttons)}
+              {blocks(block.children, buttons, labels)}
             </div>
           );
         case 'actions':
@@ -140,7 +141,8 @@ function Body({
   simulate?: Simulate | undefined;
   onExpire?: (() => void) | undefined;
 }) {
-  const b = doc.behavior ?? {};
+  const b = doc.behavior ?? {},
+    labels = defaultsFor(event.toasterId)?.labels;
   return (
     <>
       <style href="sonner-ssr-cards" precedence="low" ref={(el) => adopt(el, css)}>
@@ -148,6 +150,7 @@ function Body({
       </style>
       <Quick
         event={event}
+        labels={labels}
         instance={instance}
         round={round}
         preview={preview}
@@ -167,11 +170,11 @@ function Body({
         renderIcon={(icon) => (icon && typeof icon === 'object' ? picture(icon) : null)}
         renderBody={(buttons) => (
           <div ref={anchor} className="qa-text json-body">
-            {blocks(doc.content, buttons)}
+            {blocks(doc.content, buttons, labels)}
           </div>
         )}
         renderExpanded={(buttons) =>
-          doc.expanded ? <div className="json-expanded">{blocks(doc.expanded, buttons)}</div> : null
+          doc.expanded ? <div className="json-expanded">{blocks(doc.expanded, buttons, labels)}</div> : null
         }
       />
     </>

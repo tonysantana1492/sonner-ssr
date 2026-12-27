@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Flash } from './core.js';
 import type { JsonAction } from './json.js';
+import type { Labels } from './labels.js';
 export type Buttons = (items: JsonAction[], layout?: string, labels?: boolean) => ReactNode;
 export function Quick(props: {
   event: Flash;
@@ -8,6 +9,7 @@ export function Quick(props: {
   instance?: string | undefined;
   round?: unknown;
   quick: object;
+  labels?: Labels | undefined;
   /** The argument is true when the reading time ran out. */
   close: (expired?: boolean) => void;
   simulate?: ((a: JsonAction) => unknown) | undefined;

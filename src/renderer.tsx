@@ -25,6 +25,7 @@ import { failed } from './outcome.js';
 import type { MessageInput, NotificationJSON } from './json.js';
 import type { RealtimeOption } from './realtime-stream.js';
 import { useRealtime } from './use-realtime.js';
+import { say, type Labels } from './labels.js';
 
 type Kind = 'message' | 'success' | 'error' | 'warning' | 'info' | 'loading';
 type ID = string | number;
@@ -130,6 +131,8 @@ type Item = ToastT & { removed?: boolean; type: Kind; version: number; felt: Mem
 export interface ToasterProps {
   /** Vibrate the phone when a card arrives or its news changes. Android only: iPhone browsers cannot. */
   haptics?: boolean;
+  /** The texts of the library in your language, such as `{ 'Expand notification': 'Abrir' }`. */
+  labels?: Labels;
   ref?: Ref<HTMLElement>;
   /** What each toast has unless it says something else. */
   toastOptions?: Pick<
@@ -358,7 +361,7 @@ export const toast = Object.assign(send('message'), {
     if (!('title' in card)) throw failure;
     return send(card.type)(card.title, { id, description: card.description });
   },
-  getHistory: () => Array.from(history.values(), (entry) => ({ ...entry })),
+  getHistory: (): Omit<ToastT, 'card' | 'place'>[] => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
   /** From the oldest to the newest. */
   getToasts: () => [...open].reverse(),
@@ -749,7 +752,7 @@ function Notice({
                   type="button"
                   data-close-button=""
                   className={slot('closeButton')}
-                  aria-label={data.closeButtonAriaLabel ?? 'Close toast'}
+                  aria-label={data.closeButtonAriaLabel ?? say(options.labels, 'Close toast')}
                   onClick={() => expire(item)}
                 >
                   {options.icons?.close ?? '×'}
@@ -764,6 +767,8 @@ function Notice({
 }
 // A modal can make every sibling of its portal inert, including a global live region.
 const dialogs = 'dialog[open],[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
+// Headless UI marks its dialog, the panel and the backdrop. An application can give the panel its own id.
+const headless = '[data-headlessui-state]';
 const hosts = new Set<() => void>();
 let modal: Element | undefined,
   frame: number | undefined,
@@ -842,7 +847,8 @@ function useModalHost(scoped: boolean) {
         return;
       }
       // Headless UI closes a dialog when a press comes from outside of its panel.
-      const parent = modal.querySelector('[id^="headlessui-dialog-panel"]') ?? modal;
+      const parent =
+        (modal.matches(headless) && modal.querySelector(headless + ':not([aria-hidden],[id*=title])')) || modal;
       if (node?.parentNode !== parent) {
         // An element of our own, because React fails when the page removes one of the elements that it drew.
         node ??= Object.assign(document.createElement('ssr-host'), { style: 'display:contents' });
@@ -989,6 +995,9 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
               start = +(getComputedStyle(el).direction === 'rtl');
             for (const card of el.children as HTMLCollectionOf<HTMLElement>) {
               if (card.inert) continue;
+              // A card scrolls by itself.
+              const words = card.querySelector('[data-content]:not(:has(.qa-card))');
+              words?.toggleAttribute('data-long', words.scrollHeight > innerHeight - 130);
               card.style.setProperty('--x', (side - start) * (el.clientWidth - card.offsetWidth) + 'px');
               // A resizing sibling is already animated. Following it with another
               // transition makes the cards overlap until that transition catches up.
@@ -1104,7 +1113,9 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
     <section
       className="ssr-live"
       data-keys={keys}
-      aria-label={props.customAriaLabel ?? (props.containerAriaLabel ?? 'Notifications') + (keys && ' ' + keys)}
+      aria-label={
+        props.customAriaLabel ?? (props.containerAriaLabel ?? say(props.labels, 'Notifications')) + (keys && ' ' + keys)
+      }
       aria-live="polite"
       aria-relevant="additions text"
       onFocus={(e) => {
@@ -1130,7 +1141,7 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
   );
   return (
     <>
-      <style href="sonner-ssr-2.2" precedence="low" ref={(el) => adopt(el, css)}>
+      <style href={'sonner-ssr-' + css.length} precedence="low" ref={(el) => adopt(el, css)}>
         {css}
       </style>
       <span hidden ref={anchor} />

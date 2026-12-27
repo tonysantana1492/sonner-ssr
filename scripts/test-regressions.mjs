@@ -4209,7 +4209,7 @@ const tests = {
   },
   async 'touch screens show the close button of the Web Component'() {
     if (name !== 'chromium') return;
-    const phone = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 700 } });
+    const phone = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 700 } });
     const screen = await phone.newPage();
     await screen.goto(origin);
     await screen.evaluate(outputFiles[0].text);
@@ -4420,11 +4420,376 @@ const tests = {
     });
     assert.deepEqual(seen, [0, 0, 1, 2, 0, 'a']);
   },
+  async 'high contrast keeps the words of every button, the icons and the progress'(page) {
+    await page.emulateMedia({ forcedColors: 'active' });
+    const seen = await page.evaluate(async () => {
+      const native = document.body.appendChild(document.createElement('button'));
+      const text = document.body.appendChild(document.createElement('p'));
+      const look = (el) => {
+        const { color, backgroundColor } = getComputedStyle(el);
+        return color + ' on ' + backgroundColor;
+      };
+      const rows = [
+        { kind: 'progress', value: 40 },
+        { kind: 'actions', items: [{ type: 'custom', label: 'Go', value: 'g', variant: 'solid' }] },
+      ];
+      const still = { behavior: { sticky: true } };
+      render([h(Toaster, { key: 1 }), h(Toaster, { key: 2, id: 'glass', appearance: { preset: 'glass' } })]);
+      await sleep(50);
+      toast.error('Failed', { duration: Infinity, action: { label: 'Go', onClick() {} } });
+      showCard(card('Themed', still, rows));
+      showCard(card('Glass', { ...still, appearance: { preset: 'glass' } }, rows));
+      const web = host();
+      web.show(card('Web', still, rows));
+      await sleep(600);
+      const every = (query) => [...document.querySelectorAll(query), ...web.shadowRoot.querySelectorAll(query)];
+      const cross = getComputedStyle(document.querySelector('[data-cross]'));
+      return {
+        native: look(native),
+        buttons: every('.qa-solid,[data-button]').map(look),
+        cross: [cross.color === getComputedStyle(text).color, / 0\)$/.test(cross.backgroundColor)],
+        meters: every('progress').map((el) => getComputedStyle(el).borderTopWidth),
+      };
+    });
+    assert.deepEqual(seen.buttons, Array(4).fill(seen.native));
+    assert.deepEqual(seen.cross, [true, true]);
+    assert.deepEqual(seen.meters, Array(3).fill('1px'));
+  },
+  async 'the variants of a button look different, and each one shows that it worked'(page) {
+    const seen = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const variants = ['plain', 'soft', 'outline', 'solid'];
+      const items = variants.map((variant) => ({ type: 'custom', label: variant, value: 'v', variant, close: false }));
+      const doc = (title, more) =>
+        card(title, { behavior: { sticky: true }, ...more }, [
+          { kind: 'badge', text: 'New' },
+          { kind: 'actions', items },
+        ]);
+      const simulate = () => {};
+      showCard(doc('Themed'), { simulate });
+      showCard(doc('Glass', { appearance: { preset: 'glass' } }), { simulate });
+      const web = host();
+      web.addEventListener('sonner-action', (e) => e.preventDefault());
+      web.show(doc('Web'));
+      await sleep(500);
+      const seen = [];
+      for (const el of [...cards(), ...cards(web.shadowRoot)]) {
+        const style = (query, pseudo) => getComputedStyle(el.querySelector(query), pseudo);
+        const clear = 'rgba(0, 0, 0, 0)';
+        const looks = [
+          style('.qa-soft').backgroundColor !== clear,
+          style('.qa-outline').borderTopWidth === '1px',
+          style('.json-block-badge span').backgroundColor !== clear,
+        ];
+        for (const variant of variants) {
+          el.querySelector('.qa-' + variant).click();
+          await until(() => el.querySelector('.qa-' + variant + '[data-done]'));
+          looks.push(style('.qa-' + variant, '::after').color !== clear);
+        }
+        seen.push(looks.join());
+      }
+      return seen;
+    });
+    assert.deepEqual(seen, Array(3).fill(Array(7).fill(true).join()));
+  },
+  async 'a solid button is readable on any accent'(page) {
+    const seen = await page.evaluate(async () => {
+      render(h(Toaster, { visibleToasts: 9 }));
+      await sleep(50);
+      const web = host();
+      const items = [{ type: 'custom', label: 'Go', value: 'g', variant: 'solid' }];
+      const accents = ['#ffd54a', '#22c55e', '#f97316', '#3065b5', '#7c3aed'];
+      for (const accent of accents) {
+        const doc = card(accent, { behavior: { sticky: true }, appearance: { accent, limit: 9 } }, [
+          { kind: 'actions', items },
+        ]);
+        showCard(doc);
+        web.show(doc);
+      }
+      const own = [{ ...items[0], color: '#ffd54a' }];
+      showCard(card('Own', { behavior: { sticky: true } }, [{ kind: 'actions', items: own }]));
+      await sleep(500);
+      const light = (color) => {
+        const parts = color.match(/[\d.]+/g).slice(0, 3);
+        const [r, g, b] = parts.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      return [...document.querySelectorAll('.qa-solid'), ...web.shadowRoot.querySelectorAll('.qa-solid')].map((el) => {
+        const { color, backgroundColor } = getComputedStyle(el);
+        const [low, high] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
+        return (high + 0.05) / (low + 0.05) >= 4.5 || backgroundColor + ' ' + color;
+      });
+    });
+    assert.deepEqual(seen, Array(11).fill(true));
+  },
+  async 'the Inbox keeps a press and its place while a job goes on'(page) {
+    await page.evaluate(async () => {
+      window.opened = [];
+      const x = document.querySelector('#x');
+      mountInbox(x, defaultInbox, { scope: 'press', onOpen: (item) => opened.push(item.title) });
+      const at = Date.now();
+      window.tick = (value, seq) =>
+        window.dispatchEvent(
+          new CustomEvent('sonner-ssr:frame', {
+            detail: {
+              id: 'job',
+              seq,
+              state: 'a',
+              sentAt: at + seq,
+              done: false,
+              notification: card('Uploading ' + value + '%'),
+            },
+          }),
+        );
+      tick(1, 1);
+      for (let i = 0; i < 25; i++)
+        window.dispatchEvent(
+          new CustomEvent('sonner-ssr:delivered', { detail: { id: 'm' + i, title: 'Message ' + i, type: 'info' } }),
+        );
+      await sleep(50);
+    });
+    const first = page.getByRole('button', { name: /^Message 24/ });
+    await first.hover();
+    await page.mouse.down();
+    await page.evaluate(() => tick(2, 2));
+    await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => opened), ['Message 24']);
+    const place = await page.evaluate(async () => {
+      const list = document.querySelector('#x').shadowRoot.querySelector('.list');
+      list.scrollTop = 600;
+      await sleep(50);
+      const before = list.scrollTop;
+      tick(3, 3);
+      return [before > 0 && list.scrollTop === before, list.textContent.includes('Uploading 3%')];
+    });
+    assert.deepEqual(place, [true, true]);
+  },
+  async 'every text of the library can be in the language of the page'(page) {
+    const seen = await page.evaluate(async () => {
+      const labels = {
+        'Expand notification': 'Abrir aviso',
+        'Collapse notification': 'Cerrar detalle',
+        'Dismiss notification': 'Quitar aviso',
+        'Action not connected': 'Botón sin acción',
+        'Copying needs HTTPS': 'Copiar necesita HTTPS',
+        Details: 'Detalles',
+        Progress: 'Progreso',
+        Notifications: 'Avisos',
+        'Mark all read': 'Marcar todo',
+        Clear: 'Vaciar',
+        all: 'todos',
+        All: 'Todos',
+        Unread: 'Sin leer',
+        'Search notifications': 'Buscar avisos',
+        'No notifications yet': 'Sin avisos',
+        'Connecting…': 'Conectando…',
+        Hide: 'Ocultar',
+        'Show hidden tasks': 'Ver ocultas',
+      };
+      render([h(Toaster, { key: 1, labels }), h(NotificationCenter, { key: 2, labels })]);
+      await sleep(50);
+      const doc = card('Hola', {
+        behavior: { sticky: true },
+        expanded: [
+          { kind: 'progress', value: 4 },
+          { kind: 'expandable', children: [{ kind: 'text', text: 'x' }] },
+          { kind: 'actions', items: [{ type: 'custom', label: 'Ir', value: 'g', close: false }] },
+        ],
+      });
+      const web = host();
+      web.labels = labels;
+      showCard(doc);
+      web.show(doc);
+      await sleep(400);
+      const names = (root) => {
+        const found = [...root.querySelectorAll('[aria-label]')].map((el) => el.getAttribute('aria-label'));
+        return [...found, root.querySelector('summary')?.textContent].join('|');
+      };
+      const out = {};
+      for (const [name, el] of [
+        ['react', cards()[0]],
+        ['web', cards(web.shadowRoot)[0]],
+      ]) {
+        const before = names(el);
+        el.querySelector('.qa-toggle').click();
+        await sleep(100);
+        out[name] = before + '|' + names(el);
+        [...el.querySelectorAll('button')].find((b) => b.textContent === 'Ir').click();
+        await until(() => el.textContent.includes('Botón sin acción'));
+        out[name] += el.textContent;
+      }
+      out.center = document.querySelector('.ssr-center').textContent;
+      const box = document.querySelector('#x');
+      mountInbox(box, defaultInbox, { scope: 'es', labels });
+      out.inbox =
+        box.shadowRoot.querySelector('section').textContent + box.shadowRoot.querySelector('input').placeholder;
+      const space = document.body.appendChild(document.createElement('div'));
+      window.fetch = () => new Promise(() => {});
+      mountWorkspace(space, { scope: 'es', design: agentTemplate('approval'), jobs: [{ id: 'a', url: '/a' }], labels });
+      const task = space.querySelector('[data-job]');
+      out.task =
+        [...space.querySelectorAll('button')].map((b) => b.textContent).join('|') +
+        task.lastChild.shadowRoot.textContent;
+      return out;
+    });
+    for (const name of ['react', 'web']) {
+      for (const text of ['Abrir aviso', 'Cerrar detalle', 'Progreso', 'Detalles', 'Botón sin acción'])
+        assert.ok(seen[name].includes(text), name + ': ' + text + ' in ' + seen[name]);
+      assert.doesNotMatch(seen[name], /Expand|Collapse|Progress\b|Details|Dismiss|not connected/);
+    }
+    for (const text of ['Avisos', 'Marcar todo', 'Vaciar', 'todos']) assert.ok(seen.center.includes(text), seen.center);
+    for (const text of ['Marcar todo', 'Todos', 'Sin leer', 'Vaciar', 'Sin avisos', 'Buscar avisos'])
+      assert.ok(seen.inbox.includes(text), seen.inbox);
+    for (const text of ['Ocultar', 'Ver ocultas', 'Conectando…']) assert.ok(seen.task.includes(text), seen.task);
+  },
+  async 'a long message fits on a small or enlarged screen and can be read whole'(page) {
+    for (const [width, height] of [
+      [640, 360],
+      [320, 256],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      await page.evaluate(outputFiles[0].text);
+      const seen = await page.evaluate(async () => {
+        render(h(Toaster, { closeButton: true }));
+        await sleep(50);
+        toast('Title '.repeat(16), {
+          description: 'description '.repeat(40),
+          duration: Infinity,
+          action: { label: 'Undo', onClick() {} },
+        });
+        await sleep(600);
+        const [el] = cards();
+        const content = el.querySelector('[data-content]');
+        const box = el.getBoundingClientRect();
+        content.scrollTop = 9999;
+        return [
+          box.top >= 0 && box.bottom <= innerHeight,
+          content.scrollTop > 0 && content.scrollHeight - content.clientHeight - content.scrollTop < 2,
+        ];
+      });
+      assert.deepEqual(seen, [true, true], width + '×' + height);
+    }
+  },
+  async 'a toast of your own has the font of the page'(page) {
+    const sizes = await page.evaluate(async () => {
+      document.body.style.font = '18px/30px serif';
+      render(h(Toaster));
+      await sleep(50);
+      toast.custom(() => h('div', null, 'Own'), { duration: Infinity });
+      toast('Plain', { duration: Infinity });
+      await sleep(100);
+      return cards().map((el) =>
+        [el.textContent, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight].join(' '),
+      );
+    });
+    assert.deepEqual(sizes.toSorted(), ['Own 18px 30px', 'Plain 14px 20.3px']);
+  },
+  async 'selecting the words of a card does not open it'(page) {
+    await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const doc = card('Some words to copy', {
+        behavior: { sticky: true, gestures: false },
+        expanded: [{ kind: 'text', text: 'More' }],
+      });
+      showCard(doc);
+      window.web = host();
+      web.show({ ...doc, appearance: { position: 'top-left' } });
+      await sleep(500);
+    });
+    const opened = () =>
+      page.evaluate(() =>
+        [document, web.shadowRoot].map((root) => root.querySelector('.qa-toggle').getAttribute('aria-expanded')),
+      );
+    const titles = await page.getByText('Some words to copy').all();
+    assert.equal(titles.length, 2);
+    for (const title of titles) {
+      const { x, y, height } = await title.boundingBox();
+      await page.mouse.move(x + 2, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + 60, y + height / 2, { steps: 4 });
+      await page.mouse.up();
+    }
+    assert.deepEqual(await opened(), ['false', 'false']);
+    for (const title of titles) await title.click();
+    assert.deepEqual(await opened(), ['true', 'true']);
+  },
+  async 'a socket that ends takes its running card away and reports what it cannot read'(page) {
+    const seen = await page.evaluate(async () => {
+      render(h(Toaster));
+      await sleep(50);
+      const socket = new EventTarget(),
+        seen = [];
+      window.addEventListener('sonner-ssr:diagnostic', (e) => seen.push(e.detail));
+      const stop = root.connectSocket(socket);
+      const say = (data) => socket.dispatchEvent(new MessageEvent('message', { data }));
+      const frame = (id, done) =>
+        JSON.stringify({
+          id,
+          seq: 1,
+          state: 'a',
+          sentAt: 1,
+          done,
+          notification: card(id, { behavior: { sticky: true } }),
+        });
+      say(frame('running', false));
+      say(frame('finished', true));
+      say('nonsense');
+      await until(() => cards().length === 2);
+      stop();
+      await sleep(600);
+      return [...seen, ...cards().map((el) => el.textContent)];
+    });
+    assert.deepEqual(
+      seen.map((x) => x.replace(/^i(?=finished)/, '')),
+      ['Invalid update', 'finished'],
+    );
+  },
+  async 'a finger closes a card of the Web Component as in React'(page) {
+    if (!touchable) return;
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 700 } });
+    const phone = await context.newPage();
+    try {
+      await phone.goto(origin);
+      await phone.evaluate(outputFiles[0].text);
+      const touch = await context.newCDPSession(phone);
+      const send = (type, x, y) =>
+        touch.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+      await phone.evaluate(() => {
+        window.web = host();
+      });
+      const swipe = async (distance, pause) => {
+        await phone.evaluate(async () => {
+          web.show(card('Swipe', { id: 'swipe', behavior: { sticky: true } }));
+          await sleep(600);
+        });
+        const { x, y, height } = await phone.getByText('Swipe').boundingBox();
+        await send('touchStart', x + 5, y + height / 2);
+        for (let i = 1; i <= 5; i++) {
+          await send('touchMove', x + 5 + (distance * i) / 5, y + height / 2);
+          if (pause) await phone.waitForTimeout(pause);
+        }
+        const moved = await phone.evaluate(() => web.shadowRoot.querySelector('[data-sonner-toast]').style.translate);
+        await send('touchEnd');
+        await phone.waitForTimeout(400);
+        return [moved, await phone.evaluate(() => cards(web.shadowRoot).length)];
+      };
+      assert.deepEqual(await swipe(20, 120), ['20px', 1]);
+      assert.equal(await phone.evaluate(() => cards(web.shadowRoot)[0].style.translate), '');
+      assert.deepEqual(await swipe(50, 120), ['50px', 0]);
+    } finally {
+      await context.close();
+    }
+  },
 };
 const name = process.env.BROWSER ?? 'chromium';
 const browser = await { chromium, firefox, webkit }[name].launch();
 let failed = 0;
 const only = process.argv.slice(2);
+// Only Chromium lets a test move a finger.
+const touchable = name === 'chromium';
 const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
   await Promise.all(

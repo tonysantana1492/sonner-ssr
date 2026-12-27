@@ -42,7 +42,7 @@ function Invitation() {
         Open dialog
       </button>
       <Dialog open={open} onClose={setOpen}>
-        <DialogPanel>
+        <DialogPanel id="invitation">
           <DialogTitle>Invite a teammate</DialogTitle>
           <button onClick={send} type="button">
             Send invitation
@@ -120,7 +120,7 @@ function App() {
           </MuiDialog>
         ) : (
           <Dialog open onClose={close}>
-            <DialogPanel>{save}</DialogPanel>
+            <DialogPanel id="invitation">{save}</DialogPanel>
           </Dialog>
         )}
       </>
