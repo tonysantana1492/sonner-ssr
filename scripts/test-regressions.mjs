@@ -67,7 +67,7 @@ function Talk() {
 }
 Object.assign(window, { h, Talk, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, clearInbox, mountAgent, mountWorkspace, readTheme, useSonner, agentFlow, agentTemplate, NotificationInbox, defaultInbox, flowTemplate,
-  deliver, createFlash, FlashReceiver, NotificationCenter,
+  deliver, createFlash, FlashReceiver, NotificationCenter, root,
   // What a browser keeps after the server answers.
   arrive() { for (const { name, value } of jar.splice(0)) document.cookie = name + '=' + value + '; Path=/; Max-Age=30'; },
   look: (el) => ({
@@ -4069,6 +4069,356 @@ const tests = {
       return [open, cards().length];
     });
     assert.deepEqual(left, [1, 0]);
+  },
+  async 'a card without gestures stays when a finger drags it'(page) {
+    if (name !== 'chromium') return;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    for (const kind of ['react', 'web'])
+      for (const gestures of [false, true]) {
+        const box = await page.evaluate(
+          async ([kind, gestures]) => {
+            document.querySelector('sonner-notifications')?.remove();
+            toast.dismiss();
+            const doc = card('Approve?', { id: kind + gestures, behavior: { sticky: true, gestures } });
+            let root = document;
+            if (kind === 'web') {
+              const element = host();
+              root = element.shadowRoot;
+              element.show(doc);
+            } else {
+              document.querySelector('main').replaceWith(document.createElement('main'));
+              render(h(Toaster));
+              await sleep(50);
+              toast.send(doc);
+            }
+            window.left = () => cards(root).length;
+            await until(() => root.querySelector('.json-body'));
+            await sleep(700);
+            const { x, y, height } = root.querySelector('.json-body').getBoundingClientRect();
+            return { x: x + 20, y: y + height / 2 };
+          },
+          [kind, gestures],
+        );
+        const point = (type, x) =>
+          touch.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: box.y }] });
+        await point('touchStart', box.x);
+        for (let step = 1; step <= 10; step++) await point('touchMove', box.x + step * 15);
+        await point('touchEnd');
+        await page.waitForTimeout(700);
+        assert.equal(await page.evaluate(() => left()), gestures ? 0 : 1, kind + ' ' + gestures);
+      }
+  },
+  async 'a toast that closes does not call back a field that the person left'(page) {
+    for (const kind of ['react', 'web']) {
+      await page.evaluate(async (kind) => {
+        document.body.insertAdjacentHTML('afterbegin', '<input class=field style="position:fixed;top:0;left:0">');
+        if (kind === 'web') {
+          const element = host();
+          window.show = () => element.show(card('Hello', { behavior: { sticky: true } }));
+          window.closer = () => element.shadowRoot.querySelector('[data-close-button]');
+        } else {
+          render(h(Toaster, { closeButton: true }));
+          window.show = () => toast('Hello', { duration: Infinity });
+          window.closer = () => document.querySelector('li:not([inert]) [data-close-button]');
+        }
+        await sleep(50);
+      }, kind);
+      const close = async () => {
+        await page.evaluate(async () => {
+          show();
+          await until(closer);
+          await sleep(500);
+        });
+        const box = await page.evaluate(() => {
+          const { x, y, width, height } = closer().getBoundingClientRect();
+          return [x + width / 2, y + height / 2];
+        });
+        await page.mouse.move(...box);
+        await page.waitForTimeout(400);
+        // The stack can move when the mouse comes.
+        const now = await page.evaluate(() => {
+          const { x, y, width, height } = closer().getBoundingClientRect();
+          return [x + width / 2, y + height / 2];
+        });
+        await page.mouse.click(...now);
+        await page.waitForTimeout(500);
+        return page.evaluate(() => document.activeElement.className || document.activeElement.tagName);
+      };
+      await page.mouse.click(5, 5);
+      // Safari does not give the focus to a button that is clicked, so it never leaves the field.
+      assert.equal(await close(), 'field', kind);
+      await page.mouse.click(400, 300);
+      assert.equal(await close(), 'BODY', kind);
+      await page.evaluate(() => {
+        document.querySelector('.field').remove();
+        document.querySelector('sonner-notifications')?.remove();
+      });
+    }
+  },
+  async 'a slow drag does not open a card'(page) {
+    for (const kind of ['react', 'web']) {
+      const box = await page.evaluate(async (kind) => {
+        const doc = card('Order', { behavior: { duration: 900 }, expanded: [{ kind: 'text', text: 'More' }] });
+        window.scope = document;
+        if (kind === 'web') {
+          const element = host();
+          window.scope = element.shadowRoot;
+          element.show(doc);
+        } else {
+          render(h(GlassToaster));
+          await sleep(50);
+          showCard(doc);
+        }
+        await until(() => scope.querySelector('.qa-toggle'));
+        await sleep(500);
+        const { x, y } = scope.querySelector('.json-body').getBoundingClientRect();
+        return { x: x + 10, y: y + 8 };
+      }, kind);
+      await page.mouse.move(box.x, box.y);
+      await page.mouse.down();
+      for (let step = 1; step <= 10; step++) {
+        await page.mouse.move(box.x + 9 + step * 3, box.y);
+        await page.waitForTimeout(70);
+      }
+      const open = () => page.evaluate(() => scope.querySelector('.qa-toggle')?.ariaExpanded);
+      const during = await open();
+      await page.mouse.up();
+      await page.mouse.move(5, 5);
+      assert.equal(during, 'false', kind);
+      await page.waitForTimeout(2000);
+      assert.equal(await page.evaluate(() => cards(scope).length), 0, kind);
+    }
+  },
+  async 'a card that starts open stays folded when it is sent again'(page) {
+    const states = await page.evaluate(async () => {
+      const element = host();
+      const doc = (type) => ({
+        ...card('Order', { type, id: 'one', behavior: { sticky: true, startExpanded: true } }),
+        expanded: [{ kind: 'text', text: 'More' }],
+      });
+      const toggle = () => element.shadowRoot.querySelector('.qa-toggle');
+      element.show(doc('info'));
+      const seen = [toggle().ariaExpanded];
+      toggle().click();
+      element.show(doc('success'));
+      seen.push(toggle().ariaExpanded);
+      return seen;
+    });
+    assert.deepEqual(states, ['true', 'false']);
+  },
+  async 'touch screens show the close button of the Web Component'() {
+    if (name !== 'chromium') return;
+    const phone = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 700 } });
+    const screen = await phone.newPage();
+    await screen.goto(origin);
+    await screen.evaluate(outputFiles[0].text);
+    const look = await screen.evaluate(async () => {
+      const element = host();
+      element.show(card('Order', { behavior: { sticky: true } }));
+      element.show(card('Plain', { behavior: { sticky: true, gestures: false } }));
+      await sleep(300);
+      return [...element.shadowRoot.querySelectorAll('[data-close-button]')].map((key) => {
+        const { opacity, pointerEvents } = getComputedStyle(key);
+        return [opacity, pointerEvents];
+      });
+    });
+    await phone.close();
+    assert.deepEqual(look, Array(2).fill(['1', 'auto']));
+  },
+  async 'the history of a person goes away when they sign out'(page) {
+    const seen = await page.evaluate(async () => {
+      const arrived = (detail) => window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail }));
+      const text = () => document.querySelector('main').textContent.includes('Salary paid');
+      const kept = () => JSON.stringify({ ...sessionStorage }).includes('Salary');
+      let stop = mount(h(NotificationCenter, { storageKey: 'history' }));
+      await sleep(50);
+      arrived(createFlash('success', 'Salary paid'));
+      await until(text);
+      const seen = [text(), kept()];
+      root.disconnectRealtime();
+      await sleep(50);
+      seen.push(text(), kept());
+      // The page that signs out can be another one.
+      arrived(createFlash('success', 'Salary paid'));
+      await until(text);
+      stop();
+      sessionStorage.setItem('app', 'mine');
+      seen.push(kept());
+      root.disconnectRealtime();
+      seen.push(kept(), sessionStorage.getItem('app'));
+      stop = mount(h(NotificationCenter, { storageKey: 'history' }));
+      await sleep(50);
+      // The code of the cards can answer after the person left.
+      const detail = { id: 'job', seq: 1, sentAt: 1, state: 'message', done: true, notification: card('Salary paid') };
+      window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail }));
+      root.disconnectRealtime();
+      await sleep(100);
+      seen.push(text());
+      stop();
+      return seen;
+    });
+    assert.deepEqual(seen, [true, true, false, false, true, false, 'mine', false]);
+  },
+  async 'two Inboxes of one account show the same'(page) {
+    const seen = await page.evaluate(async () => {
+      const arrived = (detail) => window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail }));
+      const hosts = [0, 1].map(() => document.body.appendChild(document.createElement('div')));
+      for (const el of hosts) mountInbox(el, defaultInbox, { scope: 'both' });
+      const all = (el) => [...el.querySelectorAll('*')].map((x) => x.shadowRoot).find(Boolean) ?? el.shadowRoot ?? el;
+      const read = () =>
+        hosts.map((el) => [...all(el).querySelectorAll('article')].map((row) => row.textContent.slice(0, 5)).join());
+      const press = (el, label) =>
+        [...all(el).querySelectorAll('button')]
+          .find((key) => (key.ariaLabel ?? key.textContent).startsWith(label))
+          .click();
+      const unread = () => hosts.map((el) => all(el).querySelector('header span').textContent).join();
+      arrived(createFlash('info', 'First'));
+      arrived(createFlash('info', 'Other'));
+      await sleep(50);
+      const seen = [read().join('|'), unread()];
+      press(hosts[1], 'Mark read First');
+      seen.push(unread());
+      press(hosts[0], 'Mark all read');
+      seen.push(unread());
+      press(hosts[0], 'Clear');
+      seen.push(read().join('|'));
+      arrived(createFlash('info', 'Third'));
+      await sleep(50);
+      seen.push(read().join('|'), localStorage.getItem('sonner-ssr:inbox:both').includes('First'));
+      clearInbox('both');
+      return seen;
+    });
+    assert.deepEqual(seen, ['Other,First|Other,First', '2,2', '1,1', '0,0', '|', 'Third|Third', false]);
+  },
+  async 'a task that was running before a reload does not say so without news'(page) {
+    const seen = await page.evaluate(async () => {
+      const el = document.body.appendChild(document.createElement('div'));
+      const all = () => [...el.querySelectorAll('*')].map((x) => x.shadowRoot).find(Boolean) ?? el.shadowRoot ?? el;
+      const running = () => all().querySelector('article').textContent.includes('In progress');
+      const frame = (seq) =>
+        window.dispatchEvent(
+          new CustomEvent('sonner-ssr:frame', {
+            detail: {
+              id: 'export',
+              seq,
+              state: 'message',
+              sentAt: Date.now(),
+              done: false,
+              notification: card('Exporting'),
+            },
+          }),
+        );
+      let stop = mountInbox(el, defaultInbox, { scope: 'later' });
+      frame(1);
+      await sleep(50);
+      const seen = [running()];
+      stop();
+      stop = mountInbox(el, defaultInbox, { scope: 'later' });
+      seen.push(running());
+      frame(2);
+      await sleep(50);
+      seen.push(running(), all().querySelectorAll('article').length);
+      stop();
+      clearInbox('later');
+      return seen;
+    });
+    assert.deepEqual(seen, [true, false, true, 1]);
+  },
+  async 'an agent task that ended while the page was closed is not in progress'(page) {
+    const seen = await page.evaluate(async () => {
+      const el = document.body.appendChild(document.createElement('div'));
+      const all = () => [...el.querySelectorAll('*')].map((x) => x.shadowRoot).find(Boolean) ?? el.shadowRoot ?? el;
+      const running = () => all().querySelector('article').textContent.includes('In progress');
+      const notify = (item) =>
+        window.dispatchEvent(new CustomEvent('sonner-ssr:inbox', { detail: { scope: 'agent', item } }));
+      const task = { id: 'task', title: 'Deploy', category: 'Agents', active: true };
+      let stop = mountInbox(el, defaultInbox, { scope: 'agent' });
+      notify({ ...task, seq: 3 });
+      const seen = [running()];
+      stop();
+      stop = mountInbox(el, defaultInbox, { scope: 'agent' });
+      seen.push(running());
+      // Another tab still hears it.
+      const key = 'sonner-ssr:inbox:agent';
+      localStorage.setItem(key, localStorage.getItem(key).replace('"seq":3', '"seq":4'));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+      seen.push(running());
+      stop();
+      clearInbox('agent');
+      return seen;
+    });
+    assert.deepEqual(seen, [true, false, true]);
+  },
+  async 'a click still opens a card after the mouse went over it'(page) {
+    await page.evaluate(async () => {
+      render(h(GlassToaster));
+      await sleep(50);
+      const more = [{ kind: 'text', text: 'More' }];
+      showCard(card('Order', { behavior: { sticky: true }, expanded: more }));
+      await until(() => document.querySelector('.qa-toggle'));
+      await sleep(500);
+    });
+    const box = await page.locator('.json-body').first().boundingBox();
+    const open = () => page.evaluate(() => document.querySelector('.qa-toggle').ariaExpanded);
+    await page.mouse.click(box.x + 10, box.y + 8);
+    await page.waitForTimeout(400);
+    assert.equal(await open(), 'true');
+    await page.mouse.move(box.x + 120, box.y + 8, { steps: 4 });
+    // Assistive technology clicks without a pointer.
+    await page.evaluate(() => document.querySelector('.json-body').click());
+    await page.waitForTimeout(400);
+    assert.equal(await open(), 'false');
+    // A button that was pressed somewhere else and released here is not a swipe.
+    await page.mouse.move(5, 5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + 8, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => cards().length), 1);
+  },
+  async 'the Web Component forgets a field after a press on the page'(page) {
+    await page.evaluate(async () => {
+      document.body.insertAdjacentHTML('afterbegin', '<input class=field style="position:fixed;top:0;left:0">');
+      window.web = host();
+      const doc = (id) => card('Card ' + id, { id, behavior: { sticky: true } });
+      web.show(doc('one'));
+      web.show(doc('two'));
+      await sleep(500);
+      document.querySelector('.field').focus();
+      web.shadowRoot.querySelector('[data-close-button]').focus();
+    });
+    const middle = (selector) =>
+      page.evaluate((selector) => {
+        const { x, y, width, height } = web.shadowRoot.querySelector(selector).getBoundingClientRect();
+        return [x + width / 2, y + height / 2];
+      }, selector);
+    await page.mouse.click(...(await middle('.json-body')));
+    await page.mouse.click(400, 300);
+    await page.mouse.move(...(await middle('.json-body')));
+    await page.waitForTimeout(400);
+    await page.mouse.click(...(await middle('[data-close-button]')));
+    await page.waitForTimeout(300);
+    const [left, focus] = await page.evaluate(() => [cards(web.shadowRoot).length, document.activeElement.className]);
+    assert.equal(left, 1);
+    assert.notEqual(focus, 'field');
+  },
+  async 'a hidden task can be opened again when its Inbox is empty'(page) {
+    const seen = await page.evaluate(async () => {
+      const el = document.body.appendChild(document.createElement('div'));
+      window.fetch = () => new Promise(() => {});
+      const jobs = ['a', 'b'].map((id) => ({ id, url: '/' + id }));
+      mountWorkspace(el, { scope: 'hidden', design: agentTemplate('approval'), jobs });
+      const key = (label) => [...el.querySelectorAll('button')].filter((x) => x.textContent === label && !x.hidden);
+      const shown = () => [...el.querySelectorAll('[data-job]')].filter((x) => !x.hidden).length;
+      const seen = [key('Show hidden tasks').length];
+      for (const hide of key('Hide')) hide.click();
+      seen.push(shown(), key('Show hidden tasks').length);
+      key('Show hidden tasks')[0].click();
+      seen.push(shown(), key('Show hidden tasks').length, document.activeElement.dataset.job);
+      return seen;
+    });
+    assert.deepEqual(seen, [0, 0, 1, 2, 0, 'a']);
   },
 };
 const name = process.env.BROWSER ?? 'chromium';

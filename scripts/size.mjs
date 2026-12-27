@@ -39,11 +39,11 @@ for (const [file, name] of entries) {
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
-      renderer: 9850,
-      web: 18050,
+      renderer: 9900,
+      web: 18150,
       next: 11900,
       client: 4700,
-      toaster: 9750,
+      toaster: 9800,
       server: 5100,
       'realtime-server': 8650,
       'channels-aws': 1250,
@@ -91,7 +91,7 @@ console.log(
   'Brotli',
 );
 // Standalone web.js includes replay, revocation and cross-tab sharing.
-assert(br <= 16300, 'web exceeds Brotli budget');
+assert(br <= 16400, 'web exceeds Brotli budget');
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {

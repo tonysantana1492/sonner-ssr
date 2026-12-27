@@ -402,3 +402,131 @@ test('an action that fails after its time still reaches the log', async () => {
     assert.deepEqual(errors, ['The action timed out', 'Card declined']);
   }
 });
+test('an approval that did not answer in time refuses other answers', async () => {
+  for (const [answers, seq, expected] of [
+    [{ target: 'Draft PR', note: 'Not in production' }, 1, 409],
+    [{ target: 'New branch' }, 999, 409],
+    // The same answers wait for the first call.
+    [{ note: ' ', target: 'New branch' }, 1, 204],
+  ]) {
+    const job = createAgentJob(agentTemplate(), 'job');
+    const handled = [];
+    let finish;
+    const routes = agentRoutes({
+      origin,
+      resolve: async () => job,
+      timeoutMs: 20,
+      onError() {},
+      async handle(_request, _event, given) {
+        handled.push(given);
+        await new Promise((done) => (finish = done));
+      },
+    });
+    const approve = (answers, seq = 1) =>
+      post(routes, JSON.stringify({ id: 'job', seq, event: 'approve', answers })).then((response) => response.status);
+    assert.equal(await approve({ target: 'New branch' }), 409);
+    const again = approve(answers, seq);
+    await new Promise((done) => setTimeout(done, 5));
+    finish();
+    assert.equal(await again, expected);
+    await new Promise((done) => setTimeout(done, 5));
+    assert.deepEqual(handled, [{ target: 'New branch' }]);
+    assert.equal(job.snapshot().state, 'running');
+  }
+});
+test('an agent summary that is too long or empty still completes the job', async () => {
+  for (const [summary, shown] of [
+    ['a'.repeat(3000), 'a'.repeat(2399) + '…'],
+    ['a\0b', 'ab'],
+    [' \n', ''],
+    ['', ''],
+  ]) {
+    const job = createAgentJob(agentTemplate(), 'job');
+    await job.respond({ id: 'job', seq: 1, event: 'approve', answers: { target: 'New branch' } }, async () => {});
+    job.complete(summary);
+    const { state, notification } = job.snapshot();
+    assert.equal(state, 'success');
+    if (shown)
+      assert.equal(
+        notification.content
+          .slice(1)
+          .map((block) => block.text)
+          .join(''),
+        shown,
+      );
+  }
+  assert.throws(() => createAgentJob(agentTemplate(), 'job').complete({}), TypeError);
+});
+test('a store that fails during a late action is not silent', async () => {
+  let broken = false;
+  const job = createJob(flowTemplate(), 'job', {
+    save() {
+      if (broken) throw Error('disk');
+    },
+  });
+  let settle;
+  await assert.rejects(
+    job.dispatch(
+      'cancel',
+      1,
+      () => new Promise((_, reject) => (settle = reject)),
+      5,
+      () => {},
+    ),
+    /timed out/,
+  );
+  broken = true;
+  assert.throws(() => job.finish(message('Done')), /disk/);
+  broken = false;
+  assert.equal(job.finish(message('Done')).done, true);
+  settle(Error('late'));
+});
+test('progress does not land on a state that shows none', async () => {
+  const flow = (paused) =>
+    createJob({
+      version: 1,
+      initial: 'running',
+      states: {
+        running: { notification: message('Running', button('pause')), on: { pause: 'paused' } },
+        paused: { notification: paused, on: { resume: 'running' } },
+      },
+    });
+  for (const [paused, expected] of [
+    [message('Paused', button('resume')), undefined],
+    [message('Paused', { kind: 'progress', value: 0 }, button('resume')), 63],
+  ]) {
+    const job = flow(paused);
+    await job.dispatch('pause', 1, async () => void job.progress(63));
+    const { state, notification } = job.snapshot();
+    assert.equal(state, 'paused');
+    assert.equal(notification.content.find((block) => block.kind === 'progress')?.value, expected);
+  }
+});
+
+test('a store that fails when an action runs out of time does not hold the click', async () => {
+  let broken = false;
+  const job = createJob(flowTemplate(), 'job', {
+    save() {
+      if (broken) throw Error('disk');
+    },
+  });
+  const errors = [];
+  let settle;
+  const click = job.dispatch(
+    'cancel',
+    1,
+    () => new Promise((_, reject) => (settle = reject)),
+    10,
+    (error) => errors.push(error.message),
+  );
+  // It waits for the answer of the action.
+  job.finish(message('Done'));
+  broken = true;
+  const answer = await Promise.race([click.catch(String), new Promise((done) => setTimeout(done, 200, 'nothing'))]);
+  assert.match(answer, /timed out/);
+  assert.deepEqual(errors, ['disk']);
+  broken = false;
+  settle(Error('late'));
+  await new Promise(setImmediate);
+  assert.deepEqual(errors, ['disk', 'late']);
+});

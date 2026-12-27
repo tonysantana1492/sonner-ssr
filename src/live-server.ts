@@ -1,4 +1,14 @@
-import { parseFrame, parseFlow, actions, transition, progress, validId, validName, type Frame } from './flow.js';
+import {
+  parseFrame,
+  parseFlow,
+  actions,
+  transition,
+  progress,
+  measured,
+  validId,
+  validName,
+  type Frame,
+} from './flow.js';
 import { readCommand } from './body.js';
 import { parseNotification, composeNotification, titled, type NotificationJSON, type MessageInput } from './json.js';
 
@@ -35,11 +45,17 @@ export function createJob(
       }
     }
   }
+  let unsaved: unknown;
   function publish(state: string, doc: NotificationJSON | null, done = false, tick = false) {
     if (latest.done) throw Error('Job closed');
     if (doc) verify(state, doc, done);
     const next = frame(state, doc, latest.seq + 1, done);
-    persistence?.save(structuredClone(next), latest.seq);
+    try {
+      persistence?.save(structuredClone(next), latest.seq);
+    } catch (error) {
+      unsaved = error;
+      throw error;
+    }
     latest = next;
     if (!tick) opened = next.seq;
     for (const fn of listeners) {
@@ -69,7 +85,7 @@ export function createJob(
         return run();
       } catch (error) {
         // The worker can be quicker than the answer of the action that started it, so this waits for it.
-        if (latest.done) throw error;
+        if (latest.done || error === unsaved) throw error;
       }
     else if (!pending) return run();
     // Only the last of several consecutive ticks matters.
@@ -238,12 +254,13 @@ export function createJob(
       timeoutMs = 60_000,
       onLate?: (error: unknown) => void,
     ) {
-      if (!late || late.event !== event) check(event, seq);
+      if (!late || late.event !== event || seq > latest.seq) check(event, seq);
       const work = late?.done ?? answer(event, handle);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const slow = new Promise<never>((_, reject) => {
         if (timeoutMs <= 2 ** 31 - 1)
           timer = setTimeout(() => {
+            reject(Error('The action timed out'));
             // It may have settled in the same turn.
             if (pending) {
               late = { event, done: work };
@@ -251,9 +268,15 @@ export function createJob(
               pending = false;
               const updates = waiting;
               waiting = [];
-              for (const { run, tick } of updates) if (!latest.done) whenIdle(run, tick);
+              for (const { run, tick } of updates)
+                if (!latest.done)
+                  try {
+                    whenIdle(run, tick);
+                  } catch (error) {
+                    // Its caller already has an answer.
+                    (onLate ?? console.error)(error);
+                  }
             }
-            reject(Error('The action timed out'));
           }, timeoutMs);
       });
       try {
@@ -265,10 +288,13 @@ export function createJob(
     progress(value: number) {
       if (!latest.notification) throw Error('Job closed');
       progress(latest.notification, value);
-      return whenIdle(
-        () => publish(latest.state, progress(latest.notification as NotificationJSON, value), false, true),
-        true,
-      );
+      const { state } = latest;
+      return whenIdle(() => {
+        const doc = latest.notification as NotificationJSON;
+        // The next state can be a pause or a failure. Only a design with progress takes it from another state.
+        if (latest.state !== state && !measured(doc)) throw TypeError('State changed');
+        return publish(latest.state, progress(doc, value), false, true);
+      }, true);
     },
     update(input: unknown) {
       const doc = parseNotification(input),

@@ -98,7 +98,7 @@ await notifications.notify.group(teamId).success('Export ready');
 
 Use an opaque, **non-secret** session version unique to each login and tenant to share a connection between tabs. Never use an access token, cookie, session credential or raw user ID. The version is visible in the URL and browser channel name. Supply the same version in `auth` and `<Toaster realtime={{ sessionKey: publicVersion }} />`. The server checks the current session for each joining tab. Web Locks elects one tab. BroadcastChannel forwards frames and the latest cursor. Another tab takes over when the leader closes. Without the version or supported browser APIs, use one stream per mounted receiver.
 
-On sign-out, revoke the application session first. Then call `notifications.invalidate(recipient)`. Every connected page of that recipient, on all devices, asks `auth` again at once. The ones whose session ended clear their cards and stop, and the others come back. With memory, Redis Streams or PostgreSQL they lose no messages. Redis Pub/Sub stores nothing, so a message sent in that instant can be lost. This does not revoke application credentials. For local sign-out, unmount or change the receiver key. `disconnectRealtime()` from `sonner-ssr` clears all realtime receivers in this window and their sharing peers. Remount to reconnect. Web clients can dispatch `window.dispatchEvent(new Event('sonner-ssr:logout'))`.
+On sign-out, revoke the application session first. Then call `notifications.invalidate(recipient)`. Every connected page of that recipient, on all devices, asks `auth` again at once. The ones whose session ended clear their cards and stop, and the others come back. With memory, Redis Streams or PostgreSQL they lose no messages. Redis Pub/Sub stores nothing, so a message sent in that instant can be lost. This does not revoke application credentials. For local sign-out, unmount or change the receiver key. `disconnectRealtime()` from `sonner-ssr` clears all realtime receivers in this window and their sharing peers, and the lists of `NotificationCenter`. Remount to reconnect. Web clients can dispatch `window.dispatchEvent(new Event('sonner-ssr:logout'))`.
 
 The server calls `auth(request)` on connect and every 15 seconds by default. The original request still has its initial cookies. Check current revocation state in your session store. A stateless token check alone cannot detect a later logout. The server rotates the connection after 60 seconds to obtain fresh credentials. The page opens the next connection before the current one closes, so no message falls in between. A page that was connected keeps trying after an outage, at most every 38 seconds, and at once when the network returns or the tab becomes visible. It also replaces a connection that stays open but silent, as after a computer sleeps. Configure `revalidateMs` and `maxConnectionMs` from 1000 to 300000 ms. Match hosting limits, disable proxy buffering, and enforce your application's connection and rate limits.
 
@@ -147,6 +147,19 @@ export const notifications = defineConfig({
 export const notify = notifications.notify;
 ```
 
+To change the limits of the memory broker, keep your own on `globalThis`. Next.js can load `sonner.config` once for its actions and once for its routes, and each copy would have a broker that the other one cannot reach. The default broker already does this.
+
+```ts
+import { defineConfig, memoryBroker, type RealtimeBroker } from 'sonner-ssr/realtime';
+
+const store = globalThis as typeof globalThis & { notificationBroker?: RealtimeBroker };
+
+export const notifications = defineConfig({
+  auth: getAuthenticatedRecipient,
+  broker: (store.notificationBroker ??= memoryBroker({ limit: 256 })),
+});
+```
+
 The Streams adapter uses node-redis string replies and an atomic Lua append, TTL and wake-up. For ephemeral delivery, use `redisBroker(publisher, subscriber, console.error, namespace)`. After a lost connection, the subscriber of node-redis subscribes again and the open pages receive what was stored meanwhile.
 
 For PostgreSQL, apply the exported `postgresSchema` in a migration. The second argument is a function that opens the connection for LISTEN:
@@ -170,7 +183,7 @@ export const broker = await postgresBroker(
 );
 ```
 
-The broker owns that connection. When it is lost, the broker reports it to its fourth argument, `console.error` by default, opens another one and delivers what was stored meanwhile. LISTEN needs a direct connection or a pooler in session mode. Call `await broker.close()` at shutdown. Schedule deletion of expired rows according to your retention policy, and keep them longer than your longest quiet job. Idle expiry only limits replay. Never place secrets in frames or identifiers.
+The broker owns that connection. When it is lost, the broker reports it to its fourth argument, `console.error` by default, opens another one and delivers what was stored meanwhile. It does the same when the database does not answer while your server starts. LISTEN needs a direct connection or a pooler in session mode. Call `await broker.close()` at shutdown. Schedule deletion of expired rows according to your retention policy, and keep them longer than your longest quiet job. Idle expiry only limits replay. Never place secrets in frames or identifiers.
 
 PostgreSQL commits transactions that use `NOTIFY` one at a time, for the whole server. The adapter therefore writes one batch at a time and groups what arrives meanwhile, up to 500 recipients per transaction. A lone notification does not wait for others. Because a stalled query holds back the next batch, set `query_timeout` on the node-postgres pool. A custom broker that groups its writes can set `concurrency` to receive more than 64 recipients of a group at once.
 

@@ -119,6 +119,14 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
         setExpanded(true);
       }, 480);
   }
+  function move(e) {
+    const g = gesture.current;
+    // A long press and a click stay in their place.
+    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) {
+      g.used = true;
+      clearTimeout(g.timer);
+    }
+  }
   function finish(e) {
     const g = gesture.current;
     clearTimeout(g.timer);
@@ -126,6 +134,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
     if (g.x == null || !e.isPrimary || e.button > 0) return;
     const dx = e.clientX - g.x,
       dy = e.clientY - g.y;
+    g.x = undefined;
     if (Math.abs(dx) > 76 && Math.abs(dx) > Math.abs(dy)) {
       g.used = true;
       if (preview || (e.pointerType === 'mouse' && (felt?.swipe ?? ['left', 'right']).includes(dx < 0 ? 'left' : 'right'))) close();
@@ -198,8 +207,12 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       ref: root,
       className: 'qa-card qa-' + (quick.layout ?? 'expandable') + (quick.gestures ? ' qa-touch' : '') + (long ? ' qa-long' : ''),
       onPointerDown: begin,
+      onPointerMove: move,
       onPointerUp: finish,
-      onPointerCancel: () => clearTimeout(gesture.current.timer),
+      onPointerCancel: () => {
+        clearTimeout(gesture.current.timer);
+        gesture.current.x = undefined;
+      },
       onKeyDown: (e) => {
         if (e.key === 'Escape' && expanded) {
           e.preventDefault();

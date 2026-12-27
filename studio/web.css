@@ -15,5 +15,4 @@ button[aria-disabled=true]{cursor:wait}
 button:active{opacity:.6}
 .json-block-icon svg{stroke:var(--mark);height:auto}
 
-.entry:not(:hover) [data-close-button]:not(:focus-visible){opacity:0;pointer-events:none}
-@media(hover:none){.entry:has(.qa-touch) [data-close-button]:not(:focus-visible){opacity:0;pointer-events:none}}
+@media(hover:hover){.entry:not(:hover) [data-close-button]:not(:focus-visible){opacity:0;pointer-events:none}}

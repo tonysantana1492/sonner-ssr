@@ -61,6 +61,9 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   );
   let items: InboxItem[] = [],
     filter = 'All';
+  // A job can end while no page is open, and its last update does not come again.
+  const heard = new Set<string>();
+  const working = (item: InboxItem) => item.active && (!item.seq || heard.has(item.id));
   const head = el('header'),
     badge = el('span'),
     search = el('input'),
@@ -74,8 +77,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     el('h3', config.title),
     badge,
     button('Mark all read', () => {
-      for (const i of items) i.read = true;
-      save();
+      change((list) => list.map((i) => ({ ...i, read: true })));
     }),
   );
   for (const name of ['All', 'Unread', 'Active'])
@@ -87,8 +89,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     );
   nav.append(
     button('Clear', () => {
-      items = [];
-      save();
+      change(() => []);
     }),
   );
   box.append(head, search, nav, list);
@@ -105,7 +106,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     for (const item of items) {
       if (
         (filter === 'Unread' && item.read) ||
-        (filter === 'Active' && !item.active) ||
+        (filter === 'Active' && !working(item)) ||
         ![item.title, item.sender, item.category, item.app].join(' ').toLowerCase().includes(search.value.toLowerCase())
       )
         continue;
@@ -119,9 +120,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       for (const item of entries) {
         const row = el('article'),
           open = button(item.title, () => {
-            item.read = true;
-            save();
-            onOpen?.({ ...item });
+            mark(item.id, true);
+            onOpen?.({ ...item, read: true });
           });
         open.append(
           el(
@@ -129,7 +129,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
             [
               item.sender,
               item.app,
-              item.active ? 'In progress' : '',
+              working(item) ? 'In progress' : '',
               new Date(item.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             ]
               .filter(Boolean)
@@ -137,8 +137,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
           ),
         );
         const toggle = button(item.read ? '○' : '●', () => {
-          item.read = !item.read;
-          save();
+          mark(item.id, !item.read);
         });
         toggle.setAttribute('aria-label', (item.read ? 'Mark unread ' : 'Mark read ') + item.title);
         open.dataset.item = toggle.dataset.item = item.id;
@@ -154,7 +153,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       (same ?? buttons[Math.min(at, buttons.length - 1)] ?? search).focus();
     }
   }
-  function load() {
+  function load(shared = false) {
+    const known = new Set(items.map((i) => i.id + i.seq));
     if (config.persist)
       try {
         const data = JSON.parse(localStorage.getItem(key) ?? '[]');
@@ -162,6 +162,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       } catch (e) {
         onError?.(e);
       }
+    // Another tab hears what it changed.
+    if (shared) for (const i of items) if (!known.has(i.id + i.seq)) heard.add(i.id);
     draw();
   }
   let timer: number | undefined;
@@ -181,6 +183,13 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     store();
     draw();
   }
+  // Another Inbox of this account on the page does the same with its own list.
+  function change(edit: (list: InboxItem[]) => InboxItem[]) {
+    window.dispatchEvent(new CustomEvent('sonner-ssr:inbox-edit', { detail: { scope, edit } }));
+  }
+  function mark(id: string, read: boolean) {
+    change((list) => list.map((i) => (i.id === id ? { ...i, read } : i)));
+  }
   function add(x: Notice) {
     const entry = {
       id: x.id,
@@ -196,8 +205,10 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     };
     const old = items.find((i) => i.id === entry.id);
     if (!valid(entry)) return;
+    const first = !heard.has(entry.id);
+    heard.add(entry.id);
     const later = old && entry.sentAt !== undefined && entry.sentAt > (old.sentAt ?? old.time);
-    if (old && entry.seq > 0 && old.seq >= entry.seq && !later) return;
+    if (old && entry.seq > 0 && old.seq >= entry.seq && !later) return first && draw();
     // A progress tick is not news. It keeps the place and the read mark, and is stored at most once a second.
     const words = (title: string) => title.replace(/\d+/g, '0');
     if (old && entry.seq > 0 && old.active && entry.active && words(old.title) === words(entry.title)) {
@@ -205,7 +216,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       old.title = entry.title;
       old.seq = entry.seq;
       if (entry.sentAt !== undefined) old.sentAt = entry.sentAt;
-      if (changed) draw();
+      if (changed || first) draw();
       timer ??= window.setTimeout(() => store(), 1000);
       return;
     }
@@ -218,6 +229,11 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   }
   listen<{ scope: string; item: Notice }>('sonner-ssr:inbox', (d) => {
     if (d?.scope === scope) add(d.item);
+  });
+  listen<{ scope: string; edit: (list: InboxItem[]) => InboxItem[] }>('sonner-ssr:inbox-edit', (d) => {
+    if (d?.scope !== scope) return;
+    items = d.edit(items);
+    save();
   });
   listen<{ id: string; title: string; type: string }>('sonner-ssr:delivered', (d) => {
     if (d?.title) add({ id: d.id, title: d.title, category: d.type });
@@ -249,7 +265,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   window.addEventListener(
     'storage',
     (e) => {
-      if (config.persist && (e.key === key || !e.key)) load();
+      if (config.persist && (e.key === key || !e.key)) load(true);
     },
     { signal: controller.signal },
   );

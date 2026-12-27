@@ -554,7 +554,7 @@ test('init does not take the body of a comment for the one of the page', (t) => 
     const real = comment + '\nexport default function L(){return <html><body><p>Hi</p></body></html>}';
     const whole = project(t, real);
     assert.equal(whole.run('init').status, 0);
-    assert.match(whole.layout(), /<p>Hi<\/p><Toaster \/>\n<\/body>/);
+    assert.match(whole.layout(), /<p>Hi<\/p><Toaster \/><\/body>/);
     assert.ok(whole.layout().includes(comment + '\n'));
   }
 });
@@ -997,4 +997,166 @@ test('a layout with Windows line endings keeps them', (t) => {
   const app = project(t, html('', '').replaceAll('\n', '\r\n'), { ...secret, 'app/page.tsx': emptyPage });
   assert.equal(app.run('init').status, 0);
   assert.doesNotMatch(app.layout(), /[^\r]\n/);
+});
+
+test('init and doctor find the receiver inside a component of the project', (t) => {
+  const receive = "import { FlashReceiver } from 'sonner-ssr/next';\nexport const Messages = () => <FlashReceiver />;";
+  const both =
+    "import { Toaster } from 'sonner-ssr';\nimport { FlashReceiver } from 'sonner-ssr/next';\n" +
+    'export const Messages = () => <><Toaster /><FlashReceiver /></>;';
+  const first = "import { Toaster } from 'sonner-ssr';\nimport { Messages } from '../components/messages';\n";
+  const second = "import { Messages } from '../components/messages';\n";
+  const passed = "export { FlashReceiver as Messages } from 'sonner-ssr/next';";
+  for (const [imports, body, component] of [
+    [first, '<Toaster /><Messages />', receive],
+    [first, '<Toaster /><Messages />', passed],
+    [second, '<Messages />', both],
+  ]) {
+    const app = project(t, html(imports, body), {
+      ...secret,
+      'app/page.tsx': emptyPage,
+      'components/messages.tsx': component,
+    });
+    const doctor = app.run('doctor');
+    assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
+    assert.match(doctor.stdout, /Toasters: app\/layout\.tsx:\d+ · receivers: app\/layout\.tsx:\d+/);
+    assert.doesNotMatch(doctor.stderr, /shows nothing alone/);
+    const before = app.layout();
+    assert.equal(app.run('init').status, 0);
+    assert.equal(app.layout(), before);
+  }
+  // Without indentation, a variable inside of a component looks like the start of another one.
+  const flat = project(t, html(second, '<Messages />'), {
+    ...secret,
+    'app/page.tsx': emptyPage,
+    'components/messages.tsx':
+      "import { Toaster } from 'sonner-ssr/next';\nexport function Messages() {\nconst theme = 'dark';\nreturn <Toaster />;\n}",
+  });
+  assert.equal(flat.run('doctor').status, 0);
+  // One file for both. Each counts where it is mounted.
+  const pair = "import { Toaster, FlashReceiver } from '../components/notifications';\n";
+  const own =
+    "import { Toaster as Sonner } from 'sonner-ssr';\nimport { FlashReceiver as Receiver } from 'sonner-ssr/next';\n";
+  for (const component of [
+    "export { Toaster } from 'sonner-ssr';\nexport { FlashReceiver } from 'sonner-ssr/next';",
+    own + 'export { Sonner as Toaster, Receiver as FlashReceiver };',
+    own +
+      'const Box = () => <Sonner />;\nexport const Toaster = () => <Box />;\nexport const FlashReceiver = () => <Receiver />;',
+  ]) {
+    const app = project(t, html(pair, '<Toaster /><FlashReceiver />'), {
+      ...secret,
+      'app/page.tsx': emptyPage,
+      'components/notifications.tsx': component,
+    });
+    const { status, stdout, stderr } = app.run('doctor');
+    assert.equal(status, 0, component + stdout + stderr);
+    assert.doesNotMatch(stderr, /duplicate/);
+  }
+  // The setting goes on the Toaster, not on the receiver next to it.
+  const app = project(t, html(first, '<Toaster /><Messages />'), {
+    ...secret,
+    'app/page.tsx': emptyPage,
+    'components/messages.tsx': receive,
+  });
+  const live = app.run('init', '--realtime');
+  assert.equal(live.status, 0, live.stderr);
+  assert.match(app.layout(), /<Toaster realtime \/><Messages \/>/);
+});
+
+test('doctor and init name a client file with the Toaster of the server', (t) => {
+  const provider =
+    "'use client';\nimport { Toaster } from 'sonner-ssr/next';\n" +
+    'export const Providers = ({ children }) => <>{children}<Toaster /></>;';
+  const files = { ...secret, 'app/page.tsx': emptyPage, 'components/providers.tsx': provider };
+  const app = project(t, html("import { Providers } from '../components/providers';\n", '<Providers />'), files);
+  for (const command of ['doctor', 'init']) {
+    const { status, stderr } = app.run(command);
+    assert.equal(status, 0, stderr);
+    assert.match(stderr, /'use client'.*components\/providers\.tsx/);
+  }
+  const good = project(t, nextToaster, { ...secret, 'app/page.tsx': emptyPage });
+  assert.doesNotMatch(good.run('doctor').stderr, /use client/);
+});
+
+test('migrate names the other packages of the workspace that use sonner', (t) => {
+  const app = project(
+    t,
+    html("import { Toaster } from 'sonner';\n", '<Toaster />'),
+    {
+      'package.json': '{"workspaces":["apps/*","packages/*"]}',
+      'packages/ui/package.json': '{"name":"@acme/ui"}',
+      'packages/ui/src/save.tsx': "import { toast } from 'sonner';\nexport const save = () => toast('Saved');",
+      'packages/ui/node_modules/other/package.json': '{}',
+      'packages/ui/node_modules/other/index.js': "import 'sonner';",
+      'packages/ok/package.json': '{"name":"@acme/ok"}',
+      'packages/ok/index.ts': 'export {};',
+    },
+    'apps/web',
+  );
+  const { status, stdout, stderr } = app.run('migrate');
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Other packages of this workspace still use sonner[^\n]*packages\/ui\/src\/save\.tsx/);
+  assert.doesNotMatch(stdout, /packages\/ok|node_modules\/other/);
+  // A project that is its own workspace, with a folder that belongs to a database.
+  const alone = project(t, html("import { Toaster } from 'sonner';\n", '<Toaster />'), {
+    'pnpm-workspace.yaml': 'onlyBuiltDependencies: []',
+    'data/package.json': '{}',
+    'data/pg/base.js': '',
+  });
+  chmodSync(join(alone.cwd, 'data/pg'), 0);
+  const result = alone.run('migrate');
+  chmodSync(join(alone.cwd, 'data/pg'), 0o700);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /Other packages/);
+});
+
+test('migrate finds an action written in one line', (t) => {
+  const app = project(t, page('sonner'), {
+    'app/save.tsx':
+      "import { toast } from 'sonner';\n" +
+      "export const Save = () => <form action={async () => { 'use server'; await toast.success('Saved'); }} />;",
+  });
+  const { status, stderr } = app.run('migrate');
+  assert.equal(status, 1);
+  assert.match(stderr, /app\/save\.tsx/);
+  // A page about them has the words, not an action.
+  for (const page of [
+    "'use client';\nimport { toast } from 'sonner';\nexport const Docs = () => <code>{'use server'}</code>;",
+    "import { toast } from 'sonner';\nexport const Docs = () => <code>{ 'use server' }</code>;",
+  ])
+    assert.equal(project(t, html('', ''), { 'app/docs.tsx': page }).run('migrate').status, 0);
+});
+
+test('init writes the receiver with the indentation of the layout', (t) => {
+  const layout = (more) =>
+    'export default function Layout({ children }) {\n  return (\n    <html>\n      <body>\n        {children}\n' +
+    more +
+    '      </body>\n    </html>\n  );\n}\n';
+  const app = project(t, layout(''), { ...secret, 'app/page.tsx': emptyPage });
+  assert.equal(app.run('init').status, 0);
+  assert.equal(app.layout(), "import { Toaster } from 'sonner-ssr/next';\n" + layout('        <Toaster />\n'));
+});
+
+test('doctor warns about a secret that Git keeps', (t) => {
+  const line = 'SONNER_SSR_SECRET=' + 'b'.repeat(40) + '\n';
+  const app = project(t, nextToaster, { 'app/page.tsx': emptyPage, '.env': line });
+  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: app.cwd }).status, 0);
+  git('init', '-q');
+  assert.doesNotMatch(app.run('doctor').stderr, /Git/);
+  const empty = project(t, nextToaster, {
+    ...secret,
+    'app/page.tsx': emptyPage,
+    '.env': 'SONNER_SSR_SECRET=\nOTHER=1\n',
+  });
+  for (const args of [
+    ['init', '-q'],
+    ['add', '.env'],
+  ])
+    spawnSync('git', args, { cwd: empty.cwd });
+  assert.doesNotMatch(empty.run('doctor').stderr, /Git/);
+  git('add', '.env');
+  const { status, stderr } = app.run('doctor');
+  assert.equal(status, 0);
+  assert.match(stderr, /Git.*\.env/);
+  assert.doesNotMatch(stderr, /bbbb/);
 });

@@ -106,18 +106,29 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       .find(Boolean) ||
     'npm';
   if (!Object.hasOwn(managers, manager)) stop('Unsupported package manager');
-  function scan(dir, files = [], names = /\.[cm]?[jt]sx?$/) {
-    for (const item of readdirSync(dir, { withFileTypes: true })) {
+  /** The files of code. With `whole`, those of the other packages of a workspace. */
+  function scan(dir, files = [], names = /\.[cm]?[jt]sx?$/, whole = false) {
+    let entries = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      // A workspace can hold the folder of a database that only its own user reads.
+      if (!whole) throw error;
+    }
+    for (const item of entries) {
       const file = join(dir, item.name);
       // A folder with its own package.json is another project.
       if (
         item.isDirectory() &&
         !/^(\.(?!storybook$).*|node_modules)$/.test(item.name) &&
         // Generated in the root of the project. Deeper, such as in app/public, it is a folder of its own code.
-        !(dir === '.' && /^(dist|build|out|coverage|public)$/.test(item.name)) &&
-        !existsSync(join(file, 'package.json'))
+        !(
+          (whole ? existsSync(join(dir, 'package.json')) : dir === '.') &&
+          /^(dist|build|out|coverage|public)$/.test(item.name)
+        ) &&
+        (whole ? resolve(file) !== process.cwd() : !existsSync(join(file, 'package.json')))
       )
-        scan(file, files, names);
+        scan(file, files, names, whole);
       // A larger one is generated.
       if (item.isFile() && names.test(file) && lstatSync(file).size < 262144) files.push(file);
     }
@@ -265,7 +276,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       if (/^\s*['"]use server['"]/.test(code)) {
         server.add(file);
         mark(file);
-      } else if (/^\s*['"]use server['"]/m.test(code) && /\{[^}]*\btoast\b[^}]*\}\s*from\s*['"]sonner['"]/.test(code))
+      } else if (
+        // The words alone, as in <code>{'use server'}</code>, are not an action.
+        !/^\s*['"]use client['"]/.test(code) &&
+        /(?:^|\{)\s*['"]use server['"](?!\s*\})/m.test(code) &&
+        /\{[^}]*\btoast\b[^}]*\}\s*from\s*['"]sonner['"]/.test(code)
+      )
         server.add(file);
       for (const hit of code.matchAll(/(?:\bawait|\breturn|=>)\s*toast\.promise\s*\(/g))
         rejecting.push(file + ':' + code.slice(0, hit.index).split('\n').length);
@@ -293,6 +309,24 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       for (const hit of code.matchAll(/(?:\bfrom|\bimport|\bmodule|\()\s*\(?\s*['"]sonner(?:\/[^'"]*)?['"]/g))
         left.push(file + ':' + code.slice(0, hit.index).split('\n').length);
     }
+  // They keep the Toaster that this project no longer has.
+  const workspace =
+    command === 'migrate' &&
+    parents.find(
+      (dir) => existsSync(join(dir, 'pnpm-workspace.yaml')) || /"workspaces"\s*:/.test(read(join(dir, 'package.json'))),
+    );
+  const mine = new Set(workspace ? scan('.').map((file) => resolve(file)) : []);
+  const neighbours = !workspace
+    ? []
+    : scan(workspace, [], undefined, true).filter((file) => {
+        if (mine.has(resolve(file))) return false;
+        try {
+          const code = read(file);
+          return code.includes('sonner') && /(?:\bfrom|\bimport|\()\s*\(?\s*['"]sonner['"]/.test(plain(code));
+        } catch {
+          return false;
+        }
+      });
   if (external.length)
     stop(
       'No files changed. Server Actions send toasts with sonner-ssr/server. Change the import from sonner in ' +
@@ -306,6 +340,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
   if (rejecting.length)
     console.log('Review toast.promise. It returns the result, and rejects when the operation fails:', ...rejecting);
   if (left.length) console.log('These still name sonner. Review them before you uninstall it:', ...left.sort());
+  if (neighbours.length)
+    console.log(
+      'Other packages of this workspace still use sonner. What this app shows of them needs sonner-ssr too:',
+      ...neighbours.map((file) => relative('', file)).slice(0, 20),
+      ...(neighbours.length > 20 ? ['and ' + (neighbours.length - 20) + ' more'] : []),
+    );
   const target = 'sonner-ssr@' + own.version;
   const needsInstall = !deps['sonner-ssr'] || !current();
   function install() {
@@ -327,6 +367,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     process.exit(0);
   }
   const ours = /^sonner(-ssr(\/next)?)?$/;
+  const parts = ['Toaster', 'FlashReceiver'];
   /** The local names of a file, and where each one comes from. */
   function imports(code) {
     const found = [];
@@ -336,7 +377,7 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       const [, first, members = ''] = clause.match(/^([^{]*)(?:\{([^}]*)\})?/);
       const main = first.replace(/,\s*$/, '').trim();
       const space = /^\*\s*as\s+([\w$]+)$/.exec(main)?.[1];
-      if (space) found.push({ name: 'Toaster', local: space + '.Toaster', from });
+      if (space) for (const name of parts) found.push({ name, local: space + '.' + name, from });
       if (/^[\w$]+$/.test(main)) found.push({ name: 'default', local: main, from });
       for (const member of members.split(',')) {
         const [name, local = name] = member.trim().split(/\s+as\s+/);
@@ -348,8 +389,12 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       /\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:[\w$]+\.)?(?:dynamic|lazy)\b[^;]*?\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)([^;\n]*)/g,
     ))
       found.push({
-        // The package has no default export, so whatever this loads from it is drawn as the Toaster.
-        name: ours.test(from) ? 'Toaster' : (/\.(?!then\b)([\w$]+)/.exec(rest)?.[1] ?? 'default'),
+        // The package has no default export, so whatever this loads from it is drawn as one of them.
+        name: ours.test(from)
+          ? /\bFlashReceiver\b/.test(rest)
+            ? 'FlashReceiver'
+            : 'Toaster'
+          : (/\.(?!then\b)([\w$]+)/.exec(rest)?.[1] ?? 'default'),
         local,
         from,
       });
@@ -376,36 +421,60 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     if (name === 'default' || new RegExp('\\bexport\\b[^;=(]*\\b' + name.replaceAll('$', '\\$') + '\\b').test(code))
       return file;
     for (const [, from] of code.matchAll(/\bexport\s*\*\s*from\s*['"]([^'"]+)['"]/g)) {
-      const found = ours.test(from) && name === 'Toaster' ? file : origin(source(file, from), name, seen);
+      const found = ours.test(from) && parts.includes(name) ? file : origin(source(file, from), name, seen);
       if (found) return found;
     }
   }
+  const named = (code, name) => new RegExp('(?<![\\w$])' + name.replace(/[$.]/g, '\\$&') + '(?![\\w$])').test(code);
+  /** The inner names that a list of exports gives a component. All of them when the file does not know that name. */
+  const given = (code, members, component) =>
+    members
+      .split(',')
+      .map((member) => member.trim().split(/\s+as\s+/))
+      .filter(([inner, outer = inner]) => !component || outer === component || !named(code, component))
+      .map(([inner]) => inner);
   /** The package whose Toaster a file only passes on, as in export { Toaster } from 'x' and export * from 'x'. */
-  function passedOn(code, name) {
-    const from = String.raw`\s*from\s*['"](sonner(?:-ssr(?:\/next)?)?)['"]`;
-    const hit =
-      new RegExp(String.raw`\bexport\s*\{[^}]*\bToaster\b[^}]*\}` + from).exec(code) ??
-      (name === 'Toaster' && !/\b(?:function|class|const|let|var)\s+Toaster\b/.test(code)
-        ? new RegExp(String.raw`\bexport\s*\*` + from).exec(code)
-        : null);
-    return hit?.[1];
+  function passedOn(code, name, part = 'Toaster') {
+    for (const [, members, from] of code.matchAll(/\bexport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g))
+      if (ours.test(from) && given(code, members, name).includes(part)) return from;
+    if (name === part && !new RegExp(String.raw`\b(?:function|class|const|let|var)\s+${part}\b`).test(code))
+      return /\bexport\s*\*\s*from\s*['"](sonner(?:-ssr(?:\/next)?)?)['"]/.exec(code)?.[1];
   }
-  /** What a component of the project mounts, itself or through others: 'next', 'browser' or 'sonner'. */
+  /** The code of one component of a file, with the others of the file that it names. All of it when it is not found. */
+  function body(code, component) {
+    const starts = [
+      ...code.matchAll(
+        /^(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([\w$]+)/gm,
+      ),
+    ];
+    const blocks = new Map(starts.map((hit, i) => [hit[1], code.slice(hit.index, starts[i + 1]?.index)]));
+    if (!blocks.has(component)) return code;
+    const used = new Set([component]);
+    for (const name of used) for (const other of blocks.keys()) if (named(blocks.get(name), other)) used.add(other);
+    const own = Array.from(used, (name) => blocks.get(name)).join('\n');
+    // In code without indentation a variable of the component looks like the next one, and cuts it.
+    return own.split('{').length === own.split('}').length ? own : code;
+  }
+  /** Where a component of the project gets the Toaster or the receiver that it mounts: 'next', 'browser' or 'sonner'. */
   const reached = new Set();
-  function renders(file, component, seen = new Set()) {
+  function renders(file, component, part = 'Toaster', seen = new Set()) {
     if (!file || seen.has(file)) return;
     seen.add(file);
     reached.add(file);
     const code = parsed(file);
-    const passed = passedOn(code, component);
+    const passed = passedOn(code, component, part);
     if (passed === 'sonner') return external.push(file) && 'sonner';
     if (passed) return passed === 'sonner-ssr' ? 'browser' : 'next';
+    const own = body(code, component);
+    const exported = Array.from(code.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from\b)/g), ([, members]) =>
+      given(code, members, component),
+    ).flat();
     for (const { name, local, from } of imports(code)) {
-      if (!mounted(code, local) && !new RegExp('\\bexport\\s*\\{[^}]*\\b' + local + '\\b').test(code)) continue;
-      if (name === 'Toaster' && from === 'sonner-ssr/next') return 'next';
-      if (name === 'Toaster' && from === 'sonner-ssr') return 'browser';
-      if (name === 'Toaster' && from === 'sonner') return external.push(file) && 'sonner';
-      const found = renders(origin(source(file, from), name), name, seen);
+      if (!mounted(own, local) && !exported.includes(local)) continue;
+      if (name === part && from === 'sonner-ssr/next') return 'next';
+      if (name === part && from === 'sonner-ssr') return 'browser';
+      if (name === part && from === 'sonner') return external.push(file) && 'sonner';
+      const found = renders(origin(source(file, from), name), name, part, seen);
       if (found) return found;
     }
   }
@@ -421,13 +490,13 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     if (/\b(?:from|import\s*\()\s*['"]sonner['"]/.test(code)) external.push(file);
     // Classify the JSX binding, including aliases, rather than inferring it from unrelated imports.
     const mounts = new Map([
-      ['Toaster', toasters],
-      ['FlashReceiver', receivers],
-      ['ToasterServerRegister', legacy],
+      ['Toaster', [toasters]],
+      ['FlashReceiver', [receivers]],
+      ['ToasterServerRegister', [legacy]],
     ]);
     const known = imports(code);
     // An example in a text names a component that this file does not have.
-    for (const name of ['Toaster', 'FlashReceiver'])
+    for (const name of parts)
       if (
         !known.some(({ local }) => local === name) &&
         !new RegExp('\\b(?:function|class|const|let|var)\\s+' + name + '\\b').test(code)
@@ -435,12 +504,18 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         mounts.delete(name);
     for (const { name, local, from } of known) {
       const ours = /^sonner-ssr(\/next)?$/.exec(from);
-      if (ours && name === 'Toaster') mounts.set(local, ours[1] ? receivers : toasters);
-      else if (ours && name === 'FlashReceiver') mounts.set(local, ours[1] ? receivers : deliveryAdapters);
+      if (ours && name === 'Toaster') mounts.set(local, [ours[1] ? receivers : toasters]);
+      else if (ours && name === 'FlashReceiver') mounts.set(local, [ours[1] ? receivers : deliveryAdapters]);
       else if (from !== 'sonner' && mounted(code, local)) {
         const inner = origin(source(file, from), name);
-        const kind = renders(inner, name);
-        if (kind) mounts.set(local, kind === 'next' ? receivers : toasters);
+        const kind = renders(inner, name),
+          receiver = renders(inner, name, 'FlashReceiver');
+        const buckets = [
+          kind && kind !== 'next' && toasters,
+          (kind === 'next' || receiver === 'next') && receivers,
+          receiver === 'browser' && deliveryAdapters,
+        ].filter(Boolean);
+        if (buckets.length) mounts.set(local, buckets);
         // A Toaster of another library does not show our messages.
         else if (local === 'Toaster' && (inner || !/^[@~#.]/.test(from))) mounts.delete(local);
         else if (local === 'Toaster') unknown.push(from + ' in ' + file);
@@ -449,14 +524,14 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
     for (const hit of code.matchAll(
       /(?:<|\bcreateElement\s*\(\s*)([A-Za-z_$][\w$.]*)(?=[\s/>,)])|self\.__toasts\b|\bredirect\s*\(/g,
     )) {
-      const bucket = hit[1] ? mounts.get(hit[1]) : hit[0].startsWith('redirect') ? redirects : legacy;
+      const buckets = hit[1] ? mounts.get(hit[1]) : [hit[0].startsWith('redirect') ? redirects : legacy];
       const path = file + ':' + code.slice(0, hit.index).split('\n').length;
-      if (bucket) bucket.push(path);
+      for (const bucket of buckets ?? []) bucket.push(path);
       if (hit[1] === 'FlashReceiver') bare.add(path);
     }
   }
   // What another component mounts counts where that component is used.
-  for (const list of [receivers, toasters])
+  for (const list of [receivers, toasters, deliveryAdapters])
     list.splice(0, list.length, ...list.filter((path) => !reached.has(path.replace(/:\d+$/, ''))));
   // An explicit delivery adapter can coexist with a server receiver (for example in an unused recipe).
   // If it is the only integration, do not silently install a competing receiver.
@@ -537,6 +612,29 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
       'FlashReceiver shows nothing alone. Mount Toaster from sonner-ssr too, or only the one from sonner-ssr/next.',
     );
   if (doubled.length) console.warn('Possible duplicate receivers:', ...doubled);
+  const inBrowser = scan('.').filter(
+    (file) =>
+      /^\s*['"]use client['"]/.test(parsed(file)) &&
+      imports(parsed(file)).some(({ name, from }) => from === 'sonner-ssr/next' && parts.includes(name)),
+  );
+  if (inBrowser.length)
+    console.warn(
+      "Files with 'use client' cannot run what sonner-ssr/next does on the server:",
+      ...inBrowser,
+      '· Use Toaster from sonner-ssr there, and FlashReceiver from sonner-ssr/next in the layout.',
+    );
+  const tracked =
+    command !== 'doctor'
+      ? []
+      : ['', '.local', '.development', '.development.local', '.production', '.production.local']
+          .map((end) => '.env' + end)
+          .filter(
+            (file) =>
+              /^\s*(?:export\s+)?SONNER_SSR_SECRET[ \t]*[=:][ \t]*['"`]?[^\s'"`$#]/m.test(read(file)) &&
+              spawnSync('git', ['ls-files', '--error-unmatch', file]).status === 0,
+          );
+  if (tracked.length)
+    console.warn('Git keeps SONNER_SSR_SECRET in', ...tracked, '· Move it to .env.local and use a new one.');
   if (command === 'doctor' && receivers.length && silent.length)
     console.warn('These pages do not show the messages of the server:', ...silent.slice(0, 9));
   if (unknown.length)
@@ -695,15 +793,18 @@ if (command === 'web' && args.length === 1 && !args[0].startsWith('-')) {
         // After the comments that open the file, such as @ts-nocheck.
         const top = code.search(/\S/);
         const line = page.includes('\r\n') ? '\r\n' : '\n';
+        const [before] = code.split('</body>'),
+          tag = '<' + local + ' />';
+        // A closing tag on a line of its own has the last child above it.
+        const [, above = '', indent] = /(?:\n([ \t]*)\S[^\n]*)?\n(?:[ \t\r]*\n)*([ \t]*)$/.exec(before) ?? [];
+        const at = before.length - (indent?.length ?? 0);
+        const child = above.length > indent?.length ? above : indent + '  ';
         updated =
           page.slice(0, top) +
           `import { ${component === local ? local : component + ' as ' + local} } from 'sonner-ssr/next';${line}` +
-          page.slice(top, code.indexOf('</body>')) +
-          '<' +
-          local +
-          ' />' +
-          line +
-          page.slice(code.indexOf('</body>'));
+          page.slice(top, at) +
+          (indent === undefined ? tag : child + tag + line) +
+          page.slice(at);
       }
     }
     const additions = new Map();
