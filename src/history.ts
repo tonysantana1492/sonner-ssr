@@ -3,9 +3,9 @@ import type { Frame } from './flow.js';
 // A restarted task can reuse its id and begin at sequence one. The old run may still have
 // messages in flight. Break timestamp ties by sequence, also for sources with no timestamps.
 export function stale(previous: { seq?: number; sentAt?: number }, seq: number, sentAt?: number) {
-  if (sentAt !== undefined && previous.sentAt !== undefined && sentAt !== previous.sentAt)
-    return sentAt < previous.sentAt;
-  return seq <= (previous.seq ?? 0);
+  // Missing timestamps give NaN, so those comparisons also fall back to sequence.
+  const elapsed = Number(sentAt) - Number(previous.sentAt);
+  return elapsed ? elapsed < 0 : seq <= (previous.seq ?? 0);
 }
 
 type Position = { seq: number; sentAt: number; closed?: string };

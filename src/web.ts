@@ -9,7 +9,7 @@ import {
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
 import { FrameHistory } from './history.js';
 import { openStream } from './stream.js';
-import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
+import { liveURL, openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
 import { media, news } from './media.js';
 import { execute, ink, paths, shapes, tall } from './primitives.mjs';
@@ -432,6 +432,11 @@ function register() {
     #outside = (e: Event) => {
       if (!e.composedPath().includes(this)) this.#back = null;
     };
+    #listen(method: 'addEventListener' | 'removeEventListener') {
+      for (const query of [this.#mobile, this.#dark]) query[method]('change', this.#update);
+      document[method]('visibilitychange', this.#update);
+      document[method]('pointerdown', this.#outside, true);
+    }
     #release = () => {
       this.#press = undefined;
       for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
@@ -491,9 +496,7 @@ function register() {
           Reflect.deleteProperty(this, key);
           this.#try(() => Reflect.set(this, key, value));
         }
-      for (const query of [this.#mobile, this.#dark]) query.addEventListener('change', this.#update);
-      document.addEventListener('visibilitychange', this.#update);
-      document.addEventListener('pointerdown', this.#outside, true);
+      this.#listen('addEventListener');
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
       if (!this.#stream) this.#try(() => this.#connect());
@@ -505,9 +508,7 @@ function register() {
       });
     }
     #stop() {
-      for (const query of [this.#mobile, this.#dark]) query.removeEventListener('change', this.#update);
-      document.removeEventListener('visibilitychange', this.#update);
-      document.removeEventListener('pointerdown', this.#outside, true);
+      this.#listen('removeEventListener');
       this.#disconnect();
       this.#hover = undefined;
       this.#release();
@@ -850,18 +851,10 @@ function register() {
       if (!this.src && !this.realtime) return;
       // A bad address is one error, not one more each time that something asks for the stream.
       this.#stream = () => {};
-      const url = new URL(this.src || defaultRealtimeUrl, location.href);
-      if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
-        throw Error('Expected same-origin live URL');
+      const url = liveURL(this.src || defaultRealtimeUrl);
       const handlers = {
         reset: () => reset(),
-        message: (data: string) => {
-          try {
-            this.#receive(data, url.href);
-          } catch (error) {
-            this.#emit('error', error);
-          }
-        },
+        message: (data: string) => this.#try(() => this.#receive(data, url.href)),
         error: () => this.#emit('error', Error('Live stream disconnected')),
       };
       this.#stream = this.realtime

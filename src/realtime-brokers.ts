@@ -14,14 +14,10 @@ export interface RealtimeBroker {
   subscribe(recipient: string, listener: Listener, resume?: Resume): Cleanup | Promise<Cleanup>;
 }
 type Entry = { cursor: string; frame: Frame };
-export function recipientKey(value: string) {
-  if (typeof value !== 'string' || !value.trim() || value.length > 512) throw TypeError('Invalid recipient');
+// Applications sharing a broker need a namespace even if their user ids happen to differ.
+export function recipientKey(value: string, field = 'recipient') {
+  if (typeof value !== 'string' || !value.trim() || value.length > 512) throw TypeError('Invalid ' + field);
   return value;
-}
-// Applications, environments and tenants can share a Redis and repeat the ids of their users, so it is required.
-function named(namespace: string) {
-  if (typeof namespace !== 'string' || !namespace.trim() || namespace.length > 512)
-    throw TypeError('Pass a namespace, such as the application and the environment');
 }
 function topic(namespace: string, recipient: string) {
   return 'sonner-ssr:realtime:' + encodeURIComponent(namespace) + ':' + encodeURIComponent(recipient);
@@ -188,7 +184,7 @@ export function redisBroker({
   /** Keeps applications and environments apart in one Redis. */
   namespace: string;
 } & Failures): RealtimeBroker {
-  named(namespace);
+  recipientKey(namespace, 'namespace');
   return {
     async publish(recipient, frame) {
       await client.publish(topic(namespace, recipient), JSON.stringify(frame));
@@ -283,7 +279,7 @@ export function redisStreamsBroker({
   /** Keeps applications and environments apart in one Redis. */
   namespace: string;
 }): RealtimeBroker {
-  named(namespace);
+  recipientKey(namespace, 'namespace');
   // A wake-up sent while the subscriber was away is lost, but its frame is stored. node-redis emits
   // 'ready' once it has subscribed again.
   const wakes = new Set<() => void>();
@@ -424,8 +420,8 @@ export async function postgresBroker({
   /** Keeps applications and environments apart in one database. */
   namespace: string;
 } & Failures) {
-  if (typeof connect !== 'function') throw TypeError('Pass a function that opens the LISTEN connection');
-  named(namespace);
+  if (typeof connect !== 'function') throw TypeError('Expected a LISTEN connection factory');
+  recipientKey(namespace, 'namespace');
   const handlers = new Map<string, Set<() => void>>();
   let current: PostgresListener | undefined,
     timer: ReturnType<typeof setTimeout> | undefined,
@@ -446,7 +442,7 @@ export async function postgresBroker({
     const connection = await connect();
     let lost = false;
     // node-postgres emits both events for one loss, and kills the process if nobody listens to 'error'.
-    const drop = (error: unknown = Error('The LISTEN connection of PostgreSQL ended')) => {
+    const drop = (error: unknown = Error('PostgreSQL LISTEN connection ended')) => {
       if (lost) return;
       lost = true;
       if (current !== connection) return;
@@ -463,7 +459,7 @@ export async function postgresBroker({
     });
     try {
       await connection.query('LISTEN sonner_realtime');
-      if (lost) throw Error('The LISTEN connection of PostgreSQL ended');
+      if (lost) throw Error('PostgreSQL LISTEN connection ended');
     } catch (error) {
       lost = true;
       end(connection);

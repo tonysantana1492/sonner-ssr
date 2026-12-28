@@ -3417,10 +3417,10 @@ const tests = {
         },
         respond: async () => {},
       });
-      const frame = (seq, state, value) => {
+      const frame = (seq, state, value, sentAt = seq * 100) => {
         const notification = structuredClone(flow.states[state].notification);
         if (value) notification.content.push({ kind: 'progress', value });
-        receive({ id: 'job', seq, state, notification, sentAt: Date.now(), done: false });
+        receive({ id: 'job', seq, state, notification, sentAt, done: false });
       };
       frame(1, 'running', 10);
       const root = el.shadowRoot,
@@ -3434,12 +3434,18 @@ const tests = {
       field.focus();
       frame(4, 'review');
       out.push(root.activeElement === field, root.querySelector('textarea,input').value);
+      // Reusing this id and step must not submit answers from another run.
+      frame(1, 'review', undefined, 1000);
+      frame(5, 'running', 90);
+      const fresh = root.querySelector('textarea,input');
+      out.push(fresh !== field, fresh?.value);
+      fresh?.focus();
       // The next step has other controls, and starts at its title.
-      frame(5, 'running', 5);
+      frame(2, 'running', 5, 1100);
       out.push(root.querySelector('h3') === heading, root.activeElement === heading);
       return out;
     });
-    assert.deepEqual(result, [true, 20, '20%', true, 'typed', true, true]);
+    assert.deepEqual(result, [true, 20, '20%', true, 'typed', true, '', true, true]);
   },
   async 'hiding a task keeps the focus in the workspace'(page) {
     const inside = await page.evaluate(async () => {

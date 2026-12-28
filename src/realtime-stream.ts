@@ -3,9 +3,7 @@ export type RealtimeProps = { url?: string; sessionKey?: string };
 export type RealtimeOption = boolean | RealtimeProps;
 type Handlers = { message: (data: string) => void; reset: () => void; error: (error: unknown) => void };
 
-// Only share a stream when the application supplies a public, per-login,
-// tenant-specific version. Never put credentials on a BroadcastChannel.
-export function openRealtime(url: string, handlers: Handlers, sessionKey?: string) {
+export function liveURL(url: string) {
   const endpoint = new URL(url, location.href);
   if (
     endpoint.origin !== location.origin ||
@@ -13,7 +11,14 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     endpoint.username ||
     endpoint.password
   )
-    throw Error('Expected same-origin realtime URL');
+    throw Error('Expected same-origin live URL');
+  return endpoint;
+}
+
+// Only share a stream when the application supplies a public, per-login,
+// tenant-specific version. Never put credentials on a BroadcastChannel.
+export function openRealtime(url: string, handlers: Handlers, sessionKey?: string) {
+  const endpoint = liveURL(url);
   if (sessionKey) endpoint.searchParams.set('session', sessionKey);
   const name = 'sonner-ssr:' + endpoint.href;
   let channel: BroadcastChannel | undefined,
@@ -43,9 +48,6 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     channel?.close();
     abort.abort();
     release?.();
-    window.removeEventListener('sonner-ssr:logout', logout);
-    window.removeEventListener('online', online);
-    document.removeEventListener('visibilitychange', wake);
   }
   function logout() {
     if (closed) return;
@@ -65,9 +67,10 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     if (source?.readyState === 1) again(source);
     else wake();
   }
-  window.addEventListener('sonner-ssr:logout', logout);
-  window.addEventListener('online', online);
-  document.addEventListener('visibilitychange', wake);
+  const { signal } = abort;
+  window.addEventListener('sonner-ssr:logout', logout, { signal });
+  window.addEventListener('online', online, { signal });
+  document.addEventListener('visibilitychange', wake, { signal });
   function accept(type: string, data: string, id: string) {
     if (closed) return;
     if (type === 'revoked') {
@@ -171,7 +174,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   async function share() {
     const check = new URL(endpoint);
     check.searchParams.set('check', '1');
-    const res = await fetch(check, { signal: abort.signal, redirect: 'error', cache: 'no-store' });
+    const res = await fetch(check, { signal, redirect: 'error', cache: 'no-store' });
     const allowed = res.status === 204 && res.headers.get('X-Sonner-Session') === 'ok';
     await res.body?.cancel();
     if (closed) return;
@@ -187,7 +190,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       accept(data[0], data[1], data[2]);
     };
     channel.postMessage(['join']);
-    await navigator.locks.request(name, { signal: abort.signal }, async () => {
+    await navigator.locks.request(name, { signal }, async () => {
       if (closed) return;
       if (channel)
         channel.onmessage = ({ data }) => {

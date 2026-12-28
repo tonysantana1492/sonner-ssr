@@ -25,7 +25,7 @@ jobs:
           BROWSER=firefox node scripts/test-regressions.mjs \
             'a toast enters once' 'a light does not run again' 'reading time goes on' \
             'toasts of different heights' 'urgent messages wait' 'the Inbox shows a new run' \
-            'useFlash updates' 'a restarted Web Component'
+            'useFlash updates' 'a restarted Web Component' 'an agent panel keeps'
 
   checks:
     runs-on: ubuntu-latest
