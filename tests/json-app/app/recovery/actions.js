@@ -1,6 +1,8 @@
 'use server';
 
 import { createFlash } from 'sonner-ssr';
+import { agentFlow, agentTemplate } from 'sonner-ssr/agent';
+import { createJob } from 'sonner-ssr/realtime';
 import { notifications } from '../../sonner.config';
 
 // Force a clock tie without mocking the clock in either process.
@@ -38,9 +40,23 @@ export async function publish(step) {
       for (let i = 0; i < 300; i++) await send(1, 2100, null, true, 'done-' + i);
       await send(8, 1300, 'Obsolete after burst', true);
       return send(1, 2200, 'Burst delivered', true, 'burst-fence');
-    case 'Finish':
-      return send(2, 2300, 'Export completed', true);
     default:
       throw Error('Unknown operation');
   }
+}
+
+export async function approve() {
+  const job = createJob(agentFlow(agentTemplate()), 'approval');
+  try {
+    await job.dispatch('approve', 1, async () => {
+      job.send(() => {
+        throw TypeError('Review unavailable');
+      });
+      job.send('complete');
+    });
+  } catch (error) {
+    if (!(error instanceof TypeError) || error.message !== 'Review unavailable') throw error;
+    return createFlash('error', error.message, { description: job.snapshot().state, duration: 60000 });
+  }
+  return createFlash('success', 'Review accepted');
 }

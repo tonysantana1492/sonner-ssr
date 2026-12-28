@@ -33,7 +33,7 @@ async function form(page) {
   assert.equal(await page.locator('[data-sonner-toast]').count(), 0);
 }
 
-async function realtime(page, browser, engine) {
+async function realtime(page) {
   const current = async (title) => {
     await page.locator('[data-toast-id="report"]').getByText(title, { exact: true }).waitFor();
     await page.locator('article').filter({ hasText: title }).waitFor();
@@ -50,21 +50,14 @@ async function realtime(page, browser, engine) {
     await card(page, step + ' delivered').waitFor();
     await current('Export restarted');
   }
-  if (engine === 'chromium') {
-    // Publish from another logged-in client while this tab has no network.
-    const publisher = await browser.newPage();
-    try {
-      await open(publisher);
-      await page.context().setOffline(true);
-      await page.waitForFunction(() => !navigator.onLine);
-      await click(publisher, 'Finish');
-      await card(publisher, 'Export completed').waitFor();
-      await current('Export restarted');
-    } finally {
-      await page.context().setOffline(false);
-      await publisher.close();
-    }
-  } else await click(page, 'Finish');
+  const path = '/api/sonner-ssr/realtime';
+  const resumed = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === path && response.request().method() === 'GET' && response.status() === 200,
+  );
+  assert.equal((await page.request.post(new URL(path, url).href)).status(), 204);
+  const request = (await resumed).request();
+  const cursor = (await request.headerValue('last-event-id')) || new URL(request.url()).searchParams.get('after');
+  assert.ok(cursor && cursor !== '0', 'SSE reconnected without the last cursor');
   await current('Export completed');
   await click(page, 'Sign out');
   await page.locator('[data-sonner-toast]').first().waitFor({ state: 'detached' });
@@ -127,12 +120,44 @@ async function clear(page, fail) {
   assert.equal(await page.getByText('× 2', { exact: true }).count(), 0);
 }
 
+async function broker(page) {
+  await click(page, 'Reconnect feed');
+  const host = page.locator('sonner-notifications');
+  for (const title of ['From the journal', 'During replay', 'After reconnect']) {
+    await host.getByText(title, { exact: true }).waitFor();
+  }
+  assert.equal(await host.locator('[data-sonner-toast]').count(), 3);
+}
+
+async function approval(page) {
+  await click(page, 'Approve request');
+  await card(page, 'Review unavailable').waitFor();
+  await card(page, 'success').waitFor();
+  assert.equal(await card(page, 'Review accepted').count(), 0);
+}
+
+async function logout(page) {
+  await click(page, 'Queue reports');
+  await pending(page, 3);
+  await click(page, 'Sign out');
+  await pending(page, 0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await click(page, 'Queue save');
+  await card(page, 'Saved').waitFor();
+  assert.deepEqual(await receipts(page).allTextContents(), ['Saved']);
+}
+
 const drivers = { chromium, firefox, webkit };
 const selected = process.env.BROWSER ? [process.env.BROWSER] : Object.keys(drivers);
 for (const engine of selected) {
   const driver = drivers[engine];
   const browser = await driver.launch();
-  const cases = { form, realtime, recovery, clearSuccess: (p) => clear(p, false), clearFailure: (p) => clear(p, true) };
+  const cases = {
+    form, realtime, recovery, logout, approval, broker,
+    clearSuccess: (p) => clear(p, false),
+    clearFailure: (p) => clear(p, true),
+  };
+  const failures = [];
   try {
     for (const [name, run] of Object.entries(cases)) {
       const page = await browser.newPage({ reducedMotion: 'reduce' });
@@ -141,17 +166,22 @@ for (const engine of selected) {
       page.on('pageerror', (error) => errors.push(error.message));
       console.log(engine, name, 'starting');
       try {
+        if (name === 'realtime') {
+          await page.context().addCookies([{ url: new URL('/', url).href, name: 'recovery-stream', value: crypto.randomUUID() }]);
+        }
         await open(page);
-        await run(page, browser, engine);
+        await run(page);
         assert.deepEqual(errors, []);
         console.log(engine, name, 'passed');
       } catch (error) {
         console.error(engine, name, errors, (await page.locator('body').innerText()).slice(0, 600));
-        throw error;
+        console.error(error);
+        failures.push(name);
       } finally {
         await page.close();
       }
     }
+    assert.deepEqual(failures, [], engine + ' failed journeys');
   } finally {
     await browser.close();
   }
