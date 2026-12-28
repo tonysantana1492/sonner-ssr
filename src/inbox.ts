@@ -180,7 +180,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     }
   }
   function load(shared = false) {
-    const known = new Set(items.map((i) => i.id + i.seq));
+    const known = new Map(items.map((item) => [item.id, item]));
     if (config.persist)
       try {
         const data = JSON.parse(localStorage.getItem(key) ?? '[]');
@@ -188,8 +188,13 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       } catch (e) {
         onError?.(e);
       }
-    // Another tab hears what it changed.
-    if (shared) for (const i of items) if (!known.has(i.id + i.seq)) heard.add(i.id);
+    // Read marks are not proof of activity. A new run can reuse both id and sequence.
+    if (shared) {
+      for (const item of items) {
+        const previous = known.get(item.id);
+        if (!previous || !stale(previous, item.seq, item.sentAt)) heard.add(item.id);
+      }
+    }
     draw();
   }
   let timer: number | undefined;
@@ -292,6 +297,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     clearTimeout(timer);
     timer = undefined;
     items = [];
+    heard.clear();
     draw();
   }
   listen('sonner-ssr:clear', (s) => {

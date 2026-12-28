@@ -66,7 +66,7 @@ const web = await build({
   platform: 'browser',
   charset: 'utf8',
   // Closed over by the bundle. Keep DOM properties, JSON fields, public methods and event details intact.
-  mangleProps: /^(doc|el|panel|renew|destroy|expand|job|wait|route|ghost|parts|paint|busy|flow|follow)$/,
+  mangleProps: /^(doc|el|panel|renew|destroy|expand|job|wait|route|live|ghost|parts|paint|busy|flow|follow|turn|lag|tail|thick|ink)$/,
   define: { __SONNER_WEB__: 'true' },
   bundle: true,
   minify: true,

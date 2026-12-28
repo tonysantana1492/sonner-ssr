@@ -339,10 +339,11 @@ function makeCard(
     if (toggle?.ariaExpanded === 'true') expand?.(false);
     else close();
   };
-  body.onpointerdown = (e) => {
-    from = e;
-  };
-  if (settings.gestures !== false) {
+  if (settings.gestures === false) {
+    body.onpointerdown = (e) => {
+      from = e;
+    };
+  } else {
     let down: PointerEvent | undefined;
     body.onpointerdown = (e) => {
       from = e;
@@ -437,11 +438,13 @@ function register() {
       document[method]('visibilitychange', this.#update);
       document[method]('pointerdown', this.#outside, true);
     }
-    #release = () => {
-      this.#press = undefined;
-      for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
+    #release = () => this.#setPress();
+    #setPress(stack?: HTMLElement) {
+      this.#press = stack;
+      const method = stack ? 'addEventListener' : 'removeEventListener';
+      for (const type of ['pointerup', 'pointercancel', 'blur']) window[method](type, this.#release, true);
       this.#hold();
-    };
+    }
     // Using one card holds the whole stack, so its neighbours do not leave or move meanwhile.
     #hold() {
       for (const { el, pause } of this.#items.values()) {
@@ -583,7 +586,8 @@ function register() {
       const counts: Record<string, number> = {};
       const shown: [Card, string][] = [];
       for (const card of [...this.#items.values()].reverse()) {
-        const a = card.doc.appearance ?? {};
+        const { el, doc } = card;
+        const a = doc.appearance ?? {};
         const place = (this.#mobile.matches && a.mobile) || a.position || 'bottom-right';
         let group = this.#root.querySelector<HTMLElement>('[data-place="' + place + '"]');
         if (!group) {
@@ -594,36 +598,31 @@ function register() {
             this.#hover = e.type === 'pointerenter' && e.pointerType !== 'touch' ? stack : undefined;
             this.#hold();
           };
-          group.onpointerdown = () => {
-            this.#press = stack;
-            for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, this.#release, true);
-            this.#hold();
-          };
+          group.onpointerdown = () => this.#setPress(stack);
           group.part.add('stack');
           this.#root.append(group);
         }
-        card.el.dataset.theme = !a.theme || a.theme === 'system' ? (this.#dark.matches ? 'dark' : 'light') : a.theme;
+        el.dataset.theme = !a.theme || a.theme === 'system' ? (this.#dark.matches ? 'dark' : 'light') : a.theme;
         const index = counts[place] ?? 0;
         const sibling = group.querySelectorAll(':scope>:not([inert])').item(index);
-        if (sibling !== card.el) group.insertBefore(card.el, sibling);
-        card.el.hidden = index >= (a.limit ?? 3) && !card.el.contains(this.#root.activeElement);
-        card.pause('hidden', card.el.hidden || !this.isConnected || document.hidden);
+        if (sibling !== el) group.insertBefore(el, sibling);
+        el.hidden = index >= (a.limit ?? 3) && !el.contains(this.#root.activeElement);
+        card.pause('hidden', el.hidden || !this.isConnected || document.hidden);
         // It gets its whole reading time when its turn comes.
-        if (card.el.hidden) card.renew();
+        if (el.hidden) card.renew();
         counts[place] = index + 1;
-        if (!card.el.hidden && this.isConnected && !calm(card.panel)) shown.push([card, place]);
+        if (!el.hidden && this.isConnected && !calm(card.panel)) shown.push([card, place]);
       }
       this.#hold();
       // The height of an updated card starts at the old value, so siblings do not jump.
       if (shot && updated) morph(updated, shot);
       for (const [{ el }] of shown) halt(el);
-      const moves = shown.map(
-        ([card, place]) =>
-          [card, place, before.get(card.el.dataset.id + place), card.el.getBoundingClientRect().top] as const,
-      );
-      for (const [card, place, old, top] of moves) {
+      const tops = shown.map(([{ el }]) => el.getBoundingClientRect().top);
+      for (const [i, [card, place]] of shown.entries()) {
         const { el, panel, doc } = card,
-          a = doc.appearance;
+          a = doc.appearance,
+          top = tops[i] as number,
+          old = before.get(el.dataset.id + place);
         if (old === undefined) {
           if (a?.glow && !card.light) {
             card.light = glow(panel, doc.type, a.accent, el.parentElement);
@@ -666,11 +665,12 @@ function register() {
     }
     #put(id: string, doc: NotificationJSON, route?: Route, live?: Live) {
       const old = this.#items.get(id),
-        state = (live ?? route)?.state,
+        source = live ?? route,
         cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
       if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
         buzz(doc.type);
-      const same = old && state === (old.live ?? old.route)?.state;
+      // Accepted frames that restart the sequence belong to a new run, even in the same state.
+      const same = old && source?.state === (old.live ?? old.route)?.state && (!live || live.seq > (old.live?.seq ?? 0));
       if (same && shape(doc) === shape(old.doc)) {
         const before = this.#where(),
           shot = shoot(old.panel),
@@ -729,8 +729,8 @@ function register() {
         },
         this.#labels,
       );
-      if (route) card.route = route;
-      if (live) card.live = live;
+      card.route = route;
+      card.live = live;
       const before = this.#where(),
         shot = old && shoot(old.panel);
       // An update continues the arrival light where the previous card left it.
