@@ -1,3 +1,4 @@
+import * as tag from './rule-tags.js';
 import schema from './schema.js';
 import { documentText, type Kind, type Flash, type Metadata } from './core.js';
 import { descriptionLength, shorten, titleLength } from './shorten.js';
@@ -57,15 +58,15 @@ export interface NotificationJSON {
 }
 // Generated from the public JSON schema in scripts/schema.mjs.
 type Rule =
-  | ['version']
-  | ['bool']
-  | ['block']
-  | ['text', number, string?]
-  | ['int', number, number]
-  | ['enum', string[]]
-  | ['choice', Rule[]]
-  | ['array', Rule, number]
-  | ['object', { [key: string]: Rule }, string[]];
+  | [typeof tag.VERSION]
+  | [typeof tag.BOOL]
+  | [typeof tag.BLOCK]
+  | [typeof tag.TEXT, number, string?]
+  | [typeof tag.INT, number, number]
+  | [typeof tag.ENUM, string[]]
+  | [typeof tag.CHOICE, Rule[]]
+  | [typeof tag.ARRAY, Rule, number]
+  | [typeof tag.OBJECT, { [key: string]: Rule }, string[]];
 const [root, blockRule] = schema as [Rule, Rule];
 // The standalone build reports the field path. Editors also include the explanation.
 declare const __SONNER_WEB__: boolean;
@@ -74,48 +75,49 @@ function fail(path: string, reason = 'invalid value'): never {
 }
 function check(r: Rule, v: unknown, path: string, depth: number) {
   if (depth > 18) fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'nesting too deep' : undefined);
-  if (r[0] === 'block') r = blockRule;
-  if (r[0] === 'choice') {
+  if (r[0] === tag.BLOCK) r = blockRule;
+  if (r[0] === tag.CHOICE) {
     const candidates = r[1].filter((c) => {
-      if (c[0] === 'enum') return typeof v === 'string';
-      if (c[0] !== 'object' || !v || typeof v !== 'object') return false;
+      if (c[0] === tag.ENUM) return typeof v === 'string';
+      if (c[0] !== tag.OBJECT || !v || typeof v !== 'object') return false;
       const kind = c[1].kind;
       return (
         c[2].every((k) => Object.hasOwn(v, k)) &&
-        (!kind || (kind[0] === 'enum' && kind[1].includes(String((v as Block).kind))))
+        (!kind || (kind[0] === tag.ENUM && kind[1].includes(String((v as Block).kind))))
       );
     });
     if (candidates.length !== 1)
       fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'unknown block or missing required fields' : undefined);
     r = candidates[0] as Rule;
   }
-  if (r[0] === 'version') {
+  if (r[0] === tag.VERSION) {
     if (v !== 1) fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'expected version 1' : undefined);
-  } else if (r[0] === 'object') {
+  } else if (r[0] === tag.OBJECT) {
     if (!v || typeof v !== 'object' || Array.isArray(v)) fail(path);
     for (const name of r[2])
       if (!Object.hasOwn(v, name))
         fail(path + '.' + name, typeof __SONNER_WEB__ === 'undefined' ? 'required' : undefined);
     for (const [k, value] of Object.entries(v)) {
-      if (!Object.hasOwn(r[1], k))
-        fail(path + '.' + k, typeof __SONNER_WEB__ === 'undefined' ? 'unknown field' : undefined);
-      check(r[1][k] as Rule, value, path + '.' + k, depth + 1);
+      const field = path + '.' + k;
+      if (!Object.hasOwn(r[1], k)) fail(field, typeof __SONNER_WEB__ === 'undefined' ? 'unknown field' : undefined);
+      check(r[1][k] as Rule, value, field, depth + 1);
     }
     const x = v as Record<string, unknown>;
-    if (['link', 'share', 'download'].includes(String(x.type)) && !x.url)
-      fail(path + '.url', typeof __SONNER_WEB__ === 'undefined' ? 'required' : undefined);
-    if (x.url && x.type && !['link', 'share', 'download'].includes(String(x.type)))
-      fail(path + '.url', typeof __SONNER_WEB__ === 'undefined' ? 'unexpected for this action' : undefined);
+    if (x.type && ['link', 'share', 'download'].includes(String(x.type)) !== !!x.url)
+      fail(
+        path + '.url',
+        typeof __SONNER_WEB__ === 'undefined' ? (x.url ? 'unexpected for this action' : 'required') : undefined,
+      );
     if (x.type === 'copy' && !x.value)
       fail(path + '.value', typeof __SONNER_WEB__ === 'undefined' ? 'required' : undefined);
-  } else if (r[0] === 'array') {
+  } else if (r[0] === tag.ARRAY) {
     if (!Array.isArray(v) || !v.length || v.length > r[2])
       fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'invalid list length' : undefined);
     for (const [i, entry] of v.entries()) check(r[1], entry, path + '[' + i + ']', depth + 1);
-  } else if (r[0] === 'enum') {
+  } else if (r[0] === tag.ENUM) {
     if (typeof v !== 'string' || !r[1].includes(v))
       fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'expected one of ' + r[1].join(', ') : undefined);
-  } else if (r[0] === 'text') {
+  } else if (r[0] === tag.TEXT) {
     if (typeof v !== 'string' || !v.trim() || [...v].length > r[1] || (r[2] && !new RegExp(r[2]).test(v)))
       fail(
         path,
@@ -144,10 +146,10 @@ function check(r: Rule, v: unknown, path: string, depth: number) {
       )
         fail(path, typeof __SONNER_WEB__ === 'undefined' ? 'use a static SVG with shapes only' : undefined);
     }
-  } else if (r[0] === 'int') {
+  } else if (r[0] === tag.INT) {
     if (typeof v !== 'number' || !Number.isInteger(v) || v < r[1] || v > r[2])
       fail(path, typeof __SONNER_WEB__ === 'undefined' ? `expected a whole number from ${r[1]} to ${r[2]}` : undefined);
-  } else if (r[0] !== 'bool' || typeof v !== 'boolean') fail(path);
+  } else if (r[0] !== tag.BOOL || typeof v !== 'boolean') fail(path);
 }
 export function parseNotification(input: unknown): NotificationJSON {
   const raw = typeof input === 'string' ? input : JSON.stringify(input);

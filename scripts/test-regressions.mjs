@@ -597,10 +597,10 @@ const tests = {
     const texts = await page.evaluate(async () => {
       render(h(Form));
       await sleep(50);
-      change(createFlash('error', 'Enter a name', { id: 'name' }));
+      const first = createFlash('error', 'Enter a name', { id: 'name' });
+      change(first);
       await until(() => cards().length === 1);
-      await sleep(20);
-      change(createFlash('success', 'Ready', { id: 'name' }));
+      change({ ...first, type: 'success', title: 'Ready' });
       await sleep(200);
       return cards().map((el) => el.textContent);
     });
@@ -2457,11 +2457,12 @@ const tests = {
         () => [...document.querySelectorAll('main div')].find((el) => el.shadowRoot)?.shadowRoot,
       );
       const titles = [];
+      const socket = new EventTarget();
+      const stop = window.root.connectSocket(socket);
       const send = async (seq, sentAt, text, done = false) => {
         const notification = text ? card(text) : null;
-        dispatchEvent(
-          new CustomEvent('sonner-ssr:frame', { detail: { id: '7', seq, state: 'a', sentAt, done, notification } }),
-        );
+        const data = JSON.stringify({ id: '7', seq, state: 'a', sentAt, done, notification });
+        socket.dispatchEvent(new MessageEvent('message', { data }));
         // The center loads the card renderer asynchronously, even for an obsolete frame.
         await sleep(30);
         const inbox = root.querySelector('article button')?.firstChild.textContent;
@@ -2477,6 +2478,7 @@ const tests = {
       await send(6, 2100, 'Late result from the first run', true);
       await send(7, 2200, null, true);
       await send(2, 9000, 'Second tick');
+      stop();
       return titles;
     });
     const run = [
@@ -2964,18 +2966,21 @@ const tests = {
         const [first, second] = root.querySelectorAll('details');
         first.open = true;
         await sleep(1000);
-        const seen = [count()];
+        const seen = [cards(root).length];
         const toggle = root.querySelector('.qa-toggle');
         toggle.click();
         second.open = true;
         first.open = false;
         await sleep(1000);
-        seen.push(count());
+        seen.push(cards(root).length);
         toggle.click();
-        await sleep(1200);
+        // Check expiration separately from removal. WebKit can delay the exit animation under load.
+        await until(() => !cards(root).length);
+        seen.push(cards(root).length);
+        await until(() => !count());
         return [...seen, count()];
       }, kind);
-      assert.deepEqual(result, [1, 1, 0], kind);
+      assert.deepEqual(result, [1, 1, 0, 0], kind);
     }
   },
   async 'a solid button can be read in a card without a design'(page) {
@@ -3415,10 +3420,10 @@ const tests = {
         },
         respond: async () => {},
       });
-      const frame = (seq, state, value) => {
+      const frame = (seq, state, value, sentAt = seq * 100) => {
         const notification = structuredClone(flow.states[state].notification);
         if (value) notification.content.push({ kind: 'progress', value });
-        receive({ id: 'job', seq, state, notification, sentAt: Date.now(), done: false });
+        receive({ id: 'job', seq, state, notification, sentAt, done: false });
       };
       frame(1, 'running', 10);
       const root = el.shadowRoot,
@@ -3432,12 +3437,18 @@ const tests = {
       field.focus();
       frame(4, 'review');
       out.push(root.activeElement === field, root.querySelector('textarea,input').value);
+      // Reusing this id and step must not submit answers from another run.
+      frame(1, 'review', undefined, 1000);
+      frame(5, 'running', 90);
+      const fresh = root.querySelector('textarea,input');
+      out.push(fresh !== field, fresh?.value);
+      fresh?.focus();
       // The next step has other controls, and starts at its title.
-      frame(5, 'running', 5);
+      frame(2, 'running', 5, 1100);
       out.push(root.querySelector('h3') === heading, root.activeElement === heading);
       return out;
     });
-    assert.deepEqual(result, [true, 20, '20%', true, 'typed', true, true]);
+    assert.deepEqual(result, [true, 20, '20%', true, 'typed', true, '', true, true]);
   },
   async 'hiding a task keeps the focus in the workspace'(page) {
     const inside = await page.evaluate(async () => {
@@ -3900,6 +3911,23 @@ const tests = {
       return [after, titles()];
     });
     assert.deepEqual(result, [['done'], []]);
+  },
+  async 'a restarted Web Component task rejects old results and dismissals'(page) {
+    const result = await page.evaluate(() => {
+      const web = host();
+      const send = (seq, sentAt, text, done) =>
+        web.receive({ id: 'report', seq, sentAt, state: 'task', done, notification: text && card(text) });
+      return [
+        send(5, 1000, 'Complete', true),
+        send(1, 2000, 'Another run', false),
+        send(6, 1100, 'Late', true),
+        send(7, 1200, null, true),
+        send(2, 2000, 'Working', false),
+        send(2, 2000, 'Repeat', false),
+        web.shadowRoot.textContent.includes('Working'),
+      ];
+    });
+    assert.deepEqual(result, [true, true, false, false, true, false, true]);
   },
   async 'the Web Component refuses a stale frame from before it was in the page'(page) {
     const result = await page.evaluate(async () => {
@@ -4975,7 +5003,7 @@ const tests = {
       ['Invalid update', 'finished'],
     );
   },
-  async 'a finger closes a card of the Web Component as in React'(page) {
+  async 'a finger closes a card of the Web Component as in React'() {
     if (!touchable) return;
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 700 } });
     const phone = await context.newPage();

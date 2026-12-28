@@ -30,7 +30,7 @@ function address(value: Identity) {
   const user = recipientKey(value.userId);
   // Without this, a tenant that is missing by mistake would reach the user of the same id without a tenant.
   if ('tenantId' in value && value.tenantId === undefined)
-    throw TypeError('tenantId is undefined. Leave it out if the application has no tenants');
+    throw TypeError('Omit tenantId instead of passing undefined');
   return value.tenantId === undefined ? 'u:' + user : 't:' + JSON.stringify([recipientKey(value.tenantId), user]);
 }
 let explained = false;

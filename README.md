@@ -603,7 +603,7 @@ A strict content security policy needs no option. When `style-src` refuses the `
 
 ## Compatibility
 
-The main test suite uses Node 24, TypeScript 7.0.2, Next.js 16.5.3 App Router and React 19.3.1. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. Another check installs the package in new applications with Next.js 15.0, 15.5 and 16, under a strict content security policy. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
+The main test suite uses Node 24, TypeScript 7.1.2, Next.js 16.5.3 App Router and React 19.3.1. See [CI](https://github.com/tonysantana1492/sonner-ssr/actions) for browser results per commit. Another check installs the package in new applications with Next.js 15.0, 15.5 and 16, under a strict content security policy. The demo exercises Node Server Actions and a separate Edge route handler for session writes. Next.js 16.5 flags its Edge runtime as deprecated. Prefer the default Node runtime for new projects. Hosted deployments, other versions and other Edge providers require separate validation.
 
 Coming from 2.5.1 or older? The [changelog](https://github.com/tonysantana1492/sonner-ssr/blob/main/CHANGELOG.md) has a table with the old names and their replacements. `npx sonner-ssr@2.6.0 doctor` lists the old imports and components in your project, and the type check finds the rest.
 

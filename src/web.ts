@@ -7,8 +7,9 @@ import {
   type JsonAction,
 } from './json.js';
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
+import { frameHistory } from './history.js';
 import { openStream } from './stream.js';
-import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
+import { liveURL, openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
 import { media, news } from './media.js';
 import { execute, ink, paths, shapes, tall } from './primitives.mjs';
@@ -423,7 +424,7 @@ function register() {
     #style = node('style', '', css);
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
-    #seen = new Map<string, { seq: number; closed?: string }>();
+    #seen = frameHistory();
     // The stacks that the mouse is over and that a finger holds.
     #hover: HTMLElement | undefined;
     #press: HTMLElement | undefined;
@@ -431,6 +432,11 @@ function register() {
     #outside = (e: Event) => {
       if (!e.composedPath().includes(this)) this.#back = null;
     };
+    #listen(method: 'addEventListener' | 'removeEventListener') {
+      for (const query of [this.#mobile, this.#dark]) query[method]('change', this.#update);
+      document[method]('visibilitychange', this.#update);
+      document[method]('pointerdown', this.#outside, true);
+    }
     #release = () => {
       this.#press = undefined;
       for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
@@ -490,9 +496,7 @@ function register() {
           Reflect.deleteProperty(this, key);
           this.#try(() => Reflect.set(this, key, value));
         }
-      for (const query of [this.#mobile, this.#dark]) query.addEventListener('change', this.#update);
-      document.addEventListener('visibilitychange', this.#update);
-      document.addEventListener('pointerdown', this.#outside, true);
+      this.#listen('addEventListener');
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
       if (!this.#stream) this.#try(() => this.#connect());
@@ -504,13 +508,11 @@ function register() {
       });
     }
     #stop() {
-      for (const query of [this.#mobile, this.#dark]) query.removeEventListener('change', this.#update);
-      document.removeEventListener('visibilitychange', this.#update);
-      document.removeEventListener('pointerdown', this.#outside, true);
+      this.#listen('removeEventListener');
       this.#disconnect();
       this.#hover = undefined;
       this.#release();
-      this.#seen.clear();
+      this.#seen = frameHistory();
       // Back in the page, the element shows its document again.
       const value = this.#value;
       this.dismiss();
@@ -775,7 +777,7 @@ function register() {
       for (const [key, c] of this.#items)
         if (id === undefined || key === id) {
           focused ||= c.el.contains(this.#root.activeElement);
-          const last = this.#seen.get(key);
+          const last = this.#seen.active.get(key);
           if (last && c.live && !expired) last.closed = c.live.state;
           c.destroy();
           this.#leave(c, x);
@@ -824,18 +826,12 @@ function register() {
       }
       const frame = parseFrame(data);
 
-      const { id, seq, notification, state } = frame,
-        last = this.#seen.get(id),
-        entry: { seq: number; closed?: string } = { seq };
-      if (last && seq <= last.seq) return false;
-      // A closed card returns with the next state or the result, not with the next tick.
-      if (notification && !frame.done && last?.closed === state) entry.closed = state;
-      else if (notification) this.#put(id, notification, undefined, { seq, url, state, done: frame.done });
-      else this.dismiss(id);
-      if (url && frame.done && !this.realtime) this.#stream?.();
-      this.#seen.delete(id);
-      this.#seen.set(id, entry);
-      if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
+      const { id, seq, notification, state, done } = frame;
+      const entry = this.#seen.accept(frame);
+      if (!entry) return false;
+      if (!notification) this.dismiss(id);
+      else if (!entry.closed) this.#put(id, notification, undefined, { seq, url, state, done });
+      if (url && done && !this.realtime) this.#stream?.();
       return true;
     }
     #disconnect() {
@@ -847,7 +843,7 @@ function register() {
       const again = this.#stream;
       this.#disconnect();
       const reset = (keep?: boolean) => {
-        this.#seen.clear();
+        this.#seen = frameHistory();
         for (const [id, { live }] of this.#items) if (live?.url && !(keep && live.done)) this.dismiss(id);
       };
       // Another job does not take the result of the last one away. Another person takes everything.
@@ -855,18 +851,10 @@ function register() {
       if (!this.src && !this.realtime) return;
       // A bad address is one error, not one more each time that something asks for the stream.
       this.#stream = () => {};
-      const url = new URL(this.src || defaultRealtimeUrl, location.href);
-      if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password)
-        throw Error('Expected same-origin live URL');
+      const url = liveURL(this.src || defaultRealtimeUrl);
       const handlers = {
         reset: () => reset(),
-        message: (data: string) => {
-          try {
-            this.#receive(data, url.href);
-          } catch (error) {
-            this.#emit('error', error);
-          }
-        },
+        message: (data: string) => this.#try(() => this.#receive(data, url.href)),
         error: () => this.#emit('error', Error('Live stream disconnected')),
       };
       this.#stream = this.realtime

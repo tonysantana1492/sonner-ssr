@@ -82,8 +82,8 @@ export function useFlash(
   const last = useRef<Flash | null>(null);
   useEffect(() => {
     if (!flash || flash === last.current) return;
-    // Two results can share an id, and the second one updates the first.
-    receive(flash, settings, dedupeMs, undefined, flash.id + ':' + flash.issuedAt, flash.issuedAt);
+    // Distinct results can share both a toast id and a millisecond.
+    receive(flash, settings, dedupeMs, undefined, JSON.stringify(flash), flash.issuedAt);
     last.current = flash;
   });
 }

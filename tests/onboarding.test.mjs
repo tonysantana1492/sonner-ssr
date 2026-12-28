@@ -821,7 +821,7 @@ test('realtime init never writes the property twice, whatever comes before it', 
     'icons={{ success: <Check /> }} realtime',
     'containerAriaLabel="a > b" realtime',
     'gap={wide > 3 ? 1 : 2} realtime',
-    "icons={{ info: <b>don't</b> }} realtime={{ sessionKey: `a>${key}` }}",
+    `icons={{ info: <b>don't</b> }} realtime={{ sessionKey: \`a>\${key}\` }}`,
   ]) {
     const layout = page('sonner-ssr/next').replace('<Toaster />', '<Toaster ' + props + ' />');
     const app = project(t, layout);
@@ -985,7 +985,7 @@ test('the secret is the one that Next.js reads', (t) => {
     ['SONNER_SSR_SECRET: ' + long, 0],
     ['SONNER_SSR_SECRET="' + long + '" # mine', 0],
     ['SONNER_SSR_SECRET=$OTHER_VERY_LONG_VARIABLE_NAME_THAT_IS_MISSING', 1],
-    ['OTHER=' + long + '\nSONNER_SSR_SECRET=${OTHER}', 0],
+    [`OTHER=${long}\nSONNER_SSR_SECRET=\${OTHER}`, 0],
     ["export SONNER_SSR_SECRET='" + long + "'", 0],
   ]) {
     const app = project(t, nextToaster, { 'app/page.tsx': emptyPage, '.env.local': text + '\n' });

@@ -1,5 +1,6 @@
 import { agentFlow, parseAgent, validateAnswers, type Answers, type AgentDesign } from './agent.js';
 import { parseFrame, actions, type Frame, validId } from './flow.js';
+import { stale } from './history.js';
 import { openStream } from './stream.js';
 import { notificationTitle, type NotificationJSON } from './json.js';
 import { notifyInbox, mountInbox } from './inbox.js';
@@ -138,7 +139,9 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     const f = parseFrame(raw);
     if (('id' in options && options.id && options.id !== f.id) || (current && current.id !== f.id))
       throw Error('Unexpected job');
-    if (current && current.seq >= f.seq) return;
+    if (current && stale(current, f.seq, f.sentAt)) return;
+    // A new run may use the same form. Its fields must not keep the previous answers.
+    if (current && f.seq <= current.seq) drawn = '';
     const node = flow.states[f.state];
     if (!node) throw Error('Unknown step');
     current = f;

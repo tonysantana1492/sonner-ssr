@@ -15,6 +15,8 @@ entries.push([
 ]);
 if (process.env.LEGACY_ENTRY && existsSync(process.env.LEGACY_ENTRY))
   entries.push([process.env.LEGACY_ENTRY, 'legacy']);
+// Report all overages together so the first failure does not hide another entry.
+const overages = [];
 for (const [file, name] of entries) {
   const result = await build({
     splitting: true,
@@ -34,7 +36,7 @@ for (const [file, name] of entries) {
     assert(!sources.includes('dist/cards.js'), name + ' has the code of the cards in its first download');
   if (lazy.gzip) console.log(name, 'on demand', lazy.gzip, 'gzip');
   // JSON cards with their styles, and the realtime connection.
-  assert(lazy.gzip <= 20500, 'code on demand exceeded budget');
+  if (lazy.gzip > 20500) overages.push(`${name} on demand exceeds 20500 gzip bytes by ${lazy.gzip - 20500}`);
   const { bytes, gzip } = initial;
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
@@ -51,9 +53,9 @@ for (const [file, name] of entries) {
   if (name === 'toaster') {
     const cards = added('dist/cards.js').gzip;
     console.log('the first card adds', cards, 'gzip');
-    assert(cards > 0 && cards <= 17950, 'cards exceed the budget on demand');
+    if (cards <= 0 || cards > 17950) overages.push(`cards must be 1–17950 gzip bytes, got ${cards}`);
   }
-  if (name !== 'legacy') assert(gzip <= budget, name + ' exceeds gzip budget of ' + budget);
+  if (name !== 'legacy' && gzip > budget) overages.push(`${name} exceeds ${budget} gzip bytes by ${gzip - budget}`);
 }
 
 // Everything a page with cards and live updates downloads in the end.
@@ -91,7 +93,8 @@ console.log(
   'Brotli',
 );
 // Standalone web.js includes replay, revocation and cross-tab sharing.
-assert(br <= 16750, 'web exceeds Brotli budget');
+if (br > 16750) overages.push(`web exceeds 16750 Brotli bytes by ${br - 16750}`);
+assert.equal(overages.length, 0, overages.join('\n'));
 
 // Keep the comparison on identical public imports, bundler options and external peers.
 if (process.env.SONNER_REFERENCE_ENTRY) {

@@ -52,6 +52,7 @@ function measure(panel: HTMLElement) {
     // Containers follow their children. A closed section has nothing to carry over.
     if (/row|column|expandable|spacer/.test(kind) || !r.width || el.closest('.fold[inert]')) continue;
     count[kind] = (count[kind] ?? 0) + 1;
+    const meter = el.querySelector('progress');
     parts.set(kind + count[kind], {
       el,
       x: (r.left - base.left) / k,
@@ -63,8 +64,8 @@ function measure(panel: HTMLElement) {
         el.querySelector('img')?.src ??
         el.querySelector<HTMLElement>('.json-icon')?.style.webkitMask ??
         el.querySelector('path')?.getAttribute('d') + (el.textContent as string).replace(/\d+/g, '0'),
-      value: el.querySelector('progress')?.value,
-      flow: el.querySelector('progress')?.getAnimations?.()[0]?.startTime,
+      value: meter?.value,
+      flow: meter?.getAnimations?.()[0]?.startTime,
     });
   }
   return parts;

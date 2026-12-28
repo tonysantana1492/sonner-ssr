@@ -1,3 +1,4 @@
+import { frameHistory } from './history.js';
 import { emit } from './emit.js';
 import { asFlash, showCard } from './cards.js';
 import { toast } from './renderer.js';
@@ -14,26 +15,22 @@ export function createLiveReceiver(options: LiveOptions = {}) {
   return (input: unknown) => receive(parseFrame(input));
 }
 export function frameReceiver(options: LiveOptions) {
-  const seen = new Map<string, { seq: number; closed?: string }>();
+  const seen = frameHistory();
   return (f: Frame) => {
-    const last = seen.get(f.id);
-    if (last && f.seq <= last.seq) {
+    const entry = seen.accept(f);
+    if (!entry) {
       emit('diagnostic', 'Ignored stale update ' + f.id + ' #' + f.seq);
       return false;
     }
     const { notification: doc, id, seq } = f;
-    const entry: { seq: number; closed?: string } = { seq };
-    // Someone closed this card. It returns with the next state or the result, not with the next tick.
-    if (doc && !f.done && last?.closed === f.state) entry.closed = f.state;
-    else if (doc) {
+    if (doc && !entry.closed) {
       const event = asFlash(doc, id);
       showCard(doc, {
         event,
         instanceKey: id + ':' + f.state,
         running: !f.done,
         onClose: () => {
-          const now = seen.get(id);
-          if (now) now.closed = f.state;
+          if (!f.done) entry.closed = f.state;
         },
         simulate: (a) => {
           if (a.type !== 'custom') return execute(a, event);
@@ -41,11 +38,7 @@ export function frameReceiver(options: LiveOptions) {
           return options.onAction({ id, seq, event: a.value });
         },
       });
-    } else toast.dismiss(id);
-    // The oldest is the one that nobody updates.
-    seen.delete(id);
-    seen.set(id, entry);
-    if (seen.size > 256) seen.delete(seen.keys().next().value ?? id);
+    } else if (!doc) toast.dismiss(id);
     emit('frame', f);
     options.onFrame?.(f);
     return true;
