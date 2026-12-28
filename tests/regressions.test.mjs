@@ -588,4 +588,14 @@ test('Web Push refuses a fallback page that cannot fit even without the body', a
   await webPush(client, {}, 'https://example.com/' + 'é'.repeat(300))(doc);
   assert.equal(sent.length, 1);
   assert.ok(Buffer.byteLength(sent[0]) <= 3993);
+
+  // If the page and title fit exactly, omit the body, even the ellipsis.
+  const base = 'https://example.com/';
+  await webPush(client, {}, base)({ ...doc, body: '' });
+  const exact = base + 'a'.repeat(3993 - Buffer.byteLength(sent.pop()));
+  await webPush(client, {}, exact)(doc);
+  const last = sent.pop();
+  assert.equal(Buffer.byteLength(last), 3993);
+  assert.equal(JSON.parse(last).notification.body, '');
+  assert.throws(() => webPush(client, {}, exact + 'a')(doc), RangeError);
 });

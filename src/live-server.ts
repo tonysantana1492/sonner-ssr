@@ -109,7 +109,7 @@ export function createJob(
       try {
         run();
       } catch (error) {
-        // The action moved the job to a state where this update no longer applies.
+        // Ignore obsolete transitions, but never a TypeError thrown by the store.
         if (error === unsaved || !(error instanceof TypeError)) failures.push(error);
       }
     }

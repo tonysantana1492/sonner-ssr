@@ -77,10 +77,11 @@
   min-width: 0;
   transform: translateY(calc(var(--dir, 1) * var(--y, 0px)));
   z-index: calc(100 - var(--depth));
+  /* The back cards follow the measured height of the front card on every resize.
+     Transitioning that measurement again makes Firefox flash before the first fade. */
   transition:
     transform 0.4s,
-    opacity 0.4s,
-    height 0.4s;
+    opacity 0.4s;
 
   margin: 0;
   box-sizing: border-box;
@@ -324,7 +325,7 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
   z-index: -1;
 }
 .ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] {
-  overflow: clip;
+  overflow: hidden;
   height: var(--front);
   transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
   pointer-events: none;

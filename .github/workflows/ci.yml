@@ -21,8 +21,10 @@ jobs:
       - name: Check renderer motion in Firefox
         run: BROWSER=firefox node scripts/test-motion.mjs
       - name: Check dialog transitions in Firefox
-        if: success() || failure()
-        run: BROWSER=firefox node scripts/test-regressions.mjs 'a toast enters once' 'a light does not run again' 'reading time goes on'
+        run: |
+          BROWSER=firefox node scripts/test-regressions.mjs \
+            'a toast enters once' 'a light does not run again' 'reading time goes on' \
+            'toasts of different heights' 'urgent messages wait' 'the Inbox shows a new run'
 
   checks:
     runs-on: ubuntu-latest

@@ -52,12 +52,13 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
   // A long description can shrink. Metadata and the title must fit even after that.
   function fit(type: Kind, title: string, settings: Options) {
     for (;;) {
+      const event = createFlash(type, title, settings, options.ttl);
       try {
-        flashBytes(createFlash(type, title, settings, options.ttl));
+        flashBytes(event);
         return settings;
       } catch (e) {
-        const letters = Array.from(settings.description ?? '');
-        if (!(e instanceof RangeError) || e.message !== 'Flash payload too large' || letters.length < 20) throw e;
+        const letters = Array.from(event.description ?? '');
+        if (!(e instanceof RangeError) || letters.length < 20) throw e;
         settings = { ...settings, description: shorter(letters) };
       }
     }
@@ -67,7 +68,14 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
     async (title: string, { redirect: path, ...settings }: SendOptions = {}) => {
       if (path !== undefined) destination(path);
       const target = transport();
-      const result = await target.write(await cookies(), type, title, settings.description ? fit(type, title, settings) : settings);
+      const jar = await cookies();
+      let result;
+      try {
+        result = await target.write(jar, type, title, settings);
+      } catch (e) {
+        if (!settings.description || !(e instanceof RangeError) || e.message !== 'Flash payload too large') throw e;
+        result = await target.write(jar, type, title, fit(type, title, settings));
+      }
       if (path !== undefined) redirect(path);
       return result;
     };

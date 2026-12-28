@@ -461,7 +461,13 @@ export async function sendSavedMessage(cookieJar: Writer) {
 | Another part of your server has news for a person | `notify` from your `sonner.config` |
 | It must arrive exactly once | A durable queue of your own. This package does not promise it |
 
-On the server, `toast.promise(saveProfile(), { success: 'Saved', error: 'Could not save', redirect: '/profile' })` runs the operation, sends the message that fits and returns the result. When it fails, it sends the error message and throws again, so catch the failures you expect in your action. Paths of `redirect` are local and start with one slash.
+On the server, pass a function to `toast.promise` so it can check the redirect, cookie lifetime and size of both messages before the operation starts. Passing an already running promise cannot delay that work.
+
+```ts
+await toast.promise(() => saveProfile(), { success: 'Saved', error: 'Could not save', redirect: '/profile' })
+```
+
+On success it returns the result or redirects to a local path starting with one slash. If the operation throws, it sends the error message and rethrows the original error. Catch the failures you expect in your action. If writing the cookie throws after the operation, the server logs the delivery error and preserves the outcome and any successful redirect.
 
 ### A form that stays on the page
 

@@ -1036,8 +1036,8 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
               // transition makes the cards overlap until that transition catches up.
               const offset = y + 'px';
               if (resize && card.style.getPropertyValue('--y') !== offset) {
-                // Its height keeps its own transition. A jump here is an error in Safari.
-                card.style.transitionProperty = 'height, opacity';
+                // Keep the entrance fade running while snapping to the measured offset.
+                card.style.transitionProperty = 'opacity';
                 card.style.setProperty('--y', offset);
                 void card.offsetHeight;
                 card.style.transitionProperty = '';

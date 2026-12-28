@@ -1522,20 +1522,7 @@ const tests = {
         if (at >= 0) throw Error(JSON.stringify({ wait, expand, update, at, frames: frames.slice(at - 2, at + 3) }));
         return moved;
       };
-      try {
-        return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
-      } catch (error) {
-        const results = {};
-        const sheet = document.createElement('style');
-        document.head.append(sheet);
-        for (const rule of ['overflow:visible','height:auto','height:54px','transform:none','pointer-events:auto',
-          'transition:opacity .4s','transition:transform .4s,opacity .4s','transition-delay:1ms','animation:ssr-fade .4s both',
-          'will-change:opacity','contain:paint','visibility:visible','--front:54px','--y:0px']) {
-          sheet.textContent = '@keyframes ssr-fade{from{opacity:0}} .ssr-native>li[data-back=true]{'+rule+' !important}';
-          try {results[rule] = await run(150)} catch (e) { results[rule] = e.message.slice(0,130); }
-        }
-        throw Error(error.message+' '+JSON.stringify(results));
-      }
+      return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
     });
     assert.deepEqual(state, Array(4).fill(true));
   },
@@ -2465,8 +2452,10 @@ const tests = {
   },
   async 'the Inbox shows a new run of the same task'(page) {
     const titles = await page.evaluate(async () => {
-      render(h('div', null, h(NotificationCenter), h(NotificationInbox, { scope: 'runs', settings: { ...defaultInbox } })));
-      const root = await until(() => [...document.querySelectorAll('main div')].find((el) => el.shadowRoot)?.shadowRoot);
+      render(h('div', null, h(NotificationCenter), h(NotificationInbox, { scope: 'runs' })));
+      const root = await until(
+        () => [...document.querySelectorAll('main div')].find((el) => el.shadowRoot)?.shadowRoot,
+      );
       const titles = [];
       const send = async (seq, sentAt, text, done = false) => {
         const notification = text ? card(text) : null;
@@ -2490,7 +2479,10 @@ const tests = {
       await send(2, 9000, 'Second tick');
       return titles;
     });
-    const run = ['Exporting', 'Ready', 'Ready', 'Ready', 'Exporting again', 'Exporting again', 'Exporting again', 'Second tick'];
+    const run = [
+      'Exporting', 'Ready', 'Ready', 'Ready',
+      'Exporting again', 'Exporting again', 'Exporting again', 'Second tick',
+    ];
     assert.deepEqual(titles, run.map((text) => [text, text]));
   },
   async 'a result stays when its connection component leaves'(page) {
@@ -5083,6 +5075,7 @@ const only = process.argv.slice(2);
 const touchable = name === 'chromium';
 const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
+  for (const part of only) assert.ok(queue.some(([title]) => title.includes(part)), 'No test matches ' + part);
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
