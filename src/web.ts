@@ -339,10 +339,11 @@ function makeCard(
     if (toggle?.ariaExpanded === 'true') expand?.(false);
     else close();
   };
-  body.onpointerdown = (e) => {
-    from = e;
-  };
-  if (settings.gestures !== false) {
+  if (settings.gestures === false) {
+    body.onpointerdown = (e) => {
+      from = e;
+    };
+  } else {
     let down: PointerEvent | undefined;
     body.onpointerdown = (e) => {
       from = e;
@@ -437,11 +438,13 @@ function register() {
       document[method]('visibilitychange', this.#update);
       document[method]('pointerdown', this.#outside, true);
     }
-    #release = () => {
-      this.#press = undefined;
-      for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
+    #release = () => this.#setPress();
+    #setPress(stack?: HTMLElement) {
+      this.#press = stack;
+      const method = stack ? 'addEventListener' : 'removeEventListener';
+      for (const type of ['pointerup', 'pointercancel', 'blur']) window[method](type, this.#release, true);
       this.#hold();
-    };
+    }
     // Using one card holds the whole stack, so its neighbours do not leave or move meanwhile.
     #hold() {
       for (const { el, pause } of this.#items.values()) {
@@ -594,11 +597,7 @@ function register() {
             this.#hover = e.type === 'pointerenter' && e.pointerType !== 'touch' ? stack : undefined;
             this.#hold();
           };
-          group.onpointerdown = () => {
-            this.#press = stack;
-            for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, this.#release, true);
-            this.#hold();
-          };
+          group.onpointerdown = () => this.#setPress(stack);
           group.part.add('stack');
           this.#root.append(group);
         }
@@ -666,12 +665,14 @@ function register() {
     }
     #put(id: string, doc: NotificationJSON, route?: Route, live?: Live) {
       const old = this.#items.get(id),
-        state = (live ?? route)?.state,
+        previous = old?.live,
         cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
       if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
         buzz(doc.type);
       // Accepted frames that restart the sequence belong to a new run, even in the same state.
-      const same = old && state === (old.live ?? old.route)?.state && (!live || !old.live || live.seq > old.live.seq);
+      const same = old && (live
+        ? previous && live.state === previous.state && live.seq > previous.seq
+        : !previous && route?.state === old.route?.state);
       if (same && shape(doc) === shape(old.doc)) {
         const before = this.#where(),
           shot = shoot(old.panel),
@@ -730,8 +731,8 @@ function register() {
         },
         this.#labels,
       );
-      if (route) card.route = route;
-      if (live) card.live = live;
+      card.route = route;
+      card.live = live;
       const before = this.#where(),
         shot = old && shoot(old.panel);
       // An update continues the arrival light where the previous card left it.
