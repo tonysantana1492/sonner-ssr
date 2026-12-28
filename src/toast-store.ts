@@ -25,10 +25,6 @@ export function publish(next: Item[]) {
   open = next.filter((item) => !item.removed);
   for (const fn of listeners) fn();
 }
-/** Ask every open card for its place again. */
-export function refresh() {
-  publish([...items]);
-}
 export const observers = new Set<(type: Kind | 'dismiss', id: ID) => void>();
 function observe(type: Kind | 'dismiss', id: ID) {
   for (const fn of observers) fn(type, id);

@@ -207,6 +207,10 @@ export interface ToasterProps {
   /** In pixels. 600 by default. */
   mobileBreakpoint?: number | undefined;
 }
+/** Ask every open card for its place again. */
+export function refresh() {
+  publish([...items]);
+}
 type Result = ReactNode | ({ message: ReactNode } & ToastOptions);
 type Message<T> = Result | ((value: T) => Result | Promise<Result>);
 type PromiseOptions<T> = Omit<ToastOptions, 'description'> & {
