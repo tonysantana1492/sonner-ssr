@@ -179,6 +179,12 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       (same ?? buttons[Math.min(at, buttons.length - 1)] ?? search).focus({ preventScroll: true });
     }
   }
+  // An edit in another tab can race with the one-second progress write. Keep the
+  // newer payload, but accept a read edit for an earlier tick of the same run.
+  const words = (title: string) => title.replace(/\d+/g, '0');
+  function tick(old: InboxItem, next: InboxItem) {
+    return old.seq > 0 && next.seq > old.seq && old.active && next.active && words(old.title) === words(next.title);
+  }
   function load(shared = false) {
     const known = new Map(items.map((item) => [item.id, item]));
     if (config.persist)
@@ -190,21 +196,32 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       }
     // Read marks are not proof of activity. A new run can reuse both id and sequence.
     if (shared) {
-      for (const item of items) {
+      let repair = false;
+      items = items.map((item) => {
         const previous = known.get(item.id);
         if (!previous || !stale(previous, item.seq, item.sentAt)) heard.add(item.id);
-      }
+        else if (item.seq && previous.seq && !stale(item, previous.seq, previous.sentAt)) {
+          // The stored list still decides membership. Never resurrect a cleared item.
+          repair = true;
+          return tick(item, previous) ? { ...previous, read: item.read } : previous;
+        }
+        return item;
+      });
+      if (repair) store(true);
     }
     draw();
   }
   let timer: number | undefined;
-  function store(leaving = false) {
+  function defer() {
+    if (config.persist) timer ??= window.setTimeout(() => store(true), 1000);
+  }
+  function store(deferred = false) {
     clearTimeout(timer);
     timer = undefined;
     if (config.persist)
       try {
         // Signing out may have erased the history already. Do not write it back.
-        if (leaving && localStorage.getItem(key) === null) return;
+        if (deferred && localStorage.getItem(key) === null) return;
         localStorage.setItem(key, JSON.stringify(items));
       } catch (e) {
         onError?.(e);
@@ -247,14 +264,13 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     }
     heard.add(entry.id);
     // A progress tick is not news. It keeps the place and the read mark, and is stored at most once a second.
-    const words = (title: string) => title.replace(/\d+/g, '0');
-    if (old && entry.seq > 0 && old.active && entry.active && words(old.title) === words(entry.title)) {
+    if (old && tick(old, entry)) {
       const changed = old.title !== entry.title;
       old.title = entry.title;
       old.seq = entry.seq;
       if (entry.sentAt !== undefined) old.sentAt = entry.sentAt;
       if (changed || first) draw();
-      timer ??= window.setTimeout(() => store(), 1000);
+      defer();
       return;
     }
     items = [entry, ...items.filter((i) => i.id !== entry.id)].slice(0, config.limit);

@@ -35,7 +35,7 @@ function merge(entries: Entry[], entry: Entry) {
   const old = entries.find((x) => x.event.id === entry.event.id);
   if (old && entry.seq !== undefined && old.seq !== undefined) {
     if (stale(old, entry.seq, entry.sentAt)) return entries;
-    if (old.active && entry.active && words(old.event.title) === words(entry.event.title))
+    if (entry.seq > old.seq && old.active && entry.active && words(old.event.title) === words(entry.event.title))
       return entries.map((x) => (x === old ? { ...entry, read: old.read } : x));
   }
   return [entry, ...entries.filter((x) => x !== old)];

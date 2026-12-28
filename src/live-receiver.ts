@@ -14,9 +14,14 @@ export function createLiveReceiver(options: LiveOptions = {}) {
   const receive = frameReceiver(options);
   return (input: unknown) => receive(parseFrame(input));
 }
+// A new connection may be mounted before a previous action has settled.
+let serial = 0;
 export function frameReceiver(options: LiveOptions) {
   const seen = frameHistory();
+  // Positions retire with the bounded history. Retain no notification documents.
+  const runs = new WeakMap<object, number>();
   return (f: Frame) => {
+    const previous = seen.active.get(f.id);
     const entry = seen.accept(f);
     if (!entry) {
       emit('diagnostic', 'Ignored stale update ' + f.id + ' #' + f.seq);
@@ -24,10 +29,13 @@ export function frameReceiver(options: LiveOptions) {
     }
     const { notification: doc, id, seq } = f;
     if (doc && !entry.closed) {
+      // Only an advancing sequence of the same run may inherit pending actions and focus.
+      const run = (previous && seq > previous.seq && runs.get(previous)) || ++serial;
+      runs.set(entry, run);
       const event = asFlash(doc, id);
       showCard(doc, {
         event,
-        instanceKey: id + ':' + f.state,
+        instanceKey: id + ':' + run + ':' + f.state,
         running: !f.done,
         onClose: () => {
           if (!f.done) entry.closed = f.state;
