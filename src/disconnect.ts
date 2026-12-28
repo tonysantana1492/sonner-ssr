@@ -1,8 +1,12 @@
 /** Where `NotificationCenter` keeps its lists. */
 export const kept = 'sonner-ssr:history:';
 export const keptInbox = 'sonner-ssr:inbox:';
+export const keptRows = 'sonner-ssr:inbox-row:';
 export const keptQueue = 'sonner-ssr:pending:';
 export const cancelledQueue = 'sonner-ssr:cancelled:';
+export const queueClaims = 'sonner-ssr:claims:';
+// A receiver can still be loading when the user leaves.
+export let logoutVersion = 0;
 const erase = (storage: () => Storage, prefixes: string[]) => {
   try {
     const store = storage();
@@ -44,6 +48,7 @@ export function watchLogout(clear: () => void) {
  * keeps of their messages: the history of this tab, every `NotificationInbox` and what a queue has not shown yet.
  */
 export function disconnectRealtime() {
+  logoutVersion++;
   window.dispatchEvent(new Event(logout));
   const sender = channel ?? open();
   if (sender) {
@@ -56,5 +61,5 @@ export function disconnectRealtime() {
     } catch {}
   }
   erase(() => sessionStorage, [kept]);
-  erase(() => localStorage, [keptInbox, keptQueue, cancelledQueue]);
+  erase(() => localStorage, [keptInbox, keptRows, keptQueue, cancelledQueue, queueClaims]);
 }

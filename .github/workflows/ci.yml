@@ -49,6 +49,8 @@ jobs:
         run: sh scripts/test-json.sh
       - name: Verify task restarts, ordering and cross-tab recovery in the packed client
         run: node scripts/test-stability.mjs
+      - name: Check logout during loading, concurrent Inbox writes, promises and grouped cards
+        run: node scripts/test-lifecycle.mjs
 
   checks:
     runs-on: ubuntu-latest
@@ -98,6 +100,7 @@ jobs:
           node scripts/test-regressions.mjs
           (cd tests/web && npm ci --ignore-scripts)
           npm run test:web
+          node tests/web/retention.mjs
           pnpm exec playwright install --with-deps webkit
           BROWSER=webkit node scripts/test-motion.mjs
           BROWSER=webkit node scripts/test-regressions.mjs

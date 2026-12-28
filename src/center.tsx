@@ -10,7 +10,7 @@ import { loadCards, type Appearance } from './card-loader.js';
 import type { Frame } from './flow.js';
 import { toast } from './renderer.js';
 const css = `.ssr-center{font:14px system-ui;max-width:360px;padding:12px;border:1px solid #8884;border-radius:14px;max-height:420px;overflow:auto}
-.ssr-center summary{font-weight:600;cursor:pointer;padding:3px 0}
+.ssr-center summary{min-height:24px;box-sizing:border-box;font-weight:600;cursor:pointer;padding:3px 0}
 .ssr-center button,.ssr-center select{border:none;cursor:pointer;background:transparent;color:inherit;text-align:left;padding:9px;border-radius:8px}
 .ssr-center option{background:Canvas;color:CanvasText}
 .ssr-center button:hover{background:#8882}
@@ -26,9 +26,8 @@ type Props = {
   limit?: number;
   labels?: Labels;
 };
-// The id of a card can have a dot, which the id of a plain message cannot.
-const listable = (event?: Flash) =>
-  /^[\w.-]{1,128}$/.test(String(event?.id)) && isFlash({ ...event, id: 'card' }, event?.issuedAt);
+// Deliveries and restored entries use the same ID rules as createFlash.
+const listable = (event?: Flash) => isFlash(event, event?.issuedAt);
 function merge(entries: Entry[], entry: Entry) {
   const old = entries.find((x) => x.event.id === entry.event.id);
   if (old && entry.seq !== undefined && old.seq !== undefined) {

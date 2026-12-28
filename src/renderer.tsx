@@ -11,6 +11,7 @@ import {
   open,
   pending,
   publish,
+  runs,
   send,
   serial,
   subscribe,
@@ -223,8 +224,6 @@ type PromiseOptions<T> = Omit<ToastOptions, 'description'> & {
   signal?: AbortSignal;
   finally?: () => void | Promise<void>;
 };
-// The last promise of each id. An older one says nothing more.
-const runs = new Map<ID, object>();
 function promise<T>(
   operation: PromiseLike<T> | (() => PromiseLike<T>),
   { loading, success, error, description, signal, finally: complete, ...opts }: PromiseOptions<T> = {},
@@ -234,17 +233,18 @@ function promise<T>(
   runs.set(id, run);
   if (loading != null)
     send('loading')(loading, { ...opts, id, description: typeof description === 'function' ? undefined : description });
-  const initial = findToast(id);
-  // Progress sent with the same id, or a closed loading toast, still wait for the result. Any other news wins over it.
-  const replaced = (item = findToast(id)) =>
-    runs.get(id) !== run || (!!item && item !== initial && item.type !== 'loading');
+  const stale = () => runs.get(id) !== run;
+  const release = () => {
+    if (!stale()) runs.delete(id);
+  };
   const abort = () => {
+    if (stale()) return;
+    release();
     const item = findToast(id);
-    if (loading != null && item && !replaced(item)) expire(item);
+    if (loading != null && item) expire(item);
   };
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
-  const stale = () => signal?.aborted || replaced();
   async function finish<V>(kind: 'success' | 'error', message: Message<V>, value: V) {
     if (stale()) return;
     const result = typeof message === 'function' ? await message(value) : message;
@@ -280,7 +280,7 @@ function promise<T>(
       throw reason;
     } finally {
       signal?.removeEventListener('abort', abort);
-      if (runs.get(id) === run) runs.delete(id);
+      release();
       await complete?.();
     }
   })();
