@@ -15,7 +15,7 @@ const svg = {
   description: 'A static SVG with shapes only: no scripts, styles, links, images, text or entities.',
 };
 // The rule of the id of a toast.
-const id = string(64, '^[^\\s\\u0000-\\u001f\\u007f-\\u009f]+$');
+const id = string(64, tag.cardIdPattern);
 const types = choice('link copy share download undo retry accept decline save reply more dismiss custom');
 const icon = {
   oneOf: [{ ...types, enum: [...types.enum, 'none'] }, object({ url }, ['url']), object({ svg }, ['svg'])],

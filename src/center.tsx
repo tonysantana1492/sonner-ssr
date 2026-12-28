@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
+import { cardIdPattern } from './rule-tags.js';
 import { progressTick, stale } from './history.js';
 import { kept } from './disconnect.js';
 import { say, type Labels } from './labels.js';
@@ -26,8 +27,15 @@ type Props = {
   limit?: number;
   labels?: Labels;
 };
-// Deliveries and restored entries use the same ID rules as createFlash.
-const listable = (event?: Flash) => isFlash(event, event?.issuedAt);
+// Cards may use joined emoji in their IDs. Keep the stricter Flash rules for plain messages.
+const cardId = new RegExp(cardIdPattern);
+const cardEntry = (event?: Flash) =>
+  typeof event?.id === 'string' &&
+  event.id.length <= 128 &&
+  [...event.id].length <= 64 &&
+  cardId.test(event.id) &&
+  isFlash({ ...event, id: 'card' }, event.issuedAt);
+const listable = (event?: Flash) => isFlash(event, event?.issuedAt) || cardEntry(event);
 function merge(entries: Entry[], entry: Entry) {
   const old = entries.find((x) => x.event.id === entry.event.id);
   if (old && entry.seq !== undefined && old.seq !== undefined) {

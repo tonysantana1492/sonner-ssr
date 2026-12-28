@@ -16,18 +16,28 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useState } from 'react';
 import { Toaster, NotificationCenter, createFlash, useFlash, toast, disconnectRealtime, createQueue } from 'sonner-ssr';
 import { mountInbox, notifyInbox, clearInbox } from 'sonner-ssr/inbox';
+const settings = location.search === '?burst' ? {title:'Inbox',persist:true,limit:200,groupBy:'none'} : undefined;
+window.delivered = [];
+window.errors = [];
+addEventListener('sonner-ssr:delivered', e => delivered.push(e.detail.id));
 function App() {
   const [flash, send] = useState(null);
   const [url, change] = useState(location.search === '?live' ? '/first' : '');
+  const [scope, switchTo] = useState('team');
   useFlash(flash);
+  useEffect(()=>{window.currentUrl=url},[url]);
+  useEffect(() => {
+    const unmount = mountInbox(document.querySelector('aside'), settings, {scope,onError:e=>errors.push(e.name)});
+    window.account = scope;
+    return unmount;
+  }, [scope]);
   useEffect(() => {
     Object.assign(window, { toast, disconnectRealtime, createQueue, notifyInbox, clearInbox,
-      login: () => change('/second'),
+      login: () => change('/second'), stopLive: () => change(''), switchTo,
       flash: id => send(createFlash('info', 'Record ' + id, {id, duration:Infinity})) });
   }, []);
-  return <><NotificationCenter storageKey="history"/><Toaster closeButton realtime={url && {url}}/></>;
+  return <><NotificationCenter storageKey={scope}/><Toaster key={scope} closeButton realtime={url && {url}}/></>;
 }
-mountInbox(document.querySelector('aside'), undefined, {scope:'team'});
 createRoot(document.querySelector('main')).render(<App/>);
 `,
   },
@@ -41,7 +51,9 @@ createRoot(document.querySelector('main')).render(<App/>);
 });
 const assets = new Map(outputFiles.map((file) => ['/' + basename(file.path), file.contents]));
 const chunk = [...assets.keys()].find((path) => path.startsWith('/realtime-connect-'));
+const cards = [...assets.keys()].find((path) => path.startsWith('/cards-'));
 assert.ok(chunk);
+assert.ok(cards);
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   if (assets.has(path)) {
@@ -69,6 +81,43 @@ const browser = await { chromium, firefox, webkit }[engine].launch();
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
+async function queueFirstCard(page, interrupt, fail = false) {
+  let intercepted = false;
+  await page.route(
+    origin + cards,
+    async (route) => {
+      intercepted = true;
+      await interrupt();
+      if (fail) await route.abort();
+      else await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.evaluate(async () => {
+    window.queue = createQueue({ scope: 'team', persist: true });
+    await queue.send(
+      { type: 'info', id: 'receipt', title: 'Private receipt', behavior: { sticky: true } },
+      { critical: true },
+    );
+  });
+  assert.ok(intercepted);
+}
+async function seedLegacy(page) {
+  await page.evaluate(() => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      id: String(39 - i).padStart(2, '0'),
+      title: 'Record ' + (39 - i),
+      time: 12345678,
+      read: i > 4,
+      active: false,
+      seq: 0,
+      app: '',
+      category: 'Notes',
+      sender: '',
+    }));
+    localStorage.setItem('sonner-ssr:inbox:team', JSON.stringify(rows));
+  });
+}
 async function scenario(name, run) {
   const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
   const errors = [];
@@ -113,6 +162,162 @@ try {
     assert.deepEqual(requests, ['/second']);
     await page.evaluate(() => disconnectRealtime());
     await page.locator('li[data-sonner-toast]').waitFor({ state: 'detached' });
+  });
+  for (const fail of [false, true]) {
+    await scenario('account switch during ' + (fail ? 'failed' : 'successful') + ' card import', async (page) => {
+      await queueFirstCard(
+        page,
+        async () => {
+          await page.evaluate(() => {
+            queue.dispose();
+            toast.dismiss();
+            disconnectRealtime();
+            switchTo('second');
+          });
+          await page.waitForFunction(() => window.account === 'second');
+        },
+        fail,
+      );
+      assert.deepEqual(await page.evaluate(() => delivered), []);
+      assert.equal(await page.locator('article, li[data-sonner-toast], .ssr-center > button').count(), 0);
+      assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
+      assert.deepEqual(
+        await page.evaluate(() => JSON.parse(sessionStorage.getItem('sonner-ssr:history:second') || '[]')),
+        [],
+      );
+    });
+  }
+  await scenario('clear during card import cancels the delivery', async (page) => {
+    await queueFirstCard(page, () => page.evaluate(() => queue.clear()));
+    assert.deepEqual(await page.evaluate(() => delivered), []);
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+  });
+  await scenario('dispose during card import leaves exactly one delivery across navigation', async (page) => {
+    await queueFirstCard(page, () => page.evaluate(() => queue.dispose()));
+    const first = await page.evaluate(() => delivered);
+    await page.reload();
+    await page.waitForFunction(() => !!window.flash);
+    const next = await page.evaluate(async () => {
+      const restored = createQueue({ scope: 'team', persist: true, delay: 60000 });
+      await restored.flush();
+      restored.dispose();
+      return delivered;
+    });
+    assert.deepEqual([...first, ...next], ['receipt']);
+    assert.equal(
+      await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('sonner-ssr:pending:'))),
+      false,
+    );
+  });
+  await scenario('a newer card beats a promise while its code is in flight', async (page) => {
+    await page.route(origin + cards, async (route) => {
+      await page.evaluate(async () => {
+        finish(1);
+        await job;
+      });
+      await route.continue();
+    });
+    await page.evaluate(async () => {
+      const task = Promise.withResolvers();
+      window.finish = task.resolve;
+      window.job = toast.promise(task.promise, { id: 'task', loading: 'Saving', success: 'Obsolete' });
+      await toast.send({ id: 'task', type: 'error', title: 'New result', behavior: { sticky: true } });
+    });
+    await page.locator('li[data-sonner-toast]').getByText('New result', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => delivered), ['task']);
+  });
+  await scenario('stopping realtime leaves a local replacement with the same ID', async (page) => {
+    await page.evaluate(() => login());
+    const list = page.locator('li[data-sonner-toast]');
+    await list.getByText('Connected /second', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      toast.success('Local result', { id: 'job', duration: Infinity, replace: true });
+    });
+    await list.getByText('Local result', { exact: true }).waitFor();
+    await page.evaluate(() => stopLive());
+    await page.waitForFunction(() => window.currentUrl === '');
+    assert.deepEqual(await page.evaluate(() => toast.getToasts().map((t) => t.title)), ['Local result']);
+  });
+  await scenario('card IDs containing joined emoji survive reload in both histories', async (page) => {
+    const ids = ['code😀', 'team👩‍💻', 'user👨‍👩‍👧'];
+    await page.evaluate(async (ids) => {
+      for (const id of ids) await toast.send({ version: 1, id, type: 'info', content: [{ kind: 'title', text: id }] });
+    }, ids);
+    await page.locator('.ssr-center > button').nth(2).waitFor({ state: 'attached' });
+    await page.reload();
+    await page.locator('.ssr-center summary').click();
+    await page.locator('.ssr-center > button').nth(2).waitFor();
+    for (const id of ids) {
+      await page.locator('.ssr-center > button').filter({ hasText: id }).waitFor();
+      await page.locator('article').filter({ hasText: id }).waitFor();
+    }
+  });
+  await scenario('legacy ties preserve order across reload and eviction', async (page) => {
+    await seedLegacy(page);
+    for (let i = 0; i < 2; i++) {
+      await page.reload();
+      await page.locator('article').nth(39).waitFor();
+      assert.match(await page.locator('article').first().textContent(), /^Record 39/);
+    }
+    await page.evaluate(() => notifyInbox({ id: 'new', title: 'Latest' }, 'team'));
+    await page.reload();
+    await page.locator('article').nth(39).waitFor();
+    await page.getByRole('button', { name: 'Mark read Record 39', exact: true }).waitFor();
+    assert.equal(await page.locator('article').filter({ hasText: 'Record 0' }).count(), 0);
+  });
+  await scenario('clearing a partial Inbox migration survives reload', async (page) => {
+    await seedLegacy(page);
+    // Fail after the first two copies, then free the quota. Exercise the actual Clear button.
+    await page.addInitScript(() => {
+      const write = Storage.prototype.setItem;
+      let rows = 0;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith('sonner-ssr:inbox-row:') && ++rows === 3) {
+          Storage.prototype.setItem = write;
+          throw new DOMException('Full', 'QuotaExceededError');
+        }
+        return write.call(this, key, value);
+      };
+    });
+    await page.reload();
+    await page.locator('article').nth(39).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.errors), ['QuotaExceededError']);
+    await page.locator('aside').getByRole('button', { name: 'Clear', exact: true }).click();
+    await page.reload();
+    await page.waitForFunction(() => !!window.flash);
+    assert.equal(await page.locator('article').count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+  });
+  await scenario('a burst reads only changed Inbox rows in the other tab', async (page, tab) => {
+    const other = await tab();
+    const count = 200;
+    await Promise.all(
+      [page, other].map(async (p) => {
+        await p.goto(origin + '/?burst');
+        await p.waitForFunction(() => !!window.flash);
+      }),
+    );
+    await other.evaluate(() => {
+      const get = Storage.prototype.getItem;
+      window.reads = 0;
+      window.writesSeen = 0;
+      Storage.prototype.getItem = function (key) {
+        if (key.startsWith('sonner-ssr:inbox')) window.reads++;
+        return get.call(this, key);
+      };
+      window.addEventListener('storage', (e) => {
+        if (e.key?.startsWith('sonner-ssr:inbox-row:')) window.writesSeen++;
+      });
+    });
+    await page.evaluate((n) => {
+      for (let i = 0; i < n; i++) notifyInbox({ id: String(i), title: 'Batch ' + i }, 'team');
+    }, count);
+    await other.waitForFunction((n) => window.writesSeen === n, count, { timeout: 30000 });
+    await other
+      .locator('article')
+      .nth(count - 1)
+      .waitFor({ timeout: 30000 });
+    assert.ok((await other.evaluate(() => window.reads)) <= count * 2);
   });
   await scenario('concurrent Inbox writers and reload', async (page, tab) => {
     const pages = [page, await tab()];

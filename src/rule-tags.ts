@@ -8,3 +8,4 @@ export const ENUM = 5;
 export const CHOICE = 6;
 export const ARRAY = 7;
 export const OBJECT = 8;
+export const cardIdPattern = '^[^\\s\\u0000-\\u001f\\u007f-\\u009f]+$';

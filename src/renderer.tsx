@@ -229,26 +229,28 @@ function promise<T>(
   { loading, success, error, description, signal, finally: complete, ...opts }: PromiseOptions<T> = {},
 ) {
   const id = named(opts.id);
-  const run = {};
-  runs.set(id, run);
+  const stale = () => runs.get(id) !== release;
+  // Replacing a run detaches its listener without closing the replacement.
+  const release = (close?: Event | true) => {
+    if (stale()) return;
+    signal?.removeEventListener('abort', release);
+    runs.delete(id);
+    if (close && loading != null) {
+      const item = findToast(id);
+      if (item) expire(item);
+    }
+  };
+  runs.get(id)?.();
+  pending.delete(id);
+  runs.set(id, release);
+  signal?.addEventListener('abort', release);
   if (loading != null)
     send('loading')(loading, { ...opts, id, description: typeof description === 'function' ? undefined : description });
-  const stale = () => runs.get(id) !== run;
-  const release = () => {
-    if (!stale()) runs.delete(id);
-  };
-  const abort = () => {
-    if (stale()) return;
-    release();
-    const item = findToast(id);
-    if (loading != null && item) expire(item);
-  };
-  signal?.addEventListener('abort', abort, { once: true });
-  if (signal?.aborted) abort();
+  if (signal?.aborted) release(true);
   async function finish<V>(kind: 'success' | 'error', message: Message<V>, value: V) {
     if (stale()) return;
     const result = typeof message === 'function' ? await message(value) : message;
-    if (result == null) return abort();
+    if (result == null) return release(true);
     const detail = typeof description === 'function' ? await description(value) : description;
     if (stale()) return;
     // Any other object is a set of options without a title. React would throw on it, and the page would go.
@@ -264,9 +266,8 @@ function promise<T>(
       const value = await (typeof operation === 'function' ? operation() : operation);
       settled = true;
       const problem = failed(value);
-      if (isValidElement(value)) await finish('success', value, value);
-      else if (problem) await finish('error', error, problem);
-      else await finish('success', success, value);
+      if (problem) await finish('error', error, problem);
+      else await finish('success', isValidElement(value) ? value : success, value);
       return value;
     } catch (reason) {
       // The operation went well and the function that writes its message did not. Nobody else reports it.
@@ -275,11 +276,10 @@ function promise<T>(
         await finish('error', error, reason);
       } catch (e) {
         console.error(e);
-        abort();
+        release(true);
       }
       throw reason;
     } finally {
-      signal?.removeEventListener('abort', abort);
       release();
       await complete?.();
     }
@@ -303,6 +303,8 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
   /** Show a card, or update the one with its id. Its code loads the first time. Rejects when the card is not valid. */
   async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
     const id = named(card.id);
+    // Reserve the ID before loading the first card. A late promise must not cancel this request.
+    runs.get(id)?.();
     const turn = {};
     pending.set(id, turn);
     let failure: unknown;

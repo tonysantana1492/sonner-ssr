@@ -1,36 +1,21 @@
-import { createLiveReceiver } from './live-receiver.js';
+import { frameReceiver } from './live-receiver.js';
+import { parseFrame } from './flow.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
-import { dismiss, findToast } from './toast-store.js';
+import { expire, open } from './toast-store.js';
 
 export function connectRealtime(url = defaultRealtimeUrl, onError?: (error: unknown) => void, sessionKey?: string) {
-  const ids = new Set<string>();
-  function receiver() {
-    return createLiveReceiver({
-      onFrame(frame) {
-        if (!frame.notification) {
-          ids.delete(frame.id);
-          return;
-        }
-        ids.add(frame.id);
-        // Forget the cards that already left. The renderer limits those that are open.
-        if (ids.size > 256) {
-          for (const id of ids) if (!findToast(id)) ids.delete(id);
-        }
-      },
-    });
-  }
-  let receive = receiver();
+  const owned = new WeakSet<object>();
+  let receive = frameReceiver({}, owned, true);
   function reset() {
-    for (const id of ids) dismiss(id);
-    ids.clear();
-    receive = receiver();
+    for (const item of open) if (owned.has(item)) expire(item);
+    receive = frameReceiver({}, owned, true);
   }
   const stop = openRealtime(
     url,
     {
       message(data) {
         try {
-          receive(data);
+          receive(parseFrame(data));
         } catch (e) {
           onError?.(e);
         }
