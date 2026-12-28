@@ -240,7 +240,15 @@ try {
     const before = (await flow(page))[2];
     await call(page, name, 'tick', doc('order', 'info', 'Uploading', progress(43)));
     await settle(page);
-    assert.equal((await flow(page))[2], before, name + ' does not restart the light on a tick');
+    const [state, repeats, after] = await flow(page);
+    assert.deepEqual([state, repeats], ['running', true], name + ' still animates after a tick');
+    // Firefox can round a startTime assigned to a replacement element by a fraction of a millisecond.
+    // We sought to 1100 ms above, so a restart is well outside this tolerance.
+    const tolerance = type === 'firefox' ? 0.1 : 0;
+    assert.ok(
+      Number.isFinite(before) && Number.isFinite(after) && Math.abs(after - before) <= tolerance,
+      `${name} changed the light's start time from ${before} to ${after} ms`,
+    );
     // Nothing runs once it is full, or when the card says it stopped.
     await call(page, name, 'tick', doc('order', 'info', 'Uploading', progress(100)));
     await settle(page);

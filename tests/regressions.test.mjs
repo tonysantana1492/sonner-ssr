@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJob, live, liveRoutes, redisPublisher } from 'sonner-ssr/realtime';
 import { agentFlow, agentRoutes, agentTemplate, createAgentJob, parseAgent, validateAnswers } from 'sonner-ssr/agent';
-import { flowTemplate, parseFlow, parseFrame, suggestFlow } from 'sonner-ssr/json';
+import { flowTemplate, parseFlow, parseFrame, parseNotification, suggestFlow } from 'sonner-ssr/json';
 import { createNotifier, email, webhook, webPush, payload } from 'sonner-ssr/channels';
 import { createFlash } from '../dist/create-flash.js';
 
@@ -612,4 +612,28 @@ test('a deferred selector propagates its own TypeError just like an immediate on
     job.send('complete');
   }), (e) => e === cause);
   assert.equal(job.snapshot().state, 'success');
+});
+
+test('action URL, copy and icon requirements hold across combinations of optional fields', () => {
+  const visits = ['link', 'share', 'download'];
+  const local = ['copy', 'undo', 'retry', 'accept', 'decline', 'save', 'reply', 'more', 'dismiss', 'custom'];
+  const links = ['/a', 'https://example.org/', 'https://example.org/?a=é'];
+  const icons = [undefined, 'none', 'undo', { url: '/a' }, { svg: '<svg />' }];
+  for (const type of [...visits, ...local, 'none', undefined, 0, {}, null]) {
+    for (const url of [undefined, ...links, '', false, null, 'foo']) {
+      const validURL = visits.includes(type) ? links.includes(url) : local.includes(type) && url === undefined;
+      for (const value of [undefined, 1, false, null, '', ' ', 'Name']) {
+        const validValue = value === 'Name' || (value === undefined && type !== 'copy');
+        for (const icon of [...icons, {}, 3]) {
+          const item = { type, url, label: 'Do', value, icon };
+          const doc = message('Ready', { kind: 'actions', items: [item] });
+          if (validURL && validValue && icons.includes(icon)) {
+            assert.deepEqual(parseNotification(doc), JSON.parse(JSON.stringify(doc)));
+          } else {
+            assert.throws(() => parseNotification(doc), TypeError, JSON.stringify(item));
+          }
+        }
+      }
+    }
+  }
 });
