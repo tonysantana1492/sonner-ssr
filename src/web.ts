@@ -670,7 +670,8 @@ function register() {
         cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
       if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
         buzz(doc.type);
-      const same = old && state === (old.live ?? old.route)?.state;
+      // Accepted frames that restart the sequence belong to a new run, even in the same state.
+      const same = old && state === (old.live ?? old.route)?.state && (!live || !old.live || live.seq > old.live.seq);
       if (same && shape(doc) === shape(old.doc)) {
         const before = this.#where(),
           shot = shoot(old.panel),

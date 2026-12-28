@@ -1,3 +1,4 @@
+import { stale } from './history.js';
 import type { Frame } from './flow.js';
 
 type Cleanup = () => void | Promise<void>;
@@ -51,8 +52,11 @@ function replay({ rows, base }: Journal, listener: Listener, resume?: Resume) {
   const latest = new Map<string, Entry>();
   for (const row of rows.slice(index + 1)) {
     const id = row.frame?.id ?? row.cursor;
+    // Advance in journal order even when a late result belongs to an older run.
+    const previous = latest.get(id)?.frame;
+    const frame = previous && row.frame && stale(previous, row.frame.seq, row.frame.sentAt) ? previous : row.frame;
     latest.delete(id);
-    latest.set(id, row);
+    latest.set(id, { frame, cursor: row.cursor });
   }
   for (const row of latest.values()) listener(row.frame, row.cursor);
   return tail;

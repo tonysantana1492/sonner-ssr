@@ -11,7 +11,7 @@ import {
   type NotificationJSON,
 } from './json.js';
 import { toast } from './renderer.js';
-import { keptQueue } from './disconnect.js';
+import { keptQueue, watchLogout } from './disconnect.js';
 import type { payload } from './channels.js';
 
 /** A channel of createNotifier that only adds the message to the history of the page. */
@@ -94,18 +94,27 @@ export function createQueue({
   }
   const prefix = keptQueue + JSON.stringify(scope) + ':';
   const storedEntries = new Map<string, string>();
+  // Compare on every attempt. A different tab may have replaced the group since clear().
+  function eraseCopy(id: string, raw: string, attempt = 0) {
+    if (storedEntries.has(id)) return;
+    const k = prefix + id;
+    try {
+      if (localStorage.getItem(k) === raw) localStorage.removeItem(k);
+    } catch (e) {
+      // Retry after the current call first, before a navigation can restore the cancelled entry.
+      if (!attempt) queueMicrotask(() => eraseCopy(id, raw, 1));
+      else if (!disposed && attempt < 6)
+        window.setTimeout(() => eraseCopy(id, raw, attempt + 1), retryMs * 2 ** (attempt - 1));
+      if (!attempt) onError?.(e);
+    }
+  }
   function remove(id: string, entry: Entry) {
     if (pending.get(id) !== entry) return;
     cancel(entry);
     pending.delete(id);
-    const k = prefix + id;
-    if (storedEntries.has(id))
-      try {
-        if (localStorage.getItem(k) === storedEntries.get(id)) localStorage.removeItem(k);
-      } catch (e) {
-        onError?.(e);
-      }
+    const raw = storedEntries.get(id);
     storedEntries.delete(id);
+    if (raw !== undefined) eraseCopy(id, raw);
   }
   function store(id: string, entry: Entry) {
     try {
@@ -299,7 +308,7 @@ export function createQueue({
       unread = new Set();
     }
   }
-  window.addEventListener('sonner-ssr:logout', clear);
+  const unwatch = watchLogout(clear);
   window.addEventListener('online', schedule);
   document.addEventListener('focusout', schedule);
   document.addEventListener('visibilitychange', schedule);
@@ -332,12 +341,13 @@ export function createQueue({
     flush,
     clear,
     dispose() {
+      if (disposed) return;
       disposed = true;
       clearTimeout(restoreTimer);
       clearTimeout(timer);
       for (const entry of retries.keys()) cancel(entry);
       pending.clear();
-      window.removeEventListener('sonner-ssr:logout', clear);
+      unwatch();
       window.removeEventListener('online', schedule);
       document.removeEventListener('focusout', schedule);
       document.removeEventListener('visibilitychange', schedule);

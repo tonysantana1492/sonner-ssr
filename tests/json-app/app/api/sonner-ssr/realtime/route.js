@@ -18,6 +18,18 @@ export async function POST(request) {
   const controller = streams.get(request.cookies.get('recovery-stream')?.value);
   if (!controller) return new Response(null, { status: 404 });
   controller.abort();
+  if (request.nextUrl.searchParams.has('restart')) {
+    const publish = (seq, sentAt, text, done) => notifications.publish('reader', {
+      id: 'report', seq, sentAt, state: done ? 'finished' : 'working', done,
+      notification: {
+        version: 1, type: 'info', behavior: { sticky: true },
+        content: [{ kind: 'title', text }],
+      },
+    });
+    await publish(1, 2000, 'Restart during gap', false);
+    await publish(6, 1100, 'Obsolete during gap', true);
+    return new Response(null, { status: 204 });
+  }
   // Finish during the gap, before the HTTP client can ask for a replay.
   await notifications.publish('reader', {
     id: 'report', seq: 2, sentAt: 2300, state: 'finished', done: true,
