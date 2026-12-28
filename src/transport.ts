@@ -35,6 +35,13 @@ const encode = (v: Uint8Array) =>
 const limit = 6;
 export const publicScope = 'public';
 
+/** @internal Measure the same serialized message before a server action and at delivery. */
+export function flashBytes(event: Flash) {
+  const bytes = utf8.encode(JSON.stringify(event));
+  if (bytes.length > 2300) throw new RangeError('Flash payload too large');
+  return bytes;
+}
+
 /** The cookie suffix identifies one delivery, distinct from the public toast id. */
 export function createTransport({ secret, scope, ttl = 30, secure = true }: Config) {
   if (typeof secret !== 'string' || utf8.encode(secret).length < 32)
@@ -56,9 +63,7 @@ export function createTransport({ secret, scope, ttl = 30, secure = true }: Conf
   async function write(jar: Writer, type: Kind, title: string, options?: Options) {
     const event = createFlash(type, title, options, ttl);
     const name = prefix + mark + crypto.randomUUID();
-    const bytes = utf8.encode(JSON.stringify(event));
-    if (bytes.length > 2300) throw new RangeError('Flash payload too large');
-    const payload = encode(bytes);
+    const payload = encode(flashBytes(event));
     const signature = await crypto.subtle.sign('HMAC', await key, data(name, payload));
     const value = payload + '.' + encode(new Uint8Array(signature));
     const queue = pending(jar);

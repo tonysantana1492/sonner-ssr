@@ -151,6 +151,8 @@ export function webPush<T>(
       max = Math.floor(max * 0.9);
       data = write(shorten(body, max));
     }
+    // The encoded fallback page and title alone can exceed the budget.
+    if (large(data)) throw new RangeError('Web Push payload too large');
     return client.sendNotification(subscription, data);
   });
 }

@@ -1520,11 +1520,14 @@ const tests = {
           .flatMap((after, i) =>
             after.filter((card, n) => [card, frames[i + 1][n]].every((x) => behind(x, frames[i][n]))),
           );
-        return { moved, restarts: restarts.length };
+        const at = frames.findIndex((frame, i) => i > 1 && frame.some((card, n) =>
+          [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n])),
+        ));
+        return { moved, restarts: restarts.length, ...(at >= 0 && { wait, expand, frames: frames.slice(at - 2, at + 3) }) };
       };
       return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
     });
-    assert.deepEqual(state, Array(4).fill({ moved: true, restarts: 0 }));
+    assert.deepEqual(state, Array(4).fill({ moved: true, restarts: 0 }), JSON.stringify(state));
   },
   async 'a light does not run again when its dialog closes, and a queued card still enters'(page) {
     const state = await page.evaluate(async () => {
@@ -2462,9 +2465,11 @@ const tests = {
       await send(4, 1900, 'Late frame');
       await send(5, 2000, 'Repeated frame', true);
       await send(1, 9000, 'Exporting again');
+      await send(6, 2100, 'Late result from the first run', true);
+      await send(2, 9000, 'Second tick');
       return titles;
     });
-    assert.deepEqual(titles, ['Exporting', 'Ready', 'Ready', 'Ready', 'Exporting again']);
+    assert.deepEqual(titles, ['Exporting', 'Ready', 'Ready', 'Ready', 'Exporting again', 'Exporting again', 'Second tick']);
   },
   async 'a result stays when its connection component leaves'(page) {
     const left = await page.evaluate(async () => {

@@ -110,7 +110,7 @@ export function createJob(
         run();
       } catch (error) {
         // The action moved the job to a state where this update no longer applies.
-        if (!(error instanceof TypeError)) failures.push(error);
+        if (error === unsaved || !(error instanceof TypeError)) failures.push(error);
       }
     }
     return failures;
