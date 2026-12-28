@@ -18,7 +18,10 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile --ignore-scripts && npm run build
       - run: pnpm exec playwright install --with-deps firefox
+      - name: Check renderer motion in Firefox
+        run: BROWSER=firefox node scripts/test-motion.mjs
       - name: Check dialog transitions in Firefox
+        if: success() || failure()
         run: BROWSER=firefox node scripts/test-regressions.mjs 'a toast enters once' 'a light does not run again' 'reading time goes on'
 
   checks:

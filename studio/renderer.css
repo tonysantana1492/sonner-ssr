@@ -328,11 +328,6 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
   height: var(--front);
   transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
   pointer-events: none;
-  /* The collapsed transform wins over the normal entrance. Start the back cards with
-     the front one so Firefox doesn't paint a fully opaque stack before the fade. */
-  @starting-style {
-    transform: translateY(var(--entry));
-  }
 }
 .ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] > * {
   opacity: 0;
