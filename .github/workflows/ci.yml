@@ -47,6 +47,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: Verify recovery in a production Next.js app installed from the tarball
         run: sh scripts/test-json.sh
+      - name: Verify task restarts, ordering and cross-tab recovery in the packed client
+        run: node scripts/test-stability.mjs
 
   checks:
     runs-on: ubuntu-latest

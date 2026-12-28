@@ -11,7 +11,8 @@ import {
   type NotificationJSON,
 } from './json.js';
 import { toast } from './renderer.js';
-import { keptQueue, watchLogout } from './disconnect.js';
+import { cancelledQueue, keptQueue, watchLogout } from './disconnect.js';
+import { uid } from './uid.js';
 import type { payload } from './channels.js';
 
 /** A channel of createNotifier that only adds the message to the history of the page. */
@@ -83,16 +84,27 @@ export function createQueue({
     if (state.timer !== undefined || state.failures > 6) return;
     retries.set(entry, state);
     if (++state.failures > 6) return;
-    state.timer = window.setTimeout(() => {
-      state.timer = undefined;
-      if (pending.get(id) === entry) void run(false, entry);
-    }, retryMs * 2 ** (state.failures - 1));
+    state.timer = window.setTimeout(
+      () => {
+        state.timer = undefined;
+        if (pending.get(id) === entry) void run(false, entry);
+      },
+      retryMs * 2 ** (state.failures - 1),
+    );
   }
   function waiting(entry: Entry) {
     const state = retries.get(entry);
     return state && (state.timer !== undefined || state.failures > 6);
   }
-  const prefix = keptQueue + JSON.stringify(scope) + ':';
+  const suffix = JSON.stringify(scope) + ':';
+  const prefix = keptQueue + suffix;
+  const cancelled = cancelledQueue + suffix;
+  // Old versions stored only the enqueue time. New writes have their own identity,
+  // even if a group is replaced twice in the same millisecond.
+  function revision(raw: string): string {
+    const entry = JSON.parse(raw);
+    return entry.revision ?? String(entry.queuedAt);
+  }
   const storedEntries = new Map<string, string>();
   // Compare on every attempt. A different tab may have replaced the group since clear().
   function eraseCopy(id: string, raw: string, attempt = 0) {
@@ -100,7 +112,18 @@ export function createQueue({
     const k = prefix + id;
     try {
       if (localStorage.getItem(k) === raw) localStorage.removeItem(k);
+      const marker = localStorage.getItem(cancelled + id);
+      if (marker && marker === revision(raw)) localStorage.removeItem(cancelled + id);
     } catch (e) {
+      if (!attempt) {
+        // A navigation drops all retry timers. Persist the cancellation without
+        // copying the notification body or blindly deleting another tab's write.
+        try {
+          localStorage.setItem(cancelled + id, revision(raw));
+        } catch (error) {
+          onError?.(error);
+        }
+      }
       // Retry after the current call first, before a navigation can restore the cancelled entry.
       if (!attempt) queueMicrotask(() => eraseCopy(id, raw, 1));
       else if (!disposed && attempt < 6)
@@ -118,11 +141,13 @@ export function createQueue({
   }
   function store(id: string, entry: Entry) {
     try {
-      const raw = JSON.stringify(entry);
+      const raw = JSON.stringify({ ...entry, revision: uid() });
       localStorage.setItem(prefix + id, raw);
       storedEntries.set(id, raw);
     } catch (e) {
+      const previous = storedEntries.get(id);
       storedEntries.delete(id);
+      if (previous) eraseCopy(id, previous);
       onError?.(e);
     }
   }
@@ -152,7 +177,11 @@ export function createQueue({
         try {
           if (!pending.has(id)) {
             const raw = localStorage.getItem(k);
-            if (raw !== null) recover(id, raw);
+            if (raw !== null) {
+              const marker = localStorage.getItem(cancelled + id);
+              recover(id, raw, marker);
+              if (marker) localStorage.removeItem(cancelled + id);
+            }
           }
           unread.delete(k);
         } catch (e) {
@@ -169,10 +198,11 @@ export function createQueue({
       restoreTimer = window.setTimeout(() => restore(attempt + 1), retryMs * 2 ** attempt);
     for (const error of errors) onError?.(error);
   }
-  function recover(id: string, raw: string) {
+  function recover(id: string, raw: string, marker: string | null) {
     try {
-      const { doc, queuedAt, count, critical } = JSON.parse(raw);
+      const { doc, queuedAt, count, critical, revision } = JSON.parse(raw);
       if (
+        (marker && marker === (revision ?? String(queuedAt))) ||
         !Number.isSafeInteger(queuedAt) ||
         queuedAt > Date.now() ||
         Date.now() - queuedAt > 86400000 ||
@@ -230,7 +260,12 @@ export function createQueue({
           } catch {}
         if (disposed || pending.get(id) !== entry || !navigator.onLine || (!entry.critical && deferred())) return;
         // Gone means another tab delivered or cleared it. A different copy is only that tab waiting to be seen.
-        if (storedEntries.has(id) && localStorage.getItem(prefix + id) === null) return remove(id, entry);
+        const raw = storedEntries.get(id);
+        if (raw) {
+          const marker = localStorage.getItem(cancelled + id);
+          if (localStorage.getItem(prefix + id) === null || (marker && marker === revision(raw)))
+            return remove(id, entry);
+        }
         // Compare the enqueue time so a background tab cannot replay an already delivered message.
         const at = claims[token];
         // Sent again by this same tab, an urgent one is another event, such as a second failed payment.

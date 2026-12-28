@@ -2,6 +2,7 @@
 export const kept = 'sonner-ssr:history:';
 export const keptInbox = 'sonner-ssr:inbox:';
 export const keptQueue = 'sonner-ssr:pending:';
+export const cancelledQueue = 'sonner-ssr:cancelled:';
 const erase = (storage: () => Storage, prefixes: string[]) => {
   try {
     const store = storage();
@@ -55,5 +56,5 @@ export function disconnectRealtime() {
     } catch {}
   }
   erase(() => sessionStorage, [kept]);
-  erase(() => localStorage, [keptInbox, keptQueue]);
+  erase(() => localStorage, [keptInbox, keptQueue, cancelledQueue]);
 }
