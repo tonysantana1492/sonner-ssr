@@ -324,7 +324,7 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
   z-index: -1;
 }
 .ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] {
-  overflow: hidden;
+  overflow: clip;
   height: var(--front);
   transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
   pointer-events: none;

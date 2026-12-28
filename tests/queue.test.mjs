@@ -180,6 +180,7 @@ test('the text for the history is never cut inside an emoji', async (t) => {
 test('each group has six retries and other messages do not revive exhausted entries', async (t) => {
   const { create } = page(t);
   const tries = { First: 0, Second: 0, Healthy: 0 };
+  let recovered = false;
   const queue = create({
     scope: 'groups',
     delay: 1,
@@ -187,7 +188,7 @@ test('each group has six retries and other messages do not revive exhausted entr
     deliver(doc) {
       const title = words(doc);
       tries[title]++;
-      if (title !== 'Healthy') throw Error('temporarily unavailable');
+      if (!recovered && title !== 'Healthy') throw Error('temporarily unavailable');
     },
   });
   queue.send(card('First'));
@@ -197,6 +198,10 @@ test('each group has six retries and other messages do not revive exhausted entr
   queue.send(card('Healthy'));
   await until(() => tries.Second === 7 && tries.Healthy === 1);
   assert.deepEqual(tries, { First: 7, Second: 7, Healthy: 1 });
+  recovered = true;
+  await queue.flush();
+  await queue.flush();
+  assert.deepEqual(tries, { First: 8, Second: 8, Healthy: 1 });
 });
 
 test('a temporary read failure retries a persisted entry but respects a deletion', async (t) => {

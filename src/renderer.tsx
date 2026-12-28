@@ -1059,11 +1059,9 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           // Following a dialog mounts every card again. Its entrance goes on from where it was.
           const now = performance.now();
           drawn.forEach((item, i) => {
-            if (visible.includes(item)) item.felt.said = item.version;
-            if (!moved && item.felt.shown !== undefined) return;
-            // Seek new entrances to zero as well. Firefox can otherwise report the resting
-            // opacity for the first frame of a collapsed card while its transition is pending.
             item.felt.shown ??= now;
+            if (visible.includes(item)) item.felt.said = item.version;
+            if (!moved) return;
             for (const a of (el.children[i]?.getAnimations?.() ?? []) as Running[])
               if (entrance.test(a.id || a.animationName || a.transitionProperty || ''))
                 a.currentTime = now - item.felt.shown;
