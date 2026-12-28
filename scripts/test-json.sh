@@ -12,4 +12,8 @@ node_modules/.bin/next start tests/json-app -H 127.0.0.1 -p 3246 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$JSON_URL" >/dev/null
-node scripts/test-json.mjs
+if [ "${RECOVERY_E2E:-0}" = 1 ]; then
+  node scripts/test-recovery.mjs
+else
+  node scripts/test-json.mjs
+fi

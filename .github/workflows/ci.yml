@@ -27,6 +27,27 @@ jobs:
             'toasts of different heights' 'urgent messages wait' 'the Inbox shows a new run' \
             'useFlash updates' 'a restarted Web Component' 'an agent panel keeps' 'a card waits while its details'
 
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      RECOVERY_E2E: '1'
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile --ignore-scripts && npm run pack:demo
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Verify recovery in a production Next.js app installed from the tarball
+        run: sh scripts/test-json.sh
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
