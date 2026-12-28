@@ -8,6 +8,16 @@ const entries = ['core', 'transport', 'server', 'client', 'renderer', 'web', 're
 );
 // What most applications import. The receiver of server messages must not reach their first download.
 entries.push(["export { toast, Toaster } from 'sonner-ssr'", 'toaster']);
+// Guard tree shaking at the package boundary. A receiver doesn't use toast.promise,
+// and an app that selects Redis doesn't need the default journal in memory.
+for (const [symbol, entry] of [
+  ['FlashReceiver', 'sonner-ssr'],
+  ['Toaster', 'sonner-ssr'],
+  ['redisBroker', 'sonner-ssr/realtime'],
+  ['redisStreamsBroker', 'sonner-ssr/realtime'],
+  ['postgresBroker', 'sonner-ssr/realtime'],
+])
+  entries.push([`export { ${symbol} } from '${entry}'`, symbol]);
 // The two client components of sonner-ssr/next.
 entries.push([
   "export { Toaster } from './dist/renderer.js'; export { PageReceiver } from './dist/next-client.js'",
@@ -41,6 +51,11 @@ for (const [file, name] of entries) {
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
     {
+      FlashReceiver: 4200,
+      Toaster: 9700,
+      redisBroker: 500,
+      redisStreamsBroker: 1450,
+      postgresBroker: 2400,
       renderer: 10300,
       web: 18650,
       next: 12400,

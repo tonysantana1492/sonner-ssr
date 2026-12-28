@@ -1,6 +1,6 @@
 import { createLiveReceiver } from './live-receiver.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
-import { toast } from './renderer.js';
+import { dismiss, findToast } from './toast-store.js';
 
 export function connectRealtime(url = defaultRealtimeUrl, onError?: (error: unknown) => void, sessionKey?: string) {
   const ids = new Set<string>();
@@ -14,15 +14,14 @@ export function connectRealtime(url = defaultRealtimeUrl, onError?: (error: unkn
         ids.add(frame.id);
         // Forget the cards that already left. The renderer limits those that are open.
         if (ids.size > 256) {
-          const open = new Set(toast.getToasts().map((item) => item.id));
-          for (const id of ids) if (!open.has(id)) ids.delete(id);
+          for (const id of ids) if (!findToast(id)) ids.delete(id);
         }
       },
     });
   }
   let receive = receiver();
   function reset() {
-    for (const id of ids) toast.dismiss(id);
+    for (const id of ids) dismiss(id);
     ids.clear();
     receive = receiver();
   }

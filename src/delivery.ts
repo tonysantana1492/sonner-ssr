@@ -1,7 +1,8 @@
 import { defaultsFor, loadCards, loadedCards, type Cards } from './card-loader.js';
 import { documentText, type Durations, type Flash } from './core.js';
 import type { NotificationJSON } from './json.js';
-import { toast, type ToastOptions } from './renderer.js';
+import type { ToastOptions } from './renderer.js';
+import { send } from './toast-store.js';
 import { shorten } from './shorten.js';
 
 export interface ReceiveOptions {
@@ -32,7 +33,7 @@ function show(event: Flash, { translate, durations }: ReceiveOptions, card?: Not
   const localize = (text: string) => translate?.(text, event.metadata) ?? text;
   const message = { type, title: localize(title), ...(description && { description: localize(description) }) };
   if (!cards?.receiveCard(event, message, durations, card))
-    toast[type](message.title, {
+    send(type)(message.title, {
       id,
       toasterId,
       description: message.description,

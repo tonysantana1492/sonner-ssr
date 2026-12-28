@@ -8,6 +8,16 @@ export function stale(previous: { seq?: number; sentAt?: number }, seq: number, 
   return elapsed ? elapsed < 0 : seq <= (previous.seq ?? 0);
 }
 
+// Call after the timestamp check. Equal or lower sequence numbers then mean a restart.
+export function advances(previous: number, next: number) {
+  return next > previous;
+}
+
+// Both history views treat only changes to the digits of an active title as progress.
+export function progressTick(before: number, after: number, title: string, nextTitle: string) {
+  return before > 0 && advances(before, after) && title.replace(/\d+/g, '0') === nextTitle.replace(/\d+/g, '0');
+}
+
 type Position = { seq: number; sentAt: number; closed?: string };
 
 // Never retain the document. Bursts of completed cards must not evict a live job.
@@ -21,7 +31,7 @@ export function frameHistory() {
     if (last && stale(last, seq, sentAt)) return;
     const entry: Position = { seq, sentAt };
     // A dismissal suppresses ticks, but not a restart, state change or result.
-    if (!done && last?.closed === state && seq > last.seq) entry.closed = state;
+    if (!done && last?.closed === state && advances(last.seq, seq)) entry.closed = state;
     active.delete(id);
     finished.delete(id);
     const history = done ? finished : active;

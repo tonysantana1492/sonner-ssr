@@ -1,15 +1,15 @@
+import { emit } from './emit.js';
 import { useEffect } from 'react';
-import type { RealtimeOption, RealtimeProps } from './realtime-stream.js';
+import type { RealtimeOption } from './realtime-stream.js';
 /** Connect while the component is mounted. The code of the connection and of the cards loads only then. */
 export function useRealtime(realtime: RealtimeOption | undefined) {
-  const settings = !!realtime && JSON.stringify(realtime);
+  const enabled = !!realtime;
+  const { url, sessionKey } = typeof realtime === 'object' && realtime ? realtime : {};
   useEffect(() => {
-    if (!settings) return;
-    const { url, sessionKey }: RealtimeProps = JSON.parse(settings);
+    if (!enabled) return;
     let active = true,
       dispose: (() => void) | undefined;
-    const report = (error: unknown) =>
-      window.dispatchEvent(new CustomEvent('sonner-ssr:realtime-error', { detail: error }));
+    const report = (error: unknown) => emit('realtime-error', error);
     void import('./realtime-connect.js')
       .then(({ connectRealtime }) => {
         if (active) dispose = connectRealtime(url, report, sessionKey);
@@ -19,5 +19,5 @@ export function useRealtime(realtime: RealtimeOption | undefined) {
       active = false;
       dispose?.();
     };
-  }, [settings]);
+  }, [enabled, url, sessionKey]);
 }

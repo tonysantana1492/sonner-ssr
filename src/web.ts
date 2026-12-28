@@ -7,7 +7,7 @@ import {
   type JsonAction,
 } from './json.js';
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
-import { frameHistory } from './history.js';
+import { advances, frameHistory } from './history.js';
 import { openStream } from './stream.js';
 import { liveURL, openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
@@ -670,7 +670,8 @@ function register() {
       if ((doc.behavior?.vibrate ?? this.hasAttribute('haptics')) && (!old || cue(old.doc) !== cue(doc)))
         buzz(doc.type);
       // Accepted frames that restart the sequence belong to a new run, even in the same state.
-      const same = old && source?.state === (old.live ?? old.route)?.state && (!live || live.seq > (old.live?.seq ?? 0));
+      const same =
+        old && source?.state === (old.live ?? old.route)?.state && (!live || advances(old.live?.seq ?? 0, live.seq));
       if (same && shape(doc) === shape(old.doc)) {
         const before = this.#where(),
           shot = shoot(old.panel),
