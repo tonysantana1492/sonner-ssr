@@ -36,7 +36,7 @@ for (const [file, name] of entries) {
     assert(!sources.includes('dist/cards.js'), name + ' has the code of the cards in its first download');
   if (lazy.gzip) console.log(name, 'on demand', lazy.gzip, 'gzip');
   // JSON cards with their styles, and the realtime connection.
-  assert(lazy.gzip <= 20500, 'code on demand exceeded budget');
+  if (lazy.gzip > 20500) overages.push(`${name} on demand exceeds 20500 gzip bytes by ${lazy.gzip - 20500}`);
   const { bytes, gzip } = initial;
   console.log(name, bytes, 'bytes minified,', gzip, 'gzip');
   const budget =
@@ -53,7 +53,7 @@ for (const [file, name] of entries) {
   if (name === 'toaster') {
     const cards = added('dist/cards.js').gzip;
     console.log('the first card adds', cards, 'gzip');
-    assert(cards > 0 && cards <= 17950, 'cards exceed the budget on demand');
+    if (cards <= 0 || cards > 17950) overages.push(`cards must be 1–17950 gzip bytes, got ${cards}`);
   }
   if (name !== 'legacy' && gzip > budget) overages.push(`${name} exceeds ${budget} gzip bytes by ${gzip - budget}`);
 }
