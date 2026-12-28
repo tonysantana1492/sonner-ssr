@@ -71,7 +71,7 @@ test('a message that could not be shown is tried again by itself', async (t) => 
     onError: (error) => errors.push(error.message),
   });
   queue.send(card('Saved'));
-  await sleep(100);
+  await until(() => shown.length === 1);
   assert.deepEqual([shown, errors], [['Saved'], ['no code', 'no code']]);
 });
 
@@ -83,7 +83,7 @@ test('a critical message leaves the others together', async (t) => {
   await queue.send(card('Down'), { critical: true });
   queue.send(card('Two'), { group: 'chat' });
   queue.send(card('Three'), { group: 'chat' });
-  await sleep(120);
+  await until(() => shown.length === 2);
   assert.deepEqual(shown, ['Down', '× 3 Three']);
 });
 
@@ -321,7 +321,8 @@ for (const action of ['clear', 'replace', 'dispose', 'delete']) {
     if (action === 'replace') queue.send(card('New'), { group: 'one' });
     else if (action === 'delete') store.removeItem(Object.keys(store)[0]);
     else queue[action]();
-    await sleep(60);
+    if (action === 'replace') await until(() => seen.length === 1);
+    else await sleep(60);
     assert.deepEqual(seen, action === 'replace' ? ['New'] : []);
     assert.equal(Object.keys(store).some((key) => key.includes('pending')), action === 'dispose');
   });
