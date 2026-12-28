@@ -2966,18 +2966,21 @@ const tests = {
         const [first, second] = root.querySelectorAll('details');
         first.open = true;
         await sleep(1000);
-        const seen = [count()];
+        const seen = [cards(root).length];
         const toggle = root.querySelector('.qa-toggle');
         toggle.click();
         second.open = true;
         first.open = false;
         await sleep(1000);
-        seen.push(count());
+        seen.push(cards(root).length);
         toggle.click();
-        await sleep(1200);
+        // Check expiration separately from removal. WebKit can delay the exit animation under load.
+        await until(() => !cards(root).length);
+        seen.push(cards(root).length);
+        await until(() => !count());
         return [...seen, count()];
       }, kind);
-      assert.deepEqual(result, [1, 1, 0], kind);
+      assert.deepEqual(result, [1, 1, 0, 0], kind);
     }
   },
   async 'a solid button can be read in a card without a design'(page) {
