@@ -23,7 +23,7 @@ const { outputFiles } = await build({
     resolveDir: process.cwd(),
     contents: `
 import 'sonner-ssr/web';
-import { createElement as h, useState } from 'react';
+import { createElement as h, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as root from 'sonner-ssr';
 import { createJob, live } from 'sonner-ssr/realtime';
@@ -65,7 +65,11 @@ function Talk() {
   window.change = setText;
   return h('div', null, h(Toaster), text && h('div', { role: 'dialog', 'aria-modal': true }, text));
 }
-Object.assign(window, { h, createRoot, Talk, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
+function AfterMount({ ready, children }) {
+  useEffect(() => ready(), [ready]);
+  return children;
+}
+Object.assign(window, { h, AfterMount, createRoot, Talk, Reply, Form, Themed, App, GlassToaster, showCard, toast, Toaster, registerActions, LiveNotifications,
   createLiveReceiver, connectLive, createJob, live, createServer, createQueue, mountInbox, clearInbox, mountAgent, mountWorkspace, readTheme, useSonner, agentFlow, agentTemplate, NotificationInbox, defaultInbox, flowTemplate,
   deliver, createFlash, FlashReceiver, NotificationCenter, root,
   // What a browser keeps after the server answers.
@@ -4005,33 +4009,38 @@ const tests = {
   },
   async 'the list of notifications keeps the focus when an item leaves it'(page) {
     const names = await page.evaluate(async () => {
-      render(h('div', null, h(Toaster), h(NotificationCenter, { limit: 2 })));
-      await sleep(50);
+      // Dispatch only after the center's effect has subscribed to deliveries.
+      await new Promise((ready) => {
+        render(h(AfterMount, { ready }, h('div', null, h(Toaster), h(NotificationCenter, { limit: 2 }))));
+      });
+      const committed = async (check) => {
+        if (!(await until(check))) throw new Error('Notification list did not update');
+      };
       const add = (title) =>
         window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail: createFlash('info', title) }));
       add('One');
       add('Two');
-      await sleep(50);
       const center = document.querySelector('.ssr-center');
       center.open = true;
       const items = () => [...center.querySelectorAll(':scope > button')];
+      await committed(() => items().length === 2);
       const select = center.querySelector('select');
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'unread');
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(50);
+      await committed(() => select.value === 'unread');
       items()[0].focus();
       items()[0].click();
-      await sleep(80);
+      await committed(() => items().length === 1);
       const first = document.activeElement.textContent;
       items()[0].click();
-      await sleep(80);
+      await committed(() => items().length === 0);
       const second = document.activeElement.tagName;
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'all');
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(50);
+      await committed(() => items().length === 2);
       items()[1].focus();
       add('Three');
-      await sleep(80);
+      await committed(() => items()[0]?.textContent.includes('Three'));
       return [first, second, document.activeElement.textContent];
     });
     assert.deepEqual(names, ['● One', 'SELECT', 'Two']);
@@ -4183,38 +4192,27 @@ const tests = {
   },
   async 'a toast that closes does not call back a field that the person left'(page) {
     for (const kind of ['react', 'web']) {
-      await page.evaluate(async (kind) => {
+      await page.evaluate((kind) => {
         document.body.insertAdjacentHTML('afterbegin', '<input class=field style="position:fixed;top:0;left:0">');
         if (kind === 'web') {
           const element = host();
           window.show = () => element.show(card('Hello', { behavior: { sticky: true } }));
-          window.closer = () => element.shadowRoot.querySelector('[data-close-button]');
         } else {
           render(h(Toaster, { closeButton: true }));
           window.show = () => toast('Hello', { duration: Infinity });
-          window.closer = () => document.querySelector('li:not([inert]) [data-close-button]');
         }
-        await sleep(50);
       }, kind);
+      if (kind === 'react') await page.locator('[data-sonner-toaster]').first().waitFor({ state: 'attached' });
+      const item = page.locator(kind === 'web' ? 'sonner-notifications [data-sonner-toast]' : 'li[data-sonner-toast]');
+      const button = page.locator(kind === 'web' ? 'sonner-notifications [data-close-button]' : 'li [data-close-button]');
       const close = async () => {
-        await page.evaluate(async () => {
+        await page.evaluate(() => {
           show();
-          await until(closer);
-          await sleep(500);
         });
-        const box = await page.evaluate(() => {
-          const { x, y, width, height } = closer().getBoundingClientRect();
-          return [x + width / 2, y + height / 2];
-        });
-        await page.mouse.move(...box);
-        await page.waitForTimeout(400);
-        // The stack can move when the mouse comes.
-        const now = await page.evaluate(() => {
-          const { x, y, width, height } = closer().getBoundingClientRect();
-          return [x + width / 2, y + height / 2];
-        });
-        await page.mouse.click(...now);
-        await page.waitForTimeout(500);
+        // Hover can shift the stack. Let Playwright wait for a stable target and the real exit.
+        await item.hover({ timeout: 5000 });
+        await button.click({ timeout: 5000 });
+        await button.waitFor({ state: 'detached', timeout: 5000 });
         return page.evaluate(() => document.activeElement.className || document.activeElement.tagName);
       };
       await page.mouse.click(5, 5);
