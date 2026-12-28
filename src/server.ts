@@ -69,7 +69,7 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
       if (path !== undefined) destination(path);
       const target = transport();
       const jar = await cookies();
-      let result;
+      let result: string | null;
       try {
         result = await target.write(jar, type, title, settings);
       } catch (e) {
