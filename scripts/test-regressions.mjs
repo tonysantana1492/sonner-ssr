@@ -597,10 +597,10 @@ const tests = {
     const texts = await page.evaluate(async () => {
       render(h(Form));
       await sleep(50);
-      change(createFlash('error', 'Enter a name', { id: 'name' }));
+      const first = createFlash('error', 'Enter a name', { id: 'name' });
+      change(first);
       await until(() => cards().length === 1);
-      await sleep(20);
-      change(createFlash('success', 'Ready', { id: 'name' }));
+      change({ ...first, type: 'success', title: 'Ready' });
       await sleep(200);
       return cards().map((el) => el.textContent);
     });
@@ -2457,11 +2457,12 @@ const tests = {
         () => [...document.querySelectorAll('main div')].find((el) => el.shadowRoot)?.shadowRoot,
       );
       const titles = [];
+      const socket = new EventTarget();
+      const stop = window.root.connectSocket(socket);
       const send = async (seq, sentAt, text, done = false) => {
         const notification = text ? card(text) : null;
-        dispatchEvent(
-          new CustomEvent('sonner-ssr:frame', { detail: { id: '7', seq, state: 'a', sentAt, done, notification } }),
-        );
+        const data = JSON.stringify({ id: '7', seq, state: 'a', sentAt, done, notification });
+        socket.dispatchEvent(new MessageEvent('message', { data }));
         // The center loads the card renderer asynchronously, even for an obsolete frame.
         await sleep(30);
         const inbox = root.querySelector('article button')?.firstChild.textContent;
@@ -2477,6 +2478,7 @@ const tests = {
       await send(6, 2100, 'Late result from the first run', true);
       await send(7, 2200, null, true);
       await send(2, 9000, 'Second tick');
+      stop();
       return titles;
     });
     const run = [
@@ -3900,6 +3902,23 @@ const tests = {
       return [after, titles()];
     });
     assert.deepEqual(result, [['done'], []]);
+  },
+  async 'a restarted Web Component task rejects old results and dismissals'(page) {
+    const result = await page.evaluate(() => {
+      const web = host();
+      const send = (seq, sentAt, text, done) =>
+        web.receive({ id: 'report', seq, sentAt, state: 'task', done, notification: text && card(text) });
+      return [
+        send(5, 1000, 'Complete', true),
+        send(1, 2000, 'Another run', false),
+        send(6, 1100, 'Late', true),
+        send(7, 1200, null, true),
+        send(2, 2000, 'Working', false),
+        send(2, 2000, 'Repeat', false),
+        web.shadowRoot.textContent.includes('Working'),
+      ];
+    });
+    assert.deepEqual(result, [true, true, false, false, true, false, true]);
   },
   async 'the Web Component refuses a stale frame from before it was in the page'(page) {
     const result = await page.evaluate(async () => {

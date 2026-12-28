@@ -73,6 +73,8 @@ export function memoryBroker({
   for (const n of [limit, ttlMs, maxBytes, maxRecipients])
     if (!Number.isSafeInteger(n) || n < 1) throw RangeError('Invalid replay limit');
   const channels = new Map<string, Set<Listener>>();
+  // Queue nested publishes behind the current fan-out so all readers see the same order.
+  const deliveries: Array<() => void> = [];
   type Item = Entry & { expires: number; bytes: number; owner: string };
   const journal = new Map<string, Set<Item>>();
   const all = new Set<Item>();
@@ -126,19 +128,43 @@ export function memoryBroker({
       const first = rows.values().next().value;
       if (first && rows.size > limit) drop(first);
       prune();
-      for (const fn of channels.get(owner) ?? []) fn(structuredClone(frame), item.cursor);
+      const nested = deliveries.length > 0;
+      for (const fn of channels.get(owner) ?? []) deliveries.push(() => fn(structuredClone(frame), item.cursor));
+      if (nested) return;
+      const errors: unknown[] = [];
+      for (const deliver of deliveries)
+        try {
+          deliver();
+        } catch (error) {
+          errors.push(error);
+        }
+      deliveries.length = 0;
+      if (errors.length) throw errors[0];
     },
     subscribe(owner, listener, resume) {
       prune();
       const stored = { rows: Array.from(journal.get(owner) ?? []), base: bases.get(owner) ?? '0' };
-      replay(stored, (f, id) => listener(structuredClone(f), id), resume);
+      // The ready callback and the replay itself may publish synchronously.
+      let backlog: Parameters<Listener>[] | undefined = [];
+      const receive: Listener = (...args) => {
+        if (backlog) backlog.push(args);
+        else listener(...args);
+      };
       const listeners = channels.get(owner) ?? new Set<Listener>();
       channels.set(owner, listeners);
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-        if (!listeners.size) channels.delete(owner);
+      listeners.add(receive);
+      const stop = () => {
+        if (listeners.delete(receive) && !listeners.size) channels.delete(owner);
       };
+      try {
+        replay(stored, (f, id) => listener(structuredClone(f), id), resume);
+        for (const args of backlog) listener(...args);
+        backlog = undefined;
+        return stop;
+      } catch (error) {
+        stop();
+        throw error;
+      }
     },
   };
 }

@@ -12,6 +12,10 @@ import {
 import { readCommand } from './body.js';
 import { parseNotification, composeNotification, titled, type NotificationJSON, type MessageInput } from './json.js';
 
+// Only the job itself can mark a deferred update obsolete. A callback or store may
+// throw a TypeError of its own, which must reach the caller.
+class ObsoleteUpdate extends TypeError {}
+
 export function createJob(
   input: unknown,
   id = 'job_' + crypto.randomUUID(),
@@ -50,17 +54,11 @@ export function createJob(
       }
     }
   }
-  let unsaved: unknown;
   function publish(state: string, doc: NotificationJSON | null, done = false, tick = false) {
     if (latest.done) throw Error('Job closed');
     if (doc) verify(state, doc, done);
     const next = frame(state, doc, latest.seq + 1, done);
-    try {
-      persistence?.save(structuredClone(next), latest.seq, tick ? opened : next.seq);
-    } catch (error) {
-      unsaved = error;
-      throw error;
-    }
+    persistence?.save(structuredClone(next), latest.seq, tick ? opened : next.seq);
     latest = next;
     if (!tick) opened = next.seq;
     for (const fn of listeners) {
@@ -74,7 +72,9 @@ export function createJob(
     return structuredClone(latest);
   }
   function send(event: string, result?: NotificationJSON) {
-    const target = transition(flow, latest.state, event);
+    const actions = flow.states[latest.state]?.on;
+    const target = actions && Object.hasOwn(actions, event) ? actions[event] : undefined;
+    if (!target) throw new ObsoleteUpdate('Event not allowed in ' + latest.state);
     if (target === '$dismiss') return publish(latest.state, null, true);
     const next = flow.states[target];
     if (!next) throw TypeError('Missing next state');
@@ -90,7 +90,7 @@ export function createJob(
         return run();
       } catch (error) {
         // The worker can be quicker than the answer of the action that started it, so this waits for it.
-        if (latest.done || error === unsaved) throw error;
+        if (latest.done || !(error instanceof ObsoleteUpdate)) throw error;
       }
     else if (!pending) return run();
     // Only the last of several consecutive ticks matters.
@@ -109,8 +109,7 @@ export function createJob(
       try {
         run();
       } catch (error) {
-        // Ignore obsolete transitions, but never a TypeError thrown by the store.
-        if (error === unsaved || !(error instanceof TypeError)) failures.push(error);
+        if (!(error instanceof ObsoleteUpdate)) failures.push(error);
       }
     }
     return failures;
@@ -297,7 +296,7 @@ export function createJob(
       return whenIdle(() => {
         const doc = latest.notification as NotificationJSON;
         // The next state can be a pause or a failure. Only a design with progress takes it from another state.
-        if (latest.state !== state && !measured(doc)) throw TypeError('State changed');
+        if (latest.state !== state && !measured(doc)) throw new ObsoleteUpdate('State changed');
         return publish(latest.state, progress(doc, value), false, true);
       }, true);
     },
@@ -307,7 +306,7 @@ export function createJob(
       verify(state, doc, false);
       return whenIdle(() => {
         // Content written for one state must not replace the buttons of the next.
-        if (latest.state !== state) throw TypeError('State changed');
+        if (latest.state !== state) throw new ObsoleteUpdate('State changed');
         return publish(state, doc);
       });
     },

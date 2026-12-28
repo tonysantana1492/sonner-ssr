@@ -7,6 +7,7 @@ import {
   type JsonAction,
 } from './json.js';
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
+import { FrameHistory } from './history.js';
 import { openStream } from './stream.js';
 import { openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
@@ -423,7 +424,7 @@ function register() {
     #style = node('style', '', css);
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
-    #seen = new Map<string, { seq: number; closed?: string }>();
+    #seen = new FrameHistory();
     // The stacks that the mouse is over and that a finger holds.
     #hover: HTMLElement | undefined;
     #press: HTMLElement | undefined;
@@ -510,7 +511,7 @@ function register() {
       this.#disconnect();
       this.#hover = undefined;
       this.#release();
-      this.#seen.clear();
+      this.#seen = new FrameHistory();
       // Back in the page, the element shows its document again.
       const value = this.#value;
       this.dismiss();
@@ -775,7 +776,7 @@ function register() {
       for (const [key, c] of this.#items)
         if (id === undefined || key === id) {
           focused ||= c.el.contains(this.#root.activeElement);
-          const last = this.#seen.get(key);
+          const last = this.#seen.active.get(key);
           if (last && c.live && !expired) last.closed = c.live.state;
           c.destroy();
           this.#leave(c, x);
@@ -824,18 +825,12 @@ function register() {
       }
       const frame = parseFrame(data);
 
-      const { id, seq, notification, state } = frame,
-        last = this.#seen.get(id),
-        entry: { seq: number; closed?: string } = { seq };
-      if (last && seq <= last.seq) return false;
-      // A closed card returns with the next state or the result, not with the next tick.
-      if (notification && !frame.done && last?.closed === state) entry.closed = state;
-      else if (notification) this.#put(id, notification, undefined, { seq, url, state, done: frame.done });
-      else this.dismiss(id);
-      if (url && frame.done && !this.realtime) this.#stream?.();
-      this.#seen.delete(id);
-      this.#seen.set(id, entry);
-      if (this.#seen.size > 256) this.#seen.delete(this.#seen.keys().next().value as string);
+      const { id, seq, notification, state, done } = frame;
+      const entry = this.#seen.accept(frame);
+      if (!entry) return false;
+      if (!notification) this.dismiss(id);
+      else if (!entry.closed) this.#put(id, notification, undefined, { seq, url, state, done });
+      if (url && done && !this.realtime) this.#stream?.();
       return true;
     }
     #disconnect() {
@@ -847,7 +842,7 @@ function register() {
       const again = this.#stream;
       this.#disconnect();
       const reset = (keep?: boolean) => {
-        this.#seen.clear();
+        this.#seen = new FrameHistory();
         for (const [id, { live }] of this.#items) if (live?.url && !(keep && live.done)) this.dismiss(id);
       };
       // Another job does not take the result of the last one away. Another person takes everything.
