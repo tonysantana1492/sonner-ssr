@@ -460,3 +460,16 @@ test('a Redis client that throws once does not end the updates of a job', async 
   await stop();
   assert.deepEqual([errors, sent], [['not connected'], [true]]);
 });
+
+test('live progress survives a burst of completed jobs and accepts a later restart', () => {
+  const receive = createLiveReceiver();
+  const frame = createJob(flowTemplate(), 'active-report').snapshot();
+  assert.ok(receive({ ...frame, seq: 8, sentAt: 8000 }));
+  for (let i = 0; i < 300; i++) {
+    assert.ok(receive({ ...frame, id: 'done-' + i, done: true, notification: null }));
+    if (i >= 254) assert.equal(receive({ ...frame, seq: 7, sentAt: 7000 }), false);
+  }
+  assert.ok(receive({ ...frame, seq: 1, sentAt: 9000 }));
+  assert.equal(receive({ ...frame, seq: 9, done: true, notification: null, sentAt: 8500 }), false);
+  assert.ok(receive({ ...frame, seq: 2, done: true, notification: null, sentAt: 9000 }));
+});

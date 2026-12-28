@@ -14,7 +14,8 @@ import { parseNotification, composeNotification, titled, type NotificationJSON, 
 
 // Only the job itself can mark a deferred update obsolete. A callback or store may
 // throw a TypeError of its own, which must reach the caller.
-class ObsoleteUpdate extends TypeError {}
+/** @internal */
+export class ObsoleteUpdate extends TypeError {}
 
 export function createJob(
   input: unknown,

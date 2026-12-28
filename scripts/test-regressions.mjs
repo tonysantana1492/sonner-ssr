@@ -4994,7 +4994,7 @@ const tests = {
       ['Invalid update', 'finished'],
     );
   },
-  async 'a finger closes a card of the Web Component as in React'(page) {
+  async 'a finger closes a card of the Web Component as in React'() {
     if (!touchable) return;
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 700 } });
     const phone = await context.newPage();

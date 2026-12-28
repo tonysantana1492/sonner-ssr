@@ -127,35 +127,58 @@ export function createQueue({
       onError?.(Error('Queue full, oldest notification discarded'));
     }
   }
-  if (persist)
+  // Missing storage and a missing entry mean different things. Finish the scan
+  // even if one key fails, then retry only the keys we could not read.
+  let generation = 0;
+  let restoreTimer: number | undefined;
+  let unread: Set<string> | undefined;
+  function restore(attempt = 0) {
+    if (disposed) return;
+    const current = generation;
+    const errors: unknown[] = [];
     try {
-      for (const k of Object.keys(localStorage)) {
-        if (!k.startsWith(prefix)) continue;
+      unread ??= new Set(Object.keys(localStorage).filter((k) => k.startsWith(prefix)));
+      for (const k of unread) {
         const id = k.slice(prefix.length);
-        const raw = localStorage.getItem(k);
-        if (!raw) continue;
         try {
-          const { doc, queuedAt, count, critical } = JSON.parse(raw);
-          if (
-            !Number.isSafeInteger(queuedAt) ||
-            queuedAt > Date.now() ||
-            Date.now() - queuedAt > 86400000 ||
-            !Number.isSafeInteger(count) ||
-            count < 1 ||
-            typeof critical !== 'boolean'
-          )
-            throw TypeError('Invalid or expired entry');
-          pending.set(id, { queuedAt, count, critical, doc: parseNotification(doc) });
-          storedEntries.set(id, raw);
-        } catch {
-          localStorage.removeItem(k);
+          if (!pending.has(id)) {
+            const raw = localStorage.getItem(k);
+            if (raw !== null) recover(id, raw);
+          }
+          unread.delete(k);
+        } catch (e) {
+          errors.push(e);
         }
       }
-      trim();
-      if (pending.size) schedule();
     } catch (e) {
-      onError?.(e);
+      errors.push(e);
     }
+    trim();
+    if (disposed || generation !== current) return;
+    if (pending.size) schedule();
+    if (errors.length && attempt < 6)
+      restoreTimer = window.setTimeout(() => restore(attempt + 1), retryMs * 2 ** attempt);
+    for (const error of errors) onError?.(error);
+  }
+  function recover(id: string, raw: string) {
+    try {
+      const { doc, queuedAt, count, critical } = JSON.parse(raw);
+      if (
+        !Number.isSafeInteger(queuedAt) ||
+        queuedAt > Date.now() ||
+        Date.now() - queuedAt > 86400000 ||
+        !Number.isSafeInteger(count) ||
+        count < 1 ||
+        typeof critical !== 'boolean'
+      )
+        throw TypeError('Invalid or expired entry');
+      pending.set(id, { queuedAt, count, critical, doc: parseNotification(doc) });
+      storedEntries.set(id, raw);
+    } catch {
+      localStorage.removeItem(prefix + id);
+    }
+  }
+  if (persist) restore();
   function schedule() {
     if (timer === undefined && !disposed)
       timer = window.setTimeout(() => {
@@ -164,7 +187,13 @@ export function createQueue({
       }, delay);
   }
   // An explicit flush may also retry exhausted entries.
-  const flush = () => run(false, undefined, true);
+  const flush = () => {
+    if (persist && (!unread || unread.size)) {
+      clearTimeout(restoreTimer);
+      restore();
+    }
+    return run(false, undefined, true);
+  };
   async function run(urgent = false, only?: Entry, manual = false) {
     if (disposed || !navigator.onLine) return;
     const deferred = () => document.hidden || typing();
@@ -207,13 +236,14 @@ export function createQueue({
         const doc = structuredClone(entry.doc);
         if (entry.count > 1 && doc.content.length < 48)
           doc.content.unshift({ kind: 'badge', text: '× ' + entry.count });
+        const current = generation;
         showing.add(entry);
         try {
           await deliver(doc);
         } catch (error) {
           // A newer message of the group began to count again. This one was not seen, so it counts too.
           const newer = pending.get(id);
-          if (newer && newer !== entry) {
+          if (generation === current && newer && newer !== entry) {
             newer.count += entry.count;
             if (storedEntries.has(id)) store(id, newer);
           }
@@ -221,6 +251,8 @@ export function createQueue({
         } finally {
           showing.delete(entry);
         }
+        // An old completion must not claim a message sent after clear or logout.
+        if (current !== generation) return;
         // After a newer message of this tab, the copy is of that one.
         if (storedEntries.has(id) && pending.get(id) === entry)
           try {
@@ -253,7 +285,19 @@ export function createQueue({
     }
   }
   function clear() {
+    generation++;
+    clearTimeout(restoreTimer);
+    clearTimeout(timer);
+    timer = undefined;
     for (const [id, entry] of pending) remove(id, entry);
+    if (persist) {
+      try {
+        for (const k of unread ?? Object.keys(localStorage)) if (k.startsWith(prefix)) localStorage.removeItem(k);
+      } catch (e) {
+        onError?.(e);
+      }
+      unread = new Set();
+    }
   }
   window.addEventListener('sonner-ssr:logout', clear);
   window.addEventListener('online', schedule);
@@ -277,7 +321,10 @@ export function createQueue({
       };
       if (existing) cancel(existing);
       pending.set(id, entry);
-      if (persist) store(id, entry);
+      if (persist) {
+        unread?.delete(prefix + id);
+        store(id, entry);
+      }
       trim();
       if (critical) return run(true);
       schedule();
@@ -286,6 +333,7 @@ export function createQueue({
     clear,
     dispose() {
       disposed = true;
+      clearTimeout(restoreTimer);
       clearTimeout(timer);
       for (const entry of retries.keys()) cancel(entry);
       pending.clear();

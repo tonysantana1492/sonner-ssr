@@ -1,6 +1,6 @@
 import { parseAgent, agentFlow, validateAnswers, type Answers } from './agent.js';
 import { parseNotification } from './json.js';
-import { createJob, openStream } from './live-server.js';
+import { createJob, ObsoleteUpdate, openStream } from './live-server.js';
 import { readCommand } from './body.js';
 import { type Frame, validName } from './flow.js';
 import { shorten } from './shorten.js';
@@ -71,7 +71,7 @@ export function createAgentJob(input: unknown, id: string, store?: AgentStore) {
       if (!text.trim()) return job.send('complete');
       return job.send(
         (state) => {
-          if (state !== 'running') throw Error('Not running');
+          if (state !== 'running') throw new ObsoleteUpdate('Not running');
           return 'complete';
         },
         parseNotification({

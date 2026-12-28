@@ -38,7 +38,12 @@ function page(t) {
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
     t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]));
   }
-  return { ...values, create: (settings) => (queues.push(createQueue(settings)), queues.at(-1)) };
+  function create(settings) {
+    const queue = createQueue(settings);
+    queues.push(queue);
+    return queue;
+  }
+  return { ...values, create };
 }
 
 test('a repeated critical message is always delivered', async (t) => {
@@ -259,3 +264,97 @@ test('replacing or clearing a failed entry cancels its pending retry', async (t)
   await sleep(70);
   assert.deepEqual(seen, ['Old', '× 2 New', 'Discard']);
 });
+
+for (const failed of [1, 2, 3]) {
+  test(`restore continues and retries a temporary error reading key ${failed}`, async (t) => {
+    const { create, localStorage: store } = page(t);
+    const seen = [], errors = [];
+    const options = {
+      scope: 'recover',
+      persist: true,
+      delay: 1,
+      retryMs: 3,
+      deliver: (doc) => seen.push(words(doc)),
+      onError: (e) => errors.push(e.message),
+    };
+    const first = create(options);
+    for (const title of ['A', 'B', 'C']) first.send(card(title));
+    first.dispose();
+    let reads = 0;
+    globalThis.localStorage = new Proxy(store, {
+      get(target, key) {
+        if (key === 'getItem' && ++reads === failed) throw Error('read');
+        return target[key];
+      },
+    });
+    create(options);
+    await until(() => seen.length === 3);
+    assert.deepEqual(errors, ['read']);
+    assert.deepEqual(seen.toSorted(), ['A', 'B', 'C']);
+    assert.equal(Object.keys(store).some((key) => key.includes('pending')), false);
+  });
+}
+
+for (const action of ['clear', 'replace', 'dispose', 'delete']) {
+  test(`restore respects ${action} before the next read`, async (t) => {
+    const { create, localStorage: store } = page(t);
+    const seen = [];
+    const options = {
+      scope: 'restore',
+      persist: true,
+      delay: 1,
+      retryMs: 5,
+      deliver: (doc) => seen.push(words(doc)),
+    };
+    const first = create(options);
+    first.send(card('Old'), { group: 'one' });
+    first.dispose();
+    let blocked = true;
+    globalThis.localStorage = new Proxy(store, {
+      get(target, key) {
+        if (blocked && key === 'getItem') throw Error('unavailable');
+        return target[key];
+      },
+    });
+    const queue = create(options);
+    blocked = false;
+    if (action === 'replace') queue.send(card('New'), { group: 'one' });
+    else if (action === 'delete') store.removeItem(Object.keys(store)[0]);
+    else queue[action]();
+    await sleep(60);
+    assert.deepEqual(seen, action === 'replace' ? ['New'] : []);
+    assert.equal(Object.keys(store).some((key) => key.includes('pending')), action === 'dispose');
+  });
+}
+
+for (const outcome of ['failure', 'success']) {
+  test(`a late ${outcome} cannot change a new group after clear`, async (t) => {
+    const { create } = page(t);
+    const shown = [];
+    let finish;
+    const queue = create({
+      scope: 'fresh',
+      persist: true,
+      delay: 2,
+      deliver(doc) {
+        shown.push(words(doc));
+        if (shown.length === 1) {
+          return new Promise((resolve, reject) => {
+            finish = { resolve, reject };
+          });
+        }
+      },
+    });
+    const send = () => queue.send(card('Saved'), { group: 'key' });
+    send();
+    const first = queue.flush();
+    await until(() => finish);
+    queue.clear();
+    send();
+    if (outcome === 'failure') finish.reject(Error('offline'));
+    else finish.resolve();
+    await first;
+    await queue.flush();
+    assert.deepEqual(shown, ['Saved', 'Saved']);
+  });
+}

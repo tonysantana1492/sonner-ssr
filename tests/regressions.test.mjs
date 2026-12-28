@@ -599,3 +599,17 @@ test('Web Push refuses a fallback page that cannot fit even without the body', a
   assert.equal(JSON.parse(last).notification.body, '');
   assert.throws(() => webPush(client, {}, exact + 'a')(doc), RangeError);
 });
+
+test('a deferred selector propagates its own TypeError just like an immediate one', async () => {
+  const job = createJob(agentFlow(agentTemplate()), 'selector');
+  const cause = TypeError('selector failed');
+  const select = () => {
+    throw cause;
+  };
+  assert.throws(() => job.send(select), (e) => e === cause);
+  await assert.rejects(job.dispatch('approve', 1, async () => {
+    job.send(select);
+    job.send('complete');
+  }), (e) => e === cause);
+  assert.equal(job.snapshot().state, 'success');
+});

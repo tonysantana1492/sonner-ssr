@@ -1288,3 +1288,52 @@ test('a restored job keeps the sequence of its open action', async () => {
   await restored.dispatch('cancel', 1, async (_, { seq }) => void seen.push(seq));
   assert.deepEqual(seen, [1]);
 });
+
+test('a publish inside ready, replay or live delivery arrives once and in order', () => {
+  const broker = memoryBroker();
+  const a = [], b = [];
+  const send = (seq) => broker.publish('user', { id: 'report', seq });
+  send(1);
+  const stopA = broker.subscribe('user', ({ seq }) => {
+    a.push(seq);
+    if (seq === 1 || seq === 4) send(seq === 1 ? 3 : 5);
+  }, { after: '0', ready: () => send(2), error: assert.fail });
+  const stopB = broker.subscribe('user', (frame) => b.push(frame.seq));
+  send(4);
+  stopA();
+  stopB();
+  assert.deepEqual(a, [1, 2, 3, 4, 5]);
+  assert.deepEqual(b, [4, 5]);
+});
+
+test('a failed replay detaches and repeated cleanup cannot remove a new listener', () => {
+  const broker = memoryBroker();
+  broker.publish('a', { id: 'a', seq: 1 });
+  let calls = 0;
+  assert.throws(() => broker.subscribe('a', () => {
+    calls++;
+    throw Error('replay failed');
+  }, { after: '0', ready() {}, error: assert.fail }), /replay failed/);
+  const old = broker.subscribe('a', assert.fail);
+  old();
+  const seen = [];
+  const stop = broker.subscribe('a', (frame) => seen.push(frame.seq));
+  old();
+  broker.publish('a', { id: 'a', seq: 2 });
+  stop();
+  assert.equal(calls, 1);
+  assert.deepEqual(seen, [2]);
+});
+
+test('one broken listener reports its failure after the other readers receive the message', () => {
+  const broker = memoryBroker();
+  const cause = Error('reader failed');
+  const off = broker.subscribe('a', () => { throw cause; });
+  const seen = [];
+  const stop = broker.subscribe('a', (frame) => seen.push(frame.seq));
+  assert.throws(() => broker.publish('a', { id: 'a', seq: 1 }), (e) => e === cause);
+  off();
+  broker.publish('a', { id: 'a', seq: 2 });
+  stop();
+  assert.deepEqual(seen, [1, 2]);
+});
