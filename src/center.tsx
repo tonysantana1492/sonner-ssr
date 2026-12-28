@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
-import { stale } from './history.js';
+import { progressTick, stale } from './history.js';
 import { kept } from './disconnect.js';
 import { say, type Labels } from './labels.js';
 import { loadCards, type Appearance } from './card-loader.js';
@@ -26,8 +26,6 @@ type Props = {
   limit?: number;
   labels?: Labels;
 };
-/** The same words with other numbers are progress, not news. */
-const words = (title: string) => title.replace(/\d+/g, '0');
 // The id of a card can have a dot, which the id of a plain message cannot.
 const listable = (event?: Flash) =>
   /^[\w.-]{1,128}$/.test(String(event?.id)) && isFlash({ ...event, id: 'card' }, event?.issuedAt);
@@ -35,7 +33,7 @@ function merge(entries: Entry[], entry: Entry) {
   const old = entries.find((x) => x.event.id === entry.event.id);
   if (old && entry.seq !== undefined && old.seq !== undefined) {
     if (stale(old, entry.seq, entry.sentAt)) return entries;
-    if (entry.seq > old.seq && old.active && entry.active && words(old.event.title) === words(entry.event.title))
+    if (old.active && entry.active && progressTick(old.seq, entry.seq, old.event.title, entry.event.title))
       return entries.map((x) => (x === old ? { ...entry, read: old.read } : x));
   }
   return [entry, ...entries.filter((x) => x !== old)];

@@ -1,7 +1,7 @@
-import { frameHistory } from './history.js';
+import { advances, frameHistory } from './history.js';
 import { emit } from './emit.js';
 import { asFlash, showCard } from './cards.js';
-import { toast } from './renderer.js';
+import { dismiss } from './toast-store.js';
 import { execute } from './quick.mjs';
 import { parseFrame, type Frame } from './flow.js';
 export type Command = { id: string; seq: number; event: string };
@@ -30,7 +30,7 @@ export function frameReceiver(options: LiveOptions) {
     const { notification: doc, id, seq } = f;
     if (doc && !entry.closed) {
       // Only an advancing sequence of the same run may inherit pending actions and focus.
-      const run = (previous && seq > previous.seq && runs.get(previous)) || ++serial;
+      const run = (previous && advances(previous.seq, seq) && runs.get(previous)) || ++serial;
       runs.set(entry, run);
       const event = asFlash(doc, id);
       showCard(doc, {
@@ -46,7 +46,7 @@ export function frameReceiver(options: LiveOptions) {
           return options.onAction({ id, seq, event: a.value });
         },
       });
-    } else if (!doc) toast.dismiss(id);
+    } else if (!doc) dismiss(id);
     emit('frame', f);
     options.onFrame?.(f);
     return true;

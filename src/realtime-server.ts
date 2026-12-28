@@ -367,21 +367,20 @@ export function createRealtime(broker: RealtimeBroker = memoryBroker(), director
   }
   return { send, start, publish, notify, routes, invalidate };
 }
-const key = Symbol.for('sonner-ssr.realtime.v1');
-const registry = globalThis as typeof globalThis & { [key]?: RealtimeBroker };
-const defaultBroker = registry[key] ?? memoryBroker();
-registry[key] = defaultBroker;
+// Importing an adapter or providing a broker should not allocate a second journal.
+function defaultBroker() {
+  const key = Symbol.for('sonner-ssr.realtime.v1');
+  const registry = globalThis as typeof globalThis & { [key]?: RealtimeBroker };
+  registry[key] ??= memoryBroker();
+  return registry[key];
+}
 /** What `sonner.config` exports: `notify` for your code, and `GET` for the route of the browser. */
 export function defineConfig({
   auth,
   broker,
-  organization,
-  group,
-  delivery,
   ...options
 }: Omit<RealtimeOptions, 'authorize'> & Directory & { auth: RealtimeOptions['authorize']; broker?: RealtimeBroker }) {
-  const directory = { ...(organization && { organization }), ...(group && { group }), ...(delivery && { delivery }) };
   // One broker in memory for the whole process, which survives the reloads of `next dev`.
-  const api = createRealtime(broker ?? defaultBroker, directory);
+  const api = createRealtime(broker ?? defaultBroker(), options);
   return { ...api, ...api.routes({ ...options, authorize: auth }) };
 }

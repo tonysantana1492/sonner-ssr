@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { emit } from './emit.js';
-import { toast } from './renderer.js';
+import { dismiss } from './toast-store.js';
 import { parseFrame } from './flow.js';
 import { openStream } from './stream.js';
 import { createLiveReceiver, frameReceiver, type Command, type LiveOptions } from './live-receiver.js';
@@ -27,7 +27,7 @@ function follow(options: LiveOptions) {
       }
     },
     close() {
-      for (const id of open) toast.dismiss(id);
+      for (const id of open) dismiss(id);
     },
   };
 }

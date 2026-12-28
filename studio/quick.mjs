@@ -1,7 +1,8 @@
 'use client';
 import { createElement as h, useContext, useState, useRef, useEffect } from 'react';
 
-import { Felt, inUse, Reading, toast } from './renderer.js';
+import { Felt, inUse, Reading } from './renderer.js';
+import { findToast } from './toast-store.js';
 import { say as inWords } from './labels.js';
 import { onScrollbar } from './scrollbar.js';
 import { paths, safeUrl, execute, ink, shapes, tall } from './primitives.mjs';
@@ -153,7 +154,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
   }, [done]);
   async function run(a) {
     if (memory.view.busy || (a.confirm && !window.confirm(a.label + '?'))) return;
-    const card = () => toast.getToasts().find((x) => x.id === event.id),
+    const card = () => findToast(event.id),
       pressed = card(),
       // The answer can come when another card is here.
       say = (change) => memory.round === round && put(change);

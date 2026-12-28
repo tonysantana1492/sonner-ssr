@@ -3,7 +3,8 @@ import { Component, createRef, useContext, type ReactNode, type Ref } from 'reac
 import { adopt } from './adopt.js';
 import { emit } from './emit.js';
 import { defaultsFor, type Appearance } from './card-loader.js';
-import { refresh, Texts, toast } from './renderer.js';
+import { Texts } from './renderer.js';
+import { refresh, dismiss, send } from './toast-store.js';
 import type { Durations, Flash } from './core.js';
 import { createFlash } from './create-flash.js';
 import { Quick, statusIcon, type Buttons } from './quick.mjs';
@@ -157,7 +158,7 @@ function Body({
         simulate={simulate}
         close={(auto) => {
           if (auto) onExpire?.();
-          if (!preview) toast.dismiss(event.id);
+          if (!preview) dismiss(event.id);
         }}
         quick={{
           layout: doc.expanded ? 'expandable' : 'bottom',
@@ -271,7 +272,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
     // An update keeps the focus and the open section, unless it asks for another start.
     instance = options.instanceKey ?? event.id + ':' + !!doc.behavior?.startExpanded;
   let expired = false;
-  return toast[themed && options.running && doc.type === 'info' ? 'loading' : doc.type](
+  return send(themed && options.running && doc.type === 'info' ? 'loading' : doc.type)(
     <Carry
       doc={doc}
       render={(anchor) => (

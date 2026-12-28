@@ -1,4 +1,4 @@
-import { stale } from './history.js';
+import { progressTick, stale } from './history.js';
 import { keptInbox } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
@@ -181,9 +181,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   }
   // An edit in another tab can race with the one-second progress write. Keep the
   // newer payload, but accept a read edit for an earlier tick of the same run.
-  const words = (title: string) => title.replace(/\d+/g, '0');
   function tick(old: InboxItem, next: InboxItem) {
-    return old.seq > 0 && next.seq > old.seq && old.active && next.active && words(old.title) === words(next.title);
+    return old.active && next.active && progressTick(old.seq, next.seq, old.title, next.title);
   }
   function load(shared = false) {
     const known = new Map(items.map((item) => [item.id, item]));
