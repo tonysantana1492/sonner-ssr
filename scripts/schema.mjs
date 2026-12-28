@@ -1,3 +1,4 @@
+import * as tag from '../dist/rule-tags.js';
 import { writeFileSync } from 'node:fs';
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 // The validator refuses blank text by itself, so its compact rules leave this pattern out.
@@ -136,28 +137,28 @@ writeFileSync('dist/notification.schema.json', JSON.stringify(schema, null, 2) +
 // Keep the published schema intact. Ship the subset read by check() as compact tuples.
 // Conditional requirements for action URLs and copy values are enforced by check().
 function rule(r) {
-  if (r.$ref === '#/$defs/block') return ['block'];
-  if (r.const === 1) return ['version'];
-  if (r.oneOf) return ['choice', r.oneOf.map(rule)];
+  if (r.$ref === '#/$defs/block') return [tag.BLOCK];
+  if (r.const === 1) return [tag.VERSION];
+  if (r.oneOf) return [tag.CHOICE, r.oneOf.map(rule)];
   switch (r.type) {
     case 'object':
       return [
-        'object',
+        tag.OBJECT,
         Object.fromEntries(Object.entries(r.properties).map(([key, value]) => [key, rule(value)])),
         r.required,
       ];
     case 'array':
-      return ['array', rule(r.items), r.maxItems];
+      return [tag.ARRAY, rule(r.items), r.maxItems];
     case 'integer':
-      return ['int', r.minimum, r.maximum];
+      return [tag.INT, r.minimum, r.maximum];
     case 'string':
       return r.enum
-        ? ['enum', r.enum]
+        ? [tag.ENUM, r.enum]
         : r.pattern !== written
-          ? ['text', r.maxLength, r.pattern]
-          : ['text', r.maxLength];
+          ? [tag.TEXT, r.maxLength, r.pattern]
+          : [tag.TEXT, r.maxLength];
     case 'boolean':
-      return ['bool'];
+      return [tag.BOOL];
     default:
       throw Error('Unsupported rule');
   }

@@ -1,4 +1,4 @@
-import { FrameHistory } from './history.js';
+import { frameHistory } from './history.js';
 import { emit } from './emit.js';
 import { asFlash, showCard } from './cards.js';
 import { toast } from './renderer.js';
@@ -15,7 +15,7 @@ export function createLiveReceiver(options: LiveOptions = {}) {
   return (input: unknown) => receive(parseFrame(input));
 }
 export function frameReceiver(options: LiveOptions) {
-  const seen = new FrameHistory();
+  const seen = frameHistory();
   return (f: Frame) => {
     const entry = seen.accept(f);
     if (!entry) {

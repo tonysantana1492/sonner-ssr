@@ -7,7 +7,7 @@ import {
   type JsonAction,
 } from './json.js';
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
-import { FrameHistory } from './history.js';
+import { frameHistory } from './history.js';
 import { openStream } from './stream.js';
 import { liveURL, openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
@@ -424,7 +424,7 @@ function register() {
     #style = node('style', '', css);
     #items = new Map<string, Card>();
     // The last sequence of each job, and the state in which someone closed its card.
-    #seen = new FrameHistory();
+    #seen = frameHistory();
     // The stacks that the mouse is over and that a finger holds.
     #hover: HTMLElement | undefined;
     #press: HTMLElement | undefined;
@@ -512,7 +512,7 @@ function register() {
       this.#disconnect();
       this.#hover = undefined;
       this.#release();
-      this.#seen = new FrameHistory();
+      this.#seen = frameHistory();
       // Back in the page, the element shows its document again.
       const value = this.#value;
       this.dismiss();
@@ -843,7 +843,7 @@ function register() {
       const again = this.#stream;
       this.#disconnect();
       const reset = (keep?: boolean) => {
-        this.#seen = new FrameHistory();
+        this.#seen = frameHistory();
         for (const [id, { live }] of this.#items) if (live?.url && !(keep && live.done)) this.dismiss(id);
       };
       // Another job does not take the result of the last one away. Another person takes everything.

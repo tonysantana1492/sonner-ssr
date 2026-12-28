@@ -12,21 +12,22 @@ type Position = { seq: number; sentAt: number; closed?: string };
 
 // Never retain the document. Bursts of completed cards must not evict a live job.
 // Keep a separate bounded history for each, including when the connection never closes.
-export class FrameHistory {
-  active = new Map<string, Position>();
-  finished = new Map<string, Position>();
+export function frameHistory() {
+  const active = new Map<string, Position>();
+  const finished = new Map<string, Position>();
 
-  accept({ id, seq, sentAt, state, done }: Frame) {
-    const last = this.active.get(id) ?? this.finished.get(id);
+  function accept({ id, seq, sentAt, state, done }: Frame) {
+    const last = active.get(id) ?? finished.get(id);
     if (last && stale(last, seq, sentAt)) return;
     const entry: Position = { seq, sentAt };
     // A dismissal suppresses ticks, but not a restart, state change or result.
     if (!done && last?.closed === state && seq > last.seq) entry.closed = state;
-    this.active.delete(id);
-    this.finished.delete(id);
-    const history = done ? this.finished : this.active;
+    active.delete(id);
+    finished.delete(id);
+    const history = done ? finished : active;
     history.set(id, entry);
     if (history.size > 256) history.delete(history.keys().next().value as string);
     return entry;
   }
+  return { active, accept };
 }

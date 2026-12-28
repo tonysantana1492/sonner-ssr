@@ -13,7 +13,9 @@ for (const [file, name] of [
   ['renderer', 'renderer'],
   ['presets', 'cards'],
 ]) {
-  const css = small(readFileSync('studio/' + file + '.css', 'utf8'));
+  const source = readFileSync('studio/' + file + '.css', 'utf8');
+  // The Studio loads the full presets.css. A card never creates its demo viewport.
+  const css = small(name === 'cards' ? source.replace(/^\.ssr-studio\b.*[,}]$/gm, '') : source);
   writeFileSync('dist/' + name + '-css.js', 'export default ' + JSON.stringify(css) + ';\n');
 }
 import './schema.mjs';
@@ -40,6 +42,11 @@ for (const [from, to] of [
   ['var(--toast-text,CanvasText)', 'var(--toast-text)'],
   [',strong,small', ''],
   ['.json-block progress', 'progress'],
+  // Only JSON blocks create images, dividers and expandable text in the shadow tree.
+  ['.json-block img', 'img'],
+  ['.json-block hr', 'hr'],
+  ['.json-block summary', 'summary'],
+  ['.demo-toast .qa-card,.demo-toast .qa-card button', '.qa-card,.qa-card button'],
   [',.demo-toast--progress .toast-fill', ''],
   // The glow sits directly on the panel, outside the scrollable body.
   ['z-index:-1;border-radius:var(--demo-radius)', 'z-index:-1;border-radius:inherit'],
@@ -57,6 +64,9 @@ const web = await build({
   entryPoints: ['dist/web.js'],
   format: 'esm',
   platform: 'browser',
+  charset: 'utf8',
+  // Closed over by the bundle. Keep DOM properties, JSON fields, public methods and event details intact.
+  mangleProps: /^(doc|el|panel|renew|destroy|expand|job|wait|route|ghost|parts|paint|busy|flow|follow)$/,
   define: { __SONNER_WEB__: 'true' },
   bundle: true,
   minify: true,
