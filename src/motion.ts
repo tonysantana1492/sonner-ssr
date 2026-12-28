@@ -142,7 +142,7 @@ export function morph(panel: HTMLElement, { ghost, parts, h, paint: from, busy }
       }
       // A new element would start its light again. Keep the pace of the one it replaces.
       const flow = meter?.getAnimations()[0];
-      if (flow && o.flow != null) flow.startTime = o.flow;
+      if (flow && o.flow) flow.startTime = o.flow;
     } else if (!busy)
       play(
         n.el,
