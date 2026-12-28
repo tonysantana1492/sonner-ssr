@@ -339,24 +339,22 @@ function makeCard(
     if (toggle?.ariaExpanded === 'true') expand?.(false);
     else close();
   };
+  let down: PointerEvent | undefined;
   body.onpointerdown = (e) => {
     from = e;
+    if (settings.gestures === false) return;
+    used = false;
+    const target = e.target as Element;
+    if (target.closest('button,details') || !e.isPrimary || e.button !== 0 || onScrollbar(target, e.offsetX)) return;
+    down = e;
+    target.setPointerCapture?.(e.pointerId);
+    if (expand)
+      hold = window.setTimeout(() => {
+        used = true;
+        expand?.(true);
+      }, 480);
   };
   if (settings.gestures !== false) {
-    let down: PointerEvent | undefined;
-    body.onpointerdown = (e) => {
-      from = e;
-      used = false;
-      const target = e.target as Element;
-      if (target.closest('button,details') || !e.isPrimary || e.button !== 0 || onScrollbar(target, e.offsetX)) return;
-      down = e;
-      target.setPointerCapture?.(e.pointerId);
-      if (expand)
-        hold = window.setTimeout(() => {
-          used = true;
-          expand?.(true);
-        }, 480);
-    };
     body.onpointermove = (e) => {
       // A long press and a click stay in their place.
       if (!down || down.pointerId !== e.pointerId) return;
@@ -437,11 +435,13 @@ function register() {
       document[method]('visibilitychange', this.#update);
       document[method]('pointerdown', this.#outside, true);
     }
-    #release = () => {
-      this.#press = undefined;
-      for (const type of ['pointerup', 'pointercancel', 'blur']) removeEventListener(type, this.#release, true);
+    #release = () => this.#pressStack();
+    #pressStack(stack?: HTMLElement) {
+      this.#press = stack;
+      const method = stack ? 'addEventListener' : 'removeEventListener';
+      for (const type of ['pointerup', 'pointercancel', 'blur']) window[method](type, this.#release, true);
       this.#hold();
-    };
+    }
     // Using one card holds the whole stack, so its neighbours do not leave or move meanwhile.
     #hold() {
       for (const { el, pause } of this.#items.values()) {
@@ -594,11 +594,7 @@ function register() {
             this.#hover = e.type === 'pointerenter' && e.pointerType !== 'touch' ? stack : undefined;
             this.#hold();
           };
-          group.onpointerdown = () => {
-            this.#press = stack;
-            for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, this.#release, true);
-            this.#hold();
-          };
+          group.onpointerdown = () => this.#pressStack(stack);
           group.part.add('stack');
           this.#root.append(group);
         }
