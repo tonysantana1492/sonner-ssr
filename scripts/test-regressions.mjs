@@ -1515,19 +1515,16 @@ const tests = {
         // It never fades or travels back, whether it had arrived or was on its way. WebKit can report
         // one stale frame as a transition ends, so a restart has to last two.
         const behind = (now, was) => now[0] < was[0] - 0.01 || now[1] < was[1] - 1;
-        const restarts = frames
-          .slice(2)
-          .flatMap((after, i) =>
-            after.filter((card, n) => [card, frames[i + 1][n]].every((x) => behind(x, frames[i][n]))),
-          );
-        const at = frames.findIndex((frame, i) => i > 1 && frame.some((card, n) =>
-          [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n])),
-        ));
-        return { moved, restarts: restarts.length, ...(at >= 0 && { wait, expand, frames: frames.slice(at - 2, at + 3) }) };
+        const at = frames.findIndex(
+          (frame, i) =>
+            i > 1 && frame.some((card, n) => [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n]))),
+        );
+        if (at >= 0) throw Error(JSON.stringify({ wait, expand, update, at, frames: frames.slice(at - 2, at + 3) }));
+        return moved;
       };
       return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
     });
-    assert.deepEqual(state, Array(4).fill({ moved: true, restarts: 0 }), JSON.stringify(state));
+    assert.deepEqual(state, Array(4).fill(true));
   },
   async 'a light does not run again when its dialog closes, and a queued card still enters'(page) {
     const state = await page.evaluate(async () => {
