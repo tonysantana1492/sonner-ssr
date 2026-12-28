@@ -11,7 +11,7 @@ import {
   type NotificationJSON,
 } from './json.js';
 import { toast } from './renderer.js';
-import { cancelledQueue, keptQueue, watchLogout } from './disconnect.js';
+import { cancelledQueue, keptQueue, queueClaims, watchLogout } from './disconnect.js';
 import { uid } from './uid.js';
 import type { payload } from './channels.js';
 
@@ -64,7 +64,7 @@ export function createQueue({
   if (!scope.trim() || ![delay, retryMs].every((ms) => Number.isFinite(ms) && ms >= 0))
     throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
-  const key = 'sonner-ssr:claims:' + scope;
+  const key = queueClaims + scope;
   let timer: number | undefined,
     disposed = false;
   let claims: Record<string, number> = {};
@@ -278,8 +278,11 @@ export function createQueue({
             .slice(-99),
         );
         const doc = structuredClone(entry.doc);
-        if (entry.count > 1 && doc.content.length < 48)
+        if (entry.count > 1 && doc.content.length < 48) {
+          // A counter is optional. The original document already passed validation.
           doc.content.unshift({ kind: 'badge', text: '× ' + entry.count });
+          if (new TextEncoder().encode(JSON.stringify(doc)).length > 65536) doc.content.shift();
+        }
         const current = generation;
         showing.add(entry);
         try {
@@ -343,7 +346,11 @@ export function createQueue({
       unread = new Set();
     }
   }
-  const unwatch = watchLogout(clear);
+  const unwatch = watchLogout(() => {
+    claims = {};
+    own.clear();
+    clear();
+  });
   window.addEventListener('online', schedule);
   document.addEventListener('focusout', schedule);
   document.addEventListener('visibilitychange', schedule);
@@ -378,6 +385,7 @@ export function createQueue({
     dispose() {
       if (disposed) return;
       disposed = true;
+      generation++;
       clearTimeout(restoreTimer);
       clearTimeout(timer);
       for (const entry of retries.keys()) cancel(entry);

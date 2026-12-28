@@ -1,7 +1,7 @@
 import { advances, frameHistory } from './history.js';
 import { emit } from './emit.js';
 import { asFlash, showCard } from './cards.js';
-import { dismiss } from './toast-store.js';
+import { dismiss, findToast } from './toast-store.js';
 import { execute } from './quick.mjs';
 import { parseFrame, type Frame } from './flow.js';
 export type Command = { id: string; seq: number; event: string };
@@ -16,7 +16,7 @@ export function createLiveReceiver(options: LiveOptions = {}) {
 }
 // A new connection may be mounted before a previous action has settled.
 let serial = 0;
-export function frameReceiver(options: LiveOptions) {
+export function frameReceiver(options: LiveOptions, owned?: WeakSet<object>) {
   const seen = frameHistory();
   // Positions retire with the bounded history. Retain no notification documents.
   const runs = new WeakMap<object, number>();
@@ -46,6 +46,11 @@ export function frameReceiver(options: LiveOptions) {
           return options.onAction({ id, seq, event: a.value });
         },
       });
+      // Results outlive their connection. Record ownership before callbacks can replace the card.
+      if (owned && !f.done) {
+        const item = findToast(id);
+        if (item) owned.add(item);
+      }
     } else if (!doc) dismiss(id);
     emit('frame', f);
     options.onFrame?.(f);

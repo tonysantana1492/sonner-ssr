@@ -34,6 +34,8 @@ export const history = new Map<ID, ToastT>();
 const scalar = (value: Content) => (typeof value === 'string' || typeof value === 'number' ? value : undefined);
 // Cards of toast.send whose code is still on its way. A later toast or dismiss with the same id takes them out.
 export const pending = new Map<ID, unknown>();
+// A definitive replacement supersedes a promise even if the replacement is later dismissed.
+export const runs = new Map<ID, object>();
 // As in Sonner, an empty id is no id.
 export const named = (id?: ID) => (id === '' ? undefined : id) ?? 'auto-' + ++serial;
 // Internal delivery needs none of the optional methods on toast.
@@ -46,6 +48,7 @@ export const send = (type: Kind) => (title: Content, options?: ToastOptions | nu
   const kept = !opts.replace && !old?.replace && old;
   const next = { ...kept, ...opts, id, title, type, version, jsx, felt: old?.felt ?? { born: version } };
   pending.delete(id);
+  if (type !== 'loading') runs.delete(id);
   history.set(id, { id, type, title: scalar(title), description: scalar(next.description) });
   if (history.size > 100) history.delete(history.keys().next().value ?? id);
   // The list is already bounded. A single insertion can evict at most one card.

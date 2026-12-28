@@ -1,5 +1,5 @@
 import { progressTick, stale } from './history.js';
-import { keptInbox } from './disconnect.js';
+import { keptInbox, keptRows } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
 import { notificationTitle } from './json.js';
@@ -28,9 +28,14 @@ type Notice = Pick<InboxItem, 'id' | 'title'> & Partial<Omit<InboxItem, 'id' | '
 export function notifyInbox(item: Notice, scope: string) {
   window.dispatchEvent(new CustomEvent('sonner-ssr:inbox', { detail: { item, scope } }));
 }
+// Each message has its own storage key. Two tabs adding different IDs never
+// write the same value, even when the browser delays cross-process storage events.
+const prefixFor = (scope: string) => keptRows + JSON.stringify(scope) + ':';
 export function clearInbox(scope: string) {
   try {
     localStorage.removeItem(keptInbox + scope);
+    const prefix = prefixFor(scope);
+    for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
   } catch {
     // Without storage there is nothing to remove. Signing out goes on.
   }
@@ -53,7 +58,10 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   const { scope, onOpen, onError, labels } = options;
   const word = (text: Label) => say(labels, text);
   if (!scope) throw TypeError('Provide an account scope');
-  const key = keptInbox + scope;
+  const legacy = keptInbox + scope;
+  const prefix = prefixFor(scope);
+  const key = (id: string) => prefix + id;
+  const stored = new Map<string, string>();
   const box = panel(
     host,
     options,
@@ -188,8 +196,47 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     const known = new Map(items.map((item) => [item.id, item]));
     if (config.persist)
       try {
-        const data = JSON.parse(localStorage.getItem(key) ?? '[]');
-        items = Array.isArray(data) ? data.filter(valid).slice(0, config.limit) : [];
+        const next: InboxItem[] = [];
+        stored.clear();
+        for (const name of Object.keys(localStorage)) {
+          if (!name.startsWith(prefix)) continue;
+          const raw = localStorage.getItem(name);
+          if (!raw) continue;
+          try {
+            const row = JSON.parse(raw);
+            if (!valid(row) || key(row.id) !== name) continue;
+            next.push(row);
+            stored.set(row.id, raw);
+          } catch (e) {
+            onError?.(e);
+          }
+        }
+        // Import only missing rows. A malformed snapshot must not hide newer messages.
+        const prior = localStorage.getItem(legacy);
+        if (prior !== null) {
+          try {
+            const list = JSON.parse(prior);
+            if (Array.isArray(list)) {
+              const missing: InboxItem[] = list
+                .filter(valid)
+                .filter((item) => !stored.has(item.id))
+                .slice(0, config.limit);
+              next.push(...missing);
+              for (const item of missing) {
+                const raw = JSON.stringify(item);
+                localStorage.setItem(key(item.id), raw);
+                stored.set(item.id, raw);
+              }
+            }
+            localStorage.removeItem(legacy);
+          } catch (e) {
+            onError?.(e);
+          }
+        }
+        // Concurrent tabs may share a timestamp. Use a stable tie-breaker for eviction.
+        next.sort((a, b) => b.time - a.time || (a.id < b.id ? -1 : 1));
+        items = next.slice(0, config.limit);
+        for (const item of next.slice(config.limit)) drop(item.id);
       } catch (e) {
         onError?.(e);
       }
@@ -214,17 +261,29 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   function defer() {
     if (config.persist) timer ??= window.setTimeout(() => store(true), 1000);
   }
+  function drop(id: string) {
+    if (localStorage.getItem(key(id)) === stored.get(id)) localStorage.removeItem(key(id));
+    stored.delete(id);
+  }
   function store(deferred = false) {
     clearTimeout(timer);
     timer = undefined;
-    if (config.persist)
-      try {
-        // Signing out may have erased the history already. Do not write it back.
-        if (deferred && localStorage.getItem(key) === null) return;
-        localStorage.setItem(key, JSON.stringify(items));
-      } catch (e) {
-        onError?.(e);
+    if (!config.persist) return;
+    try {
+      const retained = new Set(items.map((item) => item.id));
+      for (const id of stored.keys()) if (!retained.has(id)) drop(id);
+      for (const item of items) {
+        const raw = JSON.stringify(item);
+        const before = stored.get(item.id);
+        if (raw === before) continue;
+        // A queued progress write must never undo a clear or a newer remote edit.
+        if (deferred && localStorage.getItem(key(item.id)) !== before) continue;
+        localStorage.setItem(key(item.id), raw);
+        stored.set(item.id, raw);
       }
+    } catch (e) {
+      onError?.(e);
+    }
   }
   function save() {
     store();
@@ -244,7 +303,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       app: x.app ?? '',
       sender: x.sender ?? '',
       category: x.category ?? 'Updates',
-      time: Date.now(),
+      time: Math.max(Date.now(), (items[0]?.time ?? 0) + 1),
       active: x.active ?? false,
       seq: x.seq ?? 0,
       ...(x.sentAt !== undefined && { sentAt: x.sentAt }),
@@ -312,6 +371,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     clearTimeout(timer);
     timer = undefined;
     items = [];
+    stored.clear();
     heard.clear();
     draw();
   }
@@ -323,7 +383,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   window.addEventListener(
     'storage',
     (e) => {
-      if (config.persist && (e.key === key || !e.key)) load(true);
+      if (config.persist && (!e.key || e.key.startsWith(prefix) || e.key === legacy)) load(true);
     },
     { signal: controller.signal },
   );

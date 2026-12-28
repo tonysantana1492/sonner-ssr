@@ -1404,7 +1404,7 @@ const tests = {
       for (let i = 1; i < 99; i++) job.progress(i);
       out.push(badge(), writes);
       stop();
-      const stored = JSON.parse(localStorage.getItem('sonner-ssr:inbox:u'))[0];
+      const stored = JSON.parse(localStorage.getItem('sonner-ssr:inbox-row:"u":' + job.snapshot().id));
       out.push(stored.read, stored.seq === job.snapshot().seq);
       window.opened = [];
       render(h(App));
@@ -4355,7 +4355,7 @@ const tests = {
       seen.push(read().join('|'));
       arrived(createFlash('info', 'Third'));
       await sleep(50);
-      seen.push(read().join('|'), localStorage.getItem('sonner-ssr:inbox:both').includes('First'));
+      seen.push(read().join('|'), Object.values(localStorage).some((raw) => raw.includes('First')));
       clearInbox('both');
       return seen;
     });
@@ -4410,7 +4410,7 @@ const tests = {
       stop = mountInbox(el, defaultInbox, { scope: 'agent' });
       seen.push(running());
       // Another tab still hears it.
-      const key = 'sonner-ssr:inbox:agent';
+      const key = 'sonner-ssr:inbox-row:"agent":task';
       localStorage.setItem(key, localStorage.getItem(key).replace('"seq":3', '"seq":4'));
       window.dispatchEvent(new StorageEvent('storage', { key }));
       seen.push(running());

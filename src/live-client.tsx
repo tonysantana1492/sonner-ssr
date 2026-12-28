@@ -1,25 +1,21 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { emit } from './emit.js';
-import { dismiss } from './toast-store.js';
+import { expire, open } from './toast-store.js';
 import { parseFrame } from './flow.js';
 import { openStream } from './stream.js';
 import { createLiveReceiver, frameReceiver, type Command, type LiveOptions } from './live-receiver.js';
 export { createLiveReceiver, type Command, type LiveOptions };
 function follow(options: LiveOptions) {
-  const receive = frameReceiver(options);
-  const open = new Set<string>();
+  // Only dismiss snapshots still owned by this connection. Evicted cards must be collectable.
+  const owned = new WeakSet<object>();
+  const receive = frameReceiver(options, owned);
   return {
     /** Returns whether it was the last update of its job. */
     message(data: string) {
       try {
         const frame = parseFrame(data);
-        const { id, done } = frame;
-        if (!receive(frame)) return false;
-        // A result outlives its connection. It leaves when its time runs out or someone closes it.
-        if (done) open.delete(id);
-        else open.add(id);
-        return done;
+        return receive(frame) && frame.done;
       } catch (error) {
         emit('diagnostic', 'Invalid update');
         options.onError?.(error);
@@ -27,7 +23,7 @@ function follow(options: LiveOptions) {
       }
     },
     close() {
-      for (const id of open) dismiss(id);
+      for (const item of open) if (owned.has(item)) expire(item);
     },
   };
 }
