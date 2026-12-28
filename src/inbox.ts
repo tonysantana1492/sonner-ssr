@@ -1,3 +1,4 @@
+import { stale } from './history.js';
 import { keptInbox } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
@@ -123,6 +124,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     if (node.textContent !== text) node.textContent = text;
   }
   function draw() {
+    const retained = new Set(items.map((item) => item.id));
+    for (const id of heard) if (!retained.has(id)) heard.delete(id);
     write(badge, String(items.filter((i) => !i.read).length));
     for (const { name, tab } of tabs) tab.setAttribute('aria-pressed', String(name === filter));
     const { activeElement: from } = list.getRootNode() as Document | ShadowRoot;
@@ -168,7 +171,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       if (old !== node && !(old?.matches('h4,p') && old.isEqualNode(node))) list.insertBefore(node, old ?? null);
     }
     while (list.childElementCount > next.length) list.lastElementChild?.remove();
-    for (const id of rows.keys()) if (!items.some((i) => i.id === id)) rows.delete(id);
+    for (const id of rows.keys()) if (!retained.has(id)) rows.delete(id);
     // An item can leave the list, or move in it, while it has the focus.
     if (at >= 0 && !list.contains((list.getRootNode() as Document | ShadowRoot).activeElement)) {
       const buttons = list.querySelectorAll('button');
@@ -229,9 +232,15 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     const old = items.find((i) => i.id === entry.id);
     if (!valid(entry)) return;
     const first = !heard.has(entry.id);
+    if (old && entry.seq > 0 && stale(old, entry.seq, entry.sentAt)) {
+      // Only an exact replay confirms that a restored task is still active.
+      if (first && old.seq === entry.seq && old.sentAt === entry.sentAt) {
+        heard.add(entry.id);
+        draw();
+      }
+      return;
+    }
     heard.add(entry.id);
-    const later = old && entry.sentAt !== undefined && entry.sentAt > (old.sentAt ?? old.time);
-    if (old && entry.seq > 0 && old.seq >= entry.seq && !later) return first && draw();
     // A progress tick is not news. It keeps the place and the read mark, and is stored at most once a second.
     const words = (title: string) => title.replace(/\d+/g, '0');
     if (old && entry.seq > 0 && old.active && entry.active && words(old.title) === words(entry.title)) {
@@ -273,6 +282,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
         sentAt: f.sentAt,
       });
     else {
+      const old = items.find((item) => item.id === f.id);
+      if (!old || stale(old, f.seq, f.sentAt)) return;
       items = items.filter((i) => i.id !== f.id);
       save();
     }

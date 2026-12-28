@@ -145,11 +145,15 @@ export function webPush<T>(
         url: link,
       });
     // A link that leaves no room is left out, and the notification opens the page.
-    if (large(write(''))) link = undefined;
+    if (large(write(''))) {
+      link = undefined;
+      // The encoded fallback page and title alone can exceed the budget.
+      if (large(write(''))) throw new RangeError('Web Push payload too large');
+    }
     let data = write(body);
-    for (let max = body.length; max > 1 && large(data);) {
+    for (let max = body.length; max && large(data);) {
       max = Math.floor(max * 0.9);
-      data = write(shorten(body, max));
+      data = write(max ? shorten(body, max) : '');
     }
     return client.sendNotification(subscription, data);
   });

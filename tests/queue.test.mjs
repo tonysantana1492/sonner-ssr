@@ -176,3 +176,86 @@ test('the text for the history is never cut inside an emoji', async (t) => {
   inboxChannel({ notification: doc, title: 'Hi', body: 'a' + '😀'.repeat(300) });
   assert.ok(detail.description.isWellFormed() && detail.description.endsWith('…'), detail.description.slice(-4));
 });
+
+test('each group has six retries and other messages do not revive exhausted entries', async (t) => {
+  const { create } = page(t);
+  const tries = { First: 0, Second: 0, Healthy: 0 };
+  let recovered = false;
+  const queue = create({
+    scope: 'groups',
+    delay: 1,
+    retryMs: 1,
+    deliver(doc) {
+      const title = words(doc);
+      tries[title]++;
+      if (!recovered && title !== 'Healthy') throw Error('temporarily unavailable');
+    },
+  });
+  queue.send(card('First'));
+  await until(() => tries.First === 7);
+  queue.send(card('Second'));
+  await until(() => tries.Second >= 2);
+  queue.send(card('Healthy'));
+  await until(() => tries.Second === 7 && tries.Healthy === 1);
+  assert.deepEqual(tries, { First: 7, Second: 7, Healthy: 1 });
+  recovered = true;
+  await queue.flush();
+  await queue.flush();
+  assert.deepEqual(tries, { First: 8, Second: 8, Healthy: 1 });
+});
+
+test('a temporary read failure retries a persisted entry but respects a deletion', async (t) => {
+  const { create, localStorage: store } = page(t);
+  const shown = [];
+  const errors = [];
+  const queue = create({
+    scope: 'reads',
+    persist: true,
+    delay: 2,
+    retryMs: 5,
+    deliver: (doc) => shown.push(words(doc)),
+    onError: (e) => errors.push(e.message),
+  });
+  // The first read of each pending item fails after a successful write.
+  const blocked = new Set();
+  globalThis.localStorage = {
+    ...store,
+    setItem: store.setItem,
+    removeItem: store.removeItem,
+    getItem(key) {
+      if (key.includes('pending') && !blocked.has(key)) {
+        blocked.add(key);
+        if (key.endsWith('deleted')) store.removeItem(key);
+        throw Error('read failed');
+      }
+      return store.getItem(key);
+    },
+  };
+  queue.send(card('Recover'), { group: 'recover' });
+  queue.send(card('Deleted'), { group: 'deleted' });
+  await until(() => shown.length && errors.length === 2);
+  await sleep(30);
+  assert.deepEqual(errors, ['read failed', 'read failed']);
+  assert.deepEqual(shown, ['Recover']);
+  assert.equal(Object.keys(store).some((key) => key.includes('pending')), false);
+});
+
+test('replacing or clearing a failed entry cancels its pending retry', async (t) => {
+  const { create } = page(t);
+  const seen = [];
+  const queue = create({
+    scope: 'replace',
+    retryMs: 25,
+    delay: 1,
+    deliver(doc) {
+      seen.push(words(doc));
+      if (words(doc) !== '× 2 New') throw Error('failed');
+    },
+  });
+  await queue.send(card('Old'), { group: 'one', critical: true });
+  await queue.send(card('New'), { group: 'one', critical: true });
+  await queue.send(card('Discard'), { critical: true });
+  queue.clear();
+  await sleep(70);
+  assert.deepEqual(seen, ['Old', '× 2 New', 'Discard']);
+});

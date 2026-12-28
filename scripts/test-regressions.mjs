@@ -1515,16 +1515,16 @@ const tests = {
         // It never fades or travels back, whether it had arrived or was on its way. WebKit can report
         // one stale frame as a transition ends, so a restart has to last two.
         const behind = (now, was) => now[0] < was[0] - 0.01 || now[1] < was[1] - 1;
-        const restarts = frames
-          .slice(2)
-          .flatMap((after, i) =>
-            after.filter((card, n) => [card, frames[i + 1][n]].every((x) => behind(x, frames[i][n]))),
-          );
-        return { moved, restarts: restarts.length };
+        const at = frames.findIndex(
+          (frame, i) =>
+            i > 1 && frame.some((card, n) => [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n]))),
+        );
+        if (at >= 0) throw Error(JSON.stringify({ wait, expand, update, at, frames: frames.slice(at - 2, at + 3) }));
+        return moved;
       };
       return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
     });
-    assert.deepEqual(state, Array(4).fill({ moved: true, restarts: 0 }));
+    assert.deepEqual(state, Array(4).fill(true));
   },
   async 'a light does not run again when its dialog closes, and a queued card still enters'(page) {
     const state = await page.evaluate(async () => {
@@ -2403,18 +2403,25 @@ const tests = {
     await page.evaluate(outputFiles[0].text);
     const got = await page.evaluate(async () => {
       Object.defineProperty(navigator, 'onLine', { value: true });
-      const got = [];
+      const order = [];
+      let active = 0, peak = 0;
       const deliver = async (doc) => {
-        got.push(doc.content[0].text);
+        peak = Math.max(peak, ++active);
+        const attempt = order.push(doc.content[0].text);
         await sleep(20);
-        if (got.length === 1) throw Error('First delivery fails');
+        active--;
+        if (attempt === 1) throw Error('First delivery fails');
       };
-      const queue = createQueue({ scope: 'plain', deliver, onError: () => {} });
+      const queue = createQueue({ scope: 'plain', deliver, retryMs: 40, onError: () => {} });
       await Promise.all(['A', 'B', 'C'].map((text) => queue.send(card(text), { critical: true })));
-      return got;
+      // B and C do not force an early retry of A. Wait for its own timer and the last delivery.
+      await until(() => order.length >= 4 && !active);
+      queue.dispose();
+      return { order, peak };
     });
-    assert.deepEqual(got.slice(0, 1), ['A']);
-    assert.deepEqual(got.slice(1).toSorted(), ['A', 'B', 'C']);
+    assert.equal(got.peak, 1);
+    assert.deepEqual(got.order.slice(0, 1), ['A']);
+    assert.deepEqual(got.order.slice(1).toSorted(), ['A', 'B', 'C']);
   },
   async 'a push in two tabs is shown once, in the tab on screen'(page) {
     const start = (hidden) => {
@@ -2445,26 +2452,38 @@ const tests = {
   },
   async 'the Inbox shows a new run of the same task'(page) {
     const titles = await page.evaluate(async () => {
-      render(h(NotificationInbox, { scope: 'runs', settings: { ...defaultInbox } }));
-      await sleep(50);
+      render(h('div', null, h(NotificationCenter), h(NotificationInbox, { scope: 'runs' })));
+      const root = await until(
+        () => [...document.querySelectorAll('main div')].find((el) => el.shadowRoot)?.shadowRoot,
+      );
       const titles = [];
       const send = async (seq, sentAt, text, done = false) => {
-        const notification = card(text);
+        const notification = text ? card(text) : null;
         dispatchEvent(
           new CustomEvent('sonner-ssr:frame', { detail: { id: '7', seq, state: 'a', sentAt, done, notification } }),
         );
+        // The center loads the card renderer asynchronously, even for an obsolete frame.
         await sleep(30);
-        const root = [...document.querySelectorAll('*')].map((e) => e.shadowRoot).find(Boolean) ?? document;
-        titles.push(root.querySelector('article button').firstChild.textContent);
+        const inbox = root.querySelector('article button')?.firstChild.textContent;
+        const center = () => document.querySelector('.ssr-center>button')?.textContent.replace(/^● /, '');
+        await until(() => center() === inbox);
+        titles.push([inbox, center()]);
       };
       await send(1, 1000, 'Exporting');
       await send(5, 2000, 'Ready', true);
       await send(4, 1900, 'Late frame');
       await send(5, 2000, 'Repeated frame', true);
       await send(1, 9000, 'Exporting again');
+      await send(6, 2100, 'Late result from the first run', true);
+      await send(7, 2200, null, true);
+      await send(2, 9000, 'Second tick');
       return titles;
     });
-    assert.deepEqual(titles, ['Exporting', 'Ready', 'Ready', 'Ready', 'Exporting again']);
+    const run = [
+      'Exporting', 'Ready', 'Ready', 'Ready',
+      'Exporting again', 'Exporting again', 'Exporting again', 'Second tick',
+    ];
+    assert.deepEqual(titles, run.map((text) => [text, text]));
   },
   async 'a result stays when its connection component leaves'(page) {
     const left = await page.evaluate(async () => {
@@ -5056,6 +5075,7 @@ const only = process.argv.slice(2);
 const touchable = name === 'chromium';
 const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
+  for (const part of only) assert.ok(queue.some(([title]) => title.includes(part)), 'No test matches ' + part);
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {

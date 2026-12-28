@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
+import { stale } from './history.js';
 import { kept } from './disconnect.js';
 import { say, type Labels } from './labels.js';
 import { loadCards, type Appearance } from './card-loader.js';
@@ -33,7 +34,7 @@ const listable = (event?: Flash) =>
 function merge(entries: Entry[], entry: Entry) {
   const old = entries.find((x) => x.event.id === entry.event.id);
   if (old && entry.seq !== undefined && old.seq !== undefined) {
-    if (entry.seq <= old.seq && (entry.sentAt ?? 0) <= (old.sentAt ?? 0)) return entries;
+    if (stale(old, entry.seq, entry.sentAt)) return entries;
     if (old.active && entry.active && words(old.event.title) === words(entry.event.title))
       return entries.map((x) => (x === old ? { ...entry, read: old.read } : x));
   }

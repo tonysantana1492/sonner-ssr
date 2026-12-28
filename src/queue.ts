@@ -71,12 +71,32 @@ export function createQueue({
   // What this tab showed itself, and what it is showing now.
   const own = new Map<string, number>();
   const showing = new WeakSet<Entry>();
-  let failures = 0,
-    again: number | undefined;
+  // Retry state belongs to this exact version of a group. Never serialize timer handles.
+  const retries = new Map<Entry, { failures: number; timer: number | undefined }>();
+  function cancel(entry: Entry) {
+    clearTimeout(retries.get(entry)?.timer);
+    retries.delete(entry);
+  }
+  function retry(id: string, entry: Entry) {
+    if (disposed || pending.get(id) !== entry) return;
+    const state = retries.get(entry) ?? { failures: 0, timer: undefined };
+    if (state.timer !== undefined || state.failures > 6) return;
+    retries.set(entry, state);
+    if (++state.failures > 6) return;
+    state.timer = window.setTimeout(() => {
+      state.timer = undefined;
+      if (pending.get(id) === entry) void run(false, entry);
+    }, retryMs * 2 ** (state.failures - 1));
+  }
+  function waiting(entry: Entry) {
+    const state = retries.get(entry);
+    return state && (state.timer !== undefined || state.failures > 6);
+  }
   const prefix = keptQueue + JSON.stringify(scope) + ':';
   const storedEntries = new Map<string, string>();
   function remove(id: string, entry: Entry) {
     if (pending.get(id) !== entry) return;
+    cancel(entry);
     pending.delete(id);
     const k = prefix + id;
     if (storedEntries.has(id))
@@ -140,19 +160,21 @@ export function createQueue({
     if (timer === undefined && !disposed)
       timer = window.setTimeout(() => {
         timer = undefined;
-        void flush();
+        void run();
       }, delay);
   }
-  const flush = () => run();
-  async function run(urgent = false) {
+  // An explicit flush may also retry exhausted entries.
+  const flush = () => run(false, undefined, true);
+  async function run(urgent = false, only?: Entry, manual = false) {
     if (disposed || !navigator.onLine) return;
     const deferred = () => document.hidden || typing();
-    let failed = false;
     for (const [id, entry] of [...pending].sort((a, b) => Number(b[1].critical) - Number(a[1].critical))) {
+      if ((only && only !== entry) || (!manual && waiting(entry))) continue;
       // The others keep waiting for the rest of their group.
       if (!entry.critical && (urgent || deferred())) continue;
       const send = async () => {
-        if (disposed || pending.get(id) !== entry) return;
+        if (disposed || pending.get(id) !== entry || (!manual && waiting(entry))) return;
+        if (manual) cancel(entry);
         const now = Date.now();
         // The message is part of the digest. Two different ones in a row are both news.
         const message = JSON.stringify([id, entry.doc]);
@@ -188,9 +210,7 @@ export function createQueue({
         showing.add(entry);
         try {
           await deliver(doc);
-          failures = 0;
         } catch (error) {
-          failed = true;
           // A newer message of the group began to count again. This one was not seen, so it counts too.
           const newer = pending.get(id);
           if (newer && newer !== entry) {
@@ -226,12 +246,10 @@ export function createQueue({
           await last;
         }
       } catch (e) {
+        // A failed storage read or lock request needs the same recovery as a failed delivery.
+        retry(id, entry);
         onError?.(e);
       }
-    }
-    if (failed && !disposed && failures < 6) {
-      clearTimeout(again);
-      again = window.setTimeout(flush, retryMs * 2 ** failures++);
     }
   }
   function clear() {
@@ -257,6 +275,7 @@ export function createQueue({
         count: existing && !showing.has(existing) ? existing.count + 1 : 1,
         critical: critical || !!existing?.critical,
       };
+      if (existing) cancel(existing);
       pending.set(id, entry);
       if (persist) store(id, entry);
       trim();
@@ -268,7 +287,7 @@ export function createQueue({
     dispose() {
       disposed = true;
       clearTimeout(timer);
-      clearTimeout(again);
+      for (const entry of retries.keys()) cancel(entry);
       pending.clear();
       window.removeEventListener('sonner-ssr:logout', clear);
       window.removeEventListener('online', schedule);

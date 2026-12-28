@@ -561,3 +561,41 @@ test('a push message fits also with a very long link', async () => {
   assert.equal(long.notification.navigate, 'https://app.test/inbox');
   assert.equal(short.notification.navigate, 'https://app.test/report');
 });
+
+test('a queued completion propagates the original store TypeError', async () => {
+  const failure = TypeError('Cannot persist result');
+  const job = createJob(agentFlow(agentTemplate()), 'receipt', {
+    save(frame) {
+      if (frame.state === 'success') throw failure;
+    },
+  });
+  await assert.rejects(
+    job.dispatch('approve', 1, async () => {
+      job.send('complete');
+    }),
+    (error) => error === failure,
+  );
+  assert.equal(job.snapshot().state, 'running');
+});
+
+test('Web Push refuses a fallback page that cannot fit even without the body', async () => {
+  const sent = [];
+  const client = { sendNotification: async (_, data) => sent.push(data) };
+  const doc = payload({ type: 'info', title: '好'.repeat(240), description: 'New item' });
+  const large = webPush(client, {}, 'https://example.com/' + 'é'.repeat(500));
+  await assert.rejects(async () => large(doc), /Web Push payload too large/);
+  assert.equal(sent.length, 0);
+  await webPush(client, {}, 'https://example.com/' + 'é'.repeat(300))(doc);
+  assert.equal(sent.length, 1);
+  assert.ok(Buffer.byteLength(sent[0]) <= 3993);
+
+  // If the page and title fit exactly, omit the body, even the ellipsis.
+  const base = 'https://example.com/';
+  await webPush(client, {}, base)({ ...doc, body: '' });
+  const exact = base + 'a'.repeat(3993 - Buffer.byteLength(sent.pop()));
+  await webPush(client, {}, exact)(doc);
+  const last = sent.pop();
+  assert.equal(Buffer.byteLength(last), 3993);
+  assert.equal(JSON.parse(last).notification.body, '');
+  assert.throws(() => webPush(client, {}, exact + 'a')(doc), RangeError);
+});

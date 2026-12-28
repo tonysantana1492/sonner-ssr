@@ -15,7 +15,7 @@ import {
   type Variables,
 } from './json.js';
 import { secureByDefault } from './public-flash.js';
-import { createTransport, publicScope, type Config } from './transport.js';
+import { createTransport, flashBytes, publicScope, type Config } from './transport.js';
 export type { Config };
 
 export interface ServerOptions extends Partial<Config> {
@@ -49,33 +49,38 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
       secure: options.secure ?? secureByDefault(),
       ttl: options.ttl ?? 30,
     });
+  // A long description can shrink. Metadata and the title must fit even after that.
+  function fit(type: Kind, title: string, settings: Options) {
+    for (;;) {
+      const event = createFlash(type, title, settings, options.ttl);
+      try {
+        flashBytes(event);
+        return settings;
+      } catch (e) {
+        const letters = Array.from(event.description ?? '');
+        if (!(e instanceof RangeError) || letters.length < 20) throw e;
+        settings = { ...settings, description: shorter(letters) };
+      }
+    }
+  }
   const send =
     (type: Kind) =>
     async (title: string, { redirect: path, ...settings }: SendOptions = {}) => {
       if (path !== undefined) destination(path);
-      const target = transport(),
-        jar = await cookies();
-      const write = async (description?: string): Promise<Awaited<ReturnType<typeof target.write>>> => {
-        try {
-          return await target.write(
-            jar,
-            type,
-            title,
-            description === undefined ? settings : { ...settings, description },
-          );
-        } catch (error) {
-          const letters = Array.from(description ?? settings.description ?? '');
-          if (!(error instanceof RangeError) || letters.length < 20) throw error;
-          // The action has done its work by now. A shorter description is better than a failure.
-          return write(shorter(letters));
-        }
-      };
-      const result = await write();
+      const target = transport();
+      const jar = await cookies();
+      let result: string | null;
+      try {
+        result = await target.write(jar, type, title, settings);
+      } catch (e) {
+        if (!settings.description || !(e instanceof RangeError) || e.message !== 'Flash payload too large') throw e;
+        result = await target.write(jar, type, title, fit(type, title, settings));
+      }
       if (path !== undefined) redirect(path);
       return result;
     };
   const plain = { success: send('success'), error: send('error'), info: send('info'), warning: send('warning') };
-  const { success, error } = plain;
+
   async function write(doc: NotificationJSON, data: unknown, settings: CardSettings) {
     const duration = doc.behavior?.duration;
     const metadata = encodeNotification(data);
@@ -121,13 +126,14 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
         loading?: unknown;
       },
     ) {
-      let value: T;
+      let value: T, good: Options, bad: Options;
       const { redirect: path, ...rest } = settings;
       // Work that is done cannot be undone, so a mistake in the options shows before it starts.
       try {
         if (path !== undefined) destination(path);
         transport();
-        createFlash('success', title, rest);
+        good = fit('success', title, rest);
+        bad = fit('error', failure, rest);
       } catch (mistake) {
         if (typeof operation !== 'function') Promise.resolve(operation).catch(() => {});
         throw mistake;
@@ -137,11 +143,15 @@ export function createServer({ templates = {}, ...options }: ServerOptions = {})
       } catch (reason) {
         unstable_rethrow(reason);
         // The reason matters more than a message that could not be sent.
-        await error(failure, rest).catch(console.error);
+        await plain.error(failure, bad).catch(console.error);
         throw reason;
       }
-      if (failed(value)) await error(failure, rest);
-      else await success(title, settings);
+      // Losing a cookie cannot make completed work safe to repeat. Keep Next's redirect outside the catch.
+      if (failed(value)) await plain.error(failure, bad).catch(console.error);
+      else {
+        await plain.success(title, good).catch(console.error);
+        if (path !== undefined) redirect(path);
+      }
       return value;
     },
   };

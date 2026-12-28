@@ -176,3 +176,35 @@ test('a card with a long description arrives', async (t) => {
   await toast.send({ type: 'error', title: 'T'.repeat(700) });
   assert.match(decodeNotification(await received()).content[0].text, /^T+…$/);
 });
+
+test('promise validates both serialized outcomes before calling a factory', async () => {
+  jar.splice(0);
+  let runs = 0;
+  const work = () => ++runs;
+  const texts = { success: 'Paid', error: 'Failed' };
+  for (const ttl of [0, 301, 1.5])
+    await assert.rejects(createServer({ ttl }).toast.promise(work, texts), /TTL/);
+  const metadata = Object.fromEntries(Array.from({ length: 4 }, (_, i) => ['k' + i, '文'.repeat(160)]));
+  for (const key of ['success', 'error'])
+    await assert.rejects(toast.promise(work, { ...texts, [key]: '文'.repeat(240), metadata }), /payload too large/);
+  assert.deepEqual([runs, jar.length], [0, 0]);
+  // Truncation is valid. A preview must not write a cookie or consume the lifetime of the real one.
+  assert.equal(await toast.promise(work, { ...texts, metadata, description: '文'.repeat(480) }), 1);
+  assert.equal(jar.length, 1);
+  assert.match((await received()).description, /…$/);
+});
+
+test('a cookie write error after a promise keeps the result and the redirect', async (t) => {
+  jar.splice(0);
+  const logged = t.mock.method(console, 'error', () => {});
+  jar.push = () => {
+    throw Error('cookie write failed');
+  };
+  t.after(() => delete jar.push);
+  const texts = { success: 'Paid', error: 'Failed' };
+  const result = { receipt: 42 };
+  assert.equal(await toast.promise(() => result, texts), result);
+  await assert.rejects(toast.promise(() => result, { ...texts, redirect: '/paid' }), { message: 'NEXT_REDIRECT' });
+  assert.equal(logged.mock.calls.length, 2);
+  assert.match(String(logged.mock.calls[0].arguments), /cookie write failed/);
+});
