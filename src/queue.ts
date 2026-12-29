@@ -19,19 +19,14 @@ import type { payload } from './channels.js';
 export const inboxChannel = ({ notification, title, body }: ReturnType<typeof payload>) =>
   emit('delivered', createFlash(notification.type, title, body ? { description: body } : {}));
 type Entry = { queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
-/** The card, or its text when the code that draws cards did not load. */
-const show = (doc: NotificationJSON) =>
-  loadCards().then(
-    () => toast.send(doc),
-    () => {
-      const { sticky, duration } = doc.behavior ?? {};
-      return toast[doc.type](notificationTitle(doc), {
-        ...(doc.id && { id: doc.id }),
-        description: notificationDescription(doc),
-        ...(sticky ? { duration: Infinity } : duration && { duration }),
-      });
-    },
-  );
+function fallback(doc: NotificationJSON) {
+  const { sticky, duration } = doc.behavior ?? {};
+  toast[doc.type](notificationTitle(doc), {
+    ...(doc.id && { id: doc.id }),
+    description: notificationDescription(doc),
+    ...(sticky ? { duration: Infinity } : duration && { duration }),
+  });
+}
 export interface QueueSettings {
   /** Keeps apart the messages of each account. Tabs with the same scope show a message once. */
   scope: string;
@@ -53,14 +48,7 @@ function typing() {
   return !!element && (element.matches(field) || (element as HTMLElement).isContentEditable);
 }
 /** Groups messages, and waits while the reader types, is on another tab or has no connection. */
-export function createQueue({
-  scope,
-  persist = false,
-  delay = 350,
-  deliver = show,
-  retryMs = 1000,
-  onError,
-}: QueueSettings) {
+export function createQueue({ scope, persist = false, delay = 350, deliver, retryMs = 1000, onError }: QueueSettings) {
   if (!scope.trim() || ![delay, retryMs].every((ms) => Number.isFinite(ms) && ms >= 0))
     throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
@@ -284,9 +272,24 @@ export function createQueue({
           if (new TextEncoder().encode(JSON.stringify(doc)).length > 65536) doc.content.shift();
         }
         const current = generation;
-        showing.add(entry);
         try {
-          await deliver(doc);
+          if (deliver) {
+            showing.add(entry);
+            await deliver(doc);
+            // A completed application callback can outlive the queue. Retire only its exact copy.
+            if (disposed && raw && storedEntries.get(id) === raw) {
+              storedEntries.delete(id);
+              eraseCopy(id, raw);
+            }
+          } else {
+            const cards = await loadCards().catch(() => undefined);
+            // Clear, logout and disposal invalidate both render paths. Keep an unshown
+            // persisted entry on disposal so the next page can deliver it once.
+            if (current !== generation || pending.get(id) !== entry) return;
+            showing.add(entry);
+            if (cards) cards.sendCard(doc);
+            else fallback(doc);
+          }
         } catch (error) {
           // A newer message of the group began to count again. This one was not seen, so it counts too.
           const newer = pending.get(id);

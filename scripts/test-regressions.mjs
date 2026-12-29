@@ -177,6 +177,7 @@ const server = createServer((req, res) => {
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port + '/';
 
+const focusCase = 'the hotkey holds the toasts until focus leaves them';
 const tests = {
   async 'a pressed button dims inside its own shape, without the square of the browser'(page) {
     const look = (el) => {
@@ -263,30 +264,36 @@ const tests = {
         h(NotificationCenter, { key: 3 }),
         h(NotificationInbox, { key: 4, scope: 'reader' }),
       ]);
-      await sleep(100);
-      const shadow = [...document.querySelectorAll('main div')].find((el) => el.shadowRoot).shadowRoot;
+      const shadow = await until(() => [...document.querySelectorAll('main div')].find((el) => el.shadowRoot)?.shadowRoot);
+      if (!shadow) throw Error('Inbox did not mount');
       const titles = (buttons) => [...buttons].map((el) => el.firstChild.textContent + (el.childNodes[1]?.data ?? ''));
       const lists = () => ({
         center: titles(document.querySelectorAll('.ssr-center>button')),
         inbox: titles(shadow.querySelectorAll('article button:first-child')),
       });
+      // The Inbox updates its shadow root directly. The center commits through React.
+      const recorded = (title) =>
+        until(() => {
+          const { center, inbox } = lists();
+          return center[0]?.endsWith(title) && inbox[0] === title && center.length === 3 && inbox.length === 3;
+        });
       const receive = createLiveReceiver();
       const frame = (seq, title, more) =>
         receive({ id: 'task', seq, state: 'a', sentAt: 1, done: false, notification: card(title), ...more });
       await toast.send({ type: 'info', title: 'Card' });
       frame(1, 'Report 1%');
       toast.success('Copied');
-      await sleep(100);
+      await recorded('Report 1%');
       const first = lists();
       document.querySelector('.ssr-center div button').click();
       frame(2, 'Report 2%');
-      await sleep(100);
+      await recorded('Report 2%');
       const tick = lists();
       frame(3, 'Report ready', { done: true });
-      await sleep(100);
+      await recorded('Report ready');
       const done = lists();
       receive({ id: 'task', seq: 4, state: 'a', sentAt: 1, done: true, notification: null });
-      await sleep(100);
+      await until(() => lists().inbox.length === 2);
       return { first, tick, done, gone: lists() };
     });
     const read = ['Report 2%', 'Card', 'Cookie'];
@@ -613,20 +620,18 @@ const tests = {
   async 'one stack per position, whatever the theme and limit'(page) {
     const rects = await page.evaluate(async () => {
       render(h(GlassToaster));
-      await sleep(50);
+      await until(() => document.querySelector('.ssr-live'));
       const sticky = { behavior: { sticky: true } };
       showCard(card('Light', { ...sticky, appearance: { theme: 'light' } }));
       showCard(card('Dark', { ...sticky, appearance: { theme: 'dark', limit: 5 } }));
       toast.success('Plain', { duration: Infinity });
-      await sleep(700);
-      cards()[0].querySelector('button')?.focus();
-      // A WebKit that has just started can stop painting for a second, so wait for the open stack.
-      const boxes = () => cards().map((el) => el.getBoundingClientRect());
-      await until(() => {
-        const sorted = boxes().sort((a, b) => a.top - b.top);
-        return sorted.slice(1).every((box, i) => box.top >= sorted[i].bottom);
-      });
-      return {
+      const button = () => cards().length === 3 && cards()[0].querySelector('button');
+      const moving = () =>
+        cards().some((el) => el.getAnimations().some((a) => a.transitionProperty === 'transform' && a.playState === 'running'));
+      if (!(await until(() => button() && !moving()))) throw Error('The stack did not settle');
+      button().focus();
+      // Read the same rectangles that satisfied the condition. WebKit can still be painting the previous frame.
+      const snapshot = () => ({
         stacks: document.querySelectorAll('ol').length,
         cards: cards().map((el) => {
           const { top, bottom } = el.getBoundingClientRect();
@@ -637,7 +642,14 @@ const tests = {
             text: getComputedStyle(el).getPropertyValue('--toast-text'),
           };
         }),
-      };
+      });
+      let state;
+      await until(() => {
+        state = snapshot();
+        const sorted = state.cards.toSorted((a, b) => a.top - b.top);
+        return sorted.length === 3 && !moving() && sorted.slice(1).every((box, i) => box.top >= sorted[i].bottom);
+      });
+      return state;
     });
     assert.equal(rects.stacks, 1);
     assert.deepEqual(
@@ -1490,7 +1502,7 @@ const tests = {
     assert.deepEqual(state, { out: Array(2).fill([500, 356, 24]), color: 'rgb(1, 2, 3)', inside: true });
   },
   async 'a toast enters once when its dialog closes'(page) {
-    const state = await page.evaluate(async () => {
+    const state = await page.evaluate(async (webkit) => {
       const box = document.createElement('div');
       const run = async (wait, expand, update) => {
         const unmount = mount(h(Toaster, { position: 'top-center', expand }));
@@ -1500,34 +1512,49 @@ const tests = {
         toast.success('First', { id: 'first', duration: Infinity });
         toast.success('Second', { id: 'second', duration: Infinity });
         const frames = [];
+        const fades = new WeakMap();
+        let boundary = 0;
         const start = performance.now();
         let closed = false;
         while (performance.now() - start < wait + 600) {
           await new Promise(requestAnimationFrame);
           if (!closed && performance.now() - start > wait) {
             closed = true;
+            boundary = frames.length;
             if (update) toast.success('Sent', { id: 'second', duration: Infinity });
             box.remove();
           }
-          const now = cards().map((el) => [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top]);
+          const now = cards().map((el) => {
+            // A new transition on the same node, or its timeline running backwards, is a real restart.
+            const fade = el.getAnimations().find((a) => a.transitionProperty === 'opacity');
+            if (fade) {
+              const last = fades.get(el);
+              if (last && (fade !== last.fade || fade.currentTime < last.time)) throw Error('Entrance restarted');
+              fades.set(el, { fade, time: fade.currentTime });
+            }
+            return [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top];
+          });
           if (now.length) frames.push(now);
         }
         const moved = !cards()[0].closest('[role=dialog]');
         toast.dismiss();
         await until(() => !document.querySelector('[data-sonner-toast]'));
         unmount();
-        // It never fades or travels back, whether it had arrived or was on its way. WebKit can report
-        // one stale frame as a transition ends, so a restart has to last two.
+        if (!boundary || frames.length < boundary + 2) throw Error('Missing frames around the dialog change');
+        // WebKit can briefly report the initial style at the end of an uninterrupted transition, even
+        // in plain HTML. For a settled WebKit entrance, compare the last frame before closing with the
+        // first two after closing and every pair thereafter. The timeline check covers the whole run.
+        const startAt = webkit && wait === 600 ? boundary : 1;
         const behind = (now, was) => now[0] < was[0] - 0.01 || now[1] < was[1] - 1;
         const at = frames.findIndex(
           (frame, i) =>
-            i > 1 && frame.some((card, n) => [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n]))),
+            i > startAt && frame.some((card, n) => [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n]))),
         );
         if (at >= 0) throw Error(JSON.stringify({ wait, expand, update, at, frames: frames.slice(at - 2, at + 3) }));
         return moved;
       };
       return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
-    });
+    }, name === 'webkit');
     assert.deepEqual(state, Array(4).fill(true));
   },
   async 'a light does not run again when its dialog closes, and a queued card still enters'(page) {
@@ -2097,29 +2124,32 @@ const tests = {
     });
     assert.deepEqual(state, { text: ['DeletedCancelOwn'], left: 0 });
   },
-  async 'the hotkey holds the toasts until focus leaves them'(page) {
+  async [focusCase](page) {
+    await page.bringToFront();
     await page.evaluate(async () => {
       render(h(Toaster));
-      await sleep(50);
-      toast('Plain', { duration: 900 });
-      showCard(card('Card', { behavior: { duration: 900 } }));
+      if (!(await until(() => document.hasFocus() && document.querySelector('.ssr-live')))) throw Error('No focus');
+      toast('Plain', { duration: 2000 });
+      showCard(card('Card', { behavior: { duration: 2000 } }));
       await until(() => cards().length === 2);
     });
     await page.keyboard.press('Alt+t');
-    await page.waitForTimeout(1800);
+    await page.waitForFunction(() => document.activeElement?.matches('.ssr-live > ol:focus-visible'), null, {
+      timeout: 1500,
+    });
+    // Hold the stack longer than both durations, then let the browser report the expiry.
+    await page.waitForTimeout(2600);
     const count = () => page.evaluate(() => cards().length);
     const out = [await count()];
     await page.evaluate(() => document.activeElement.blur());
-    await page.waitForTimeout(1500);
+    await page.waitForFunction(() => cards().length === 0, null, { timeout: 5000 });
     out.push(await count());
     // A click also leaves focus on the list. That is not reading with the keyboard.
-    await page.evaluate(async () => {
-      toast('Again', { duration: 900 });
-      await sleep(500);
-    });
-    await page.getByText('Again').click();
+    await page.evaluate(() => toast('Again', { duration: 2000 }));
+    // Let Playwright wait for the actual entrance instead of spending the click window on a fixed sleep.
+    await page.getByText('Again').click({ timeout: 4000 });
     await page.mouse.move(10, 10);
-    await page.waitForTimeout(1600);
+    await page.waitForFunction(() => cards().length === 0, null, { timeout: 5000 });
     out.push(await count());
     assert.deepEqual(out, [2, 0, 0]);
   },
@@ -2183,7 +2213,8 @@ const tests = {
       // It gets its whole time again, as every toast that waits for its turn.
       await sleep(1000);
       const back = [cards().length, box()?.checkVisibility(), box()?.value];
-      await sleep(1700);
+      // Wait for the exit animation and DOM cleanup after the full reading time.
+      await until(() => !document.querySelector('[data-sonner-toast]'));
       return { waiting, back, left: document.querySelectorAll('[data-sonner-toast]').length, mounts };
     });
     assert.deepEqual(state, {
@@ -2890,22 +2921,24 @@ const tests = {
     const result = await page.evaluate(async () => {
       const out = [];
       render(h('div', null, h('p', null, 'My page'), h(Toaster)));
-      await sleep(50);
+      await until(() => document.querySelector('.ssr-live'));
       const dialog = document.createElement('dialog');
       document.body.append(dialog);
       dialog.showModal();
       toast('First', { duration: Infinity });
-      await sleep(100);
+      const inside = () => dialog.querySelector(':popover-open [data-sonner-toast]');
+      if (!(await until(inside))) throw Error('The toast did not enter the dialog');
       for (const text of ['one', 'two']) {
         dialog.innerHTML = '<p>' + text + '</p>';
-        await sleep(100);
+        // The mutation observer schedules the portal update on the next animation frame.
+        if (!(await until(inside))) throw Error('The replacement lost the toast');
         out.push(cards().map((el) => [el.textContent, dialog.contains(el), el.parentElement.matches(':popover-open')]));
       }
       dialog.close();
-      await sleep(100);
+      await until(() => dialog.children.length === 1 && cards().length === 1 && !dialog.contains(cards()[0]));
       const left = dialog.children.length;
       dialog.remove();
-      await sleep(100);
+      await until(() => document.querySelector('main').textContent.includes('First'));
       return [...out, left, cards().map((el) => dialog.contains(el)), document.querySelector('main').textContent];
     });
     assert.deepEqual(result.slice(0, 4), [[['First', true, true]], [['First', true, true]], 1, [false]]);
@@ -4301,24 +4334,29 @@ const tests = {
       const arrived = (detail) => window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail }));
       const text = () => document.querySelector('main').textContent.includes('Salary paid');
       const kept = () => JSON.stringify({ ...sessionStorage }).includes('Salary');
-      let stop = mount(h(NotificationCenter, { storageKey: 'history' }));
-      await sleep(50);
+      // The first persisted snapshot is written after the center installs its event listeners.
+      const start = async () => {
+        const unmount = mount(h(NotificationCenter, { storageKey: 'history' }));
+        if (!(await until(() => sessionStorage.getItem('sonner-ssr:history:history') !== null)))
+          throw Error('The notification center did not initialize');
+        return unmount;
+      };
+      let stop = await start();
       arrived(createFlash('success', 'Salary paid'));
-      await until(text);
+      await until(() => text() && kept());
       const seen = [text(), kept()];
       root.disconnectRealtime();
-      await sleep(50);
+      await until(() => !text() && !kept());
       seen.push(text(), kept());
       // The page that signs out can be another one.
       arrived(createFlash('success', 'Salary paid'));
-      await until(text);
+      await until(() => text() && kept());
       stop();
       sessionStorage.setItem('app', 'mine');
       seen.push(kept());
       root.disconnectRealtime();
       seen.push(kept(), sessionStorage.getItem('app'));
-      stop = mount(h(NotificationCenter, { storageKey: 'history' }));
-      await sleep(50);
+      stop = await start();
       // The code of the cards can answer after the person left.
       const detail = { id: 'job', seq: 1, sentAt: 1, state: 'message', done: true, notification: card('Salary paid') };
       window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail }));
@@ -5102,28 +5140,30 @@ const touchable = name === 'chromium';
 const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
   for (const part of only) assert.ok(queue.some(([title]) => title.includes(part)), 'No test matches ' + part);
-  await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      for (let next = queue.shift(); next; next = queue.shift()) {
-        const [title, run] = next;
-        const context = await browser.newContext({ viewport: { width: 1000, height: 800 }, colorScheme: 'light' });
-        const page = await context.newPage();
-        const errors = [];
-        page.on('pageerror', (e) => errors.push(e.message));
-        try {
-          await page.goto(origin);
-          await page.evaluate(outputFiles[0].text);
-          await run(page);
-          assert.deepEqual(errors, []);
-          console.log('✔', title);
-        } catch (error) {
-          failed++;
-          console.error('✖', title, '\n', error.message, errors);
-        }
-        await context.close();
+  // Opening another context can move Firefox's keyboard focus during the hold. Exercise it alone.
+  const runCases = async (cases) => {
+    for (let next = cases.shift(); next; next = cases.shift()) {
+      const [title, run] = next;
+      const context = await browser.newContext({ viewport: { width: 1000, height: 800 }, colorScheme: 'light' });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(origin);
+        await page.evaluate(outputFiles[0].text);
+        await run(page);
+        assert.deepEqual(errors, []);
+        console.log('✔', title);
+      } catch (error) {
+        failed++;
+        console.error('✖', title, '\n', error.message, errors);
       }
-    }),
-  );
+      await context.close();
+    }
+  };
+  const focus = queue.findIndex(([title]) => title === focusCase);
+  if (name === 'firefox' && focus >= 0) await runCases(queue.splice(focus, 1));
+  await Promise.all(Array.from({ length: 4 }, () => runCases(queue)));
 } finally {
   await browser.close();
   server.closeAllConnections();

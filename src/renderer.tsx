@@ -229,26 +229,25 @@ function promise<T>(
   { loading, success, error, description, signal, finally: complete, ...opts }: PromiseOptions<T> = {},
 ) {
   const id = named(opts.id);
-  const run = {};
-  runs.set(id, run);
+  const stale = () => runs.get(id) !== release;
+  // Replacing a run detaches its listener without closing the replacement.
+  const release = (close?: Event | true) => {
+    if (stale()) return;
+    signal?.removeEventListener('abort', release);
+    runs.delete(id);
+    if (close && loading != null) dismiss(id);
+  };
+  runs.get(id)?.();
+  pending.delete(id);
+  runs.set(id, release);
+  signal?.addEventListener('abort', release);
   if (loading != null)
     send('loading')(loading, { ...opts, id, description: typeof description === 'function' ? undefined : description });
-  const stale = () => runs.get(id) !== run;
-  const release = () => {
-    if (!stale()) runs.delete(id);
-  };
-  const abort = () => {
-    if (stale()) return;
-    release();
-    const item = findToast(id);
-    if (loading != null && item) expire(item);
-  };
-  signal?.addEventListener('abort', abort, { once: true });
-  if (signal?.aborted) abort();
+  if (signal?.aborted) release(true);
   async function finish<V>(kind: 'success' | 'error', message: Message<V>, value: V) {
     if (stale()) return;
     const result = typeof message === 'function' ? await message(value) : message;
-    if (result == null) return abort();
+    if (result == null) return release(true);
     const detail = typeof description === 'function' ? await description(value) : description;
     if (stale()) return;
     // Any other object is a set of options without a title. React would throw on it, and the page would go.
@@ -264,9 +263,8 @@ function promise<T>(
       const value = await (typeof operation === 'function' ? operation() : operation);
       settled = true;
       const problem = failed(value);
-      if (isValidElement(value)) await finish('success', value, value);
-      else if (problem) await finish('error', error, problem);
-      else await finish('success', success, value);
+      if (problem) await finish('error', error, problem);
+      else await finish('success', isValidElement(value) ? value : success, value);
       return value;
     } catch (reason) {
       // The operation went well and the function that writes its message did not. Nobody else reports it.
@@ -275,11 +273,10 @@ function promise<T>(
         await finish('error', error, reason);
       } catch (e) {
         console.error(e);
-        abort();
+        release(true);
       }
       throw reason;
     } finally {
-      signal?.removeEventListener('abort', abort);
       release();
       await complete?.();
     }
@@ -303,17 +300,26 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
   /** Show a card, or update the one with its id. Its code loads the first time. Rejects when the card is not valid. */
   async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
     const id = named(card.id);
+    // Reserve the ID before loading the first card. A late promise must not cancel this request.
+    const replaced = runs.get(id);
+    replaced?.();
     const turn = {};
     pending.set(id, turn);
     let failure: unknown;
-    const cards = await loadCards().catch((error) => {
-      failure = error;
+    const cards = await loadCards().catch((e) => {
+      failure = e;
     });
     if (pending.get(id) !== turn) return id;
     pending.delete(id);
-    if (cards) return cards.sendCard(card, options);
-    if (!('title' in card)) throw failure;
-    return send(card.type)(card.title, { id, description: card.description });
+    try {
+      if (cards) return cards.sendCard(card, options);
+      if ('title' in card) return send(card.type)(card.title, { id, description: card.description });
+    } catch (e) {
+      failure = e;
+    }
+    // A failed replacement cannot leave a superseded promise spinning forever.
+    if (replaced && findToast(id)?.type === 'loading') dismiss(id);
+    throw failure;
   },
   getHistory: (): Omit<ToastT, 'card' | 'place'>[] => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
@@ -325,9 +331,7 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
       observers.delete(fn);
     };
   },
-  dismiss(target?: ID | { id: ID } | null) {
-    return dismiss(target);
-  },
+  dismiss,
 });
 const useItems = (read: () => Item[]) => useSyncExternalStore(subscribe, read, () => empty);
 export function useSonner() {
@@ -449,7 +453,9 @@ function Notice({
   const slot = (name: keyof ToastClassnames) =>
     classes(defaults?.classNames?.[name], item.classNames?.[name]) || undefined;
   const dismissible = item.dismissible !== false;
-  const { card } = item;
+  const loading = item.type === 'loading';
+  const { card, jsx } = item;
+  const styled = !(jsx || data.unstyled);
   const swipe = options.swipeDirections ?? (card ? ['left', 'right'] : [edge, 'left', 'right']);
   item.felt.swipe = swipe;
   const vertical = swipe.includes('top') || swipe.includes('bottom');
@@ -524,7 +530,7 @@ function Notice({
     let start = 0,
       timer: number | undefined;
     function stop() {
-      if (timer !== undefined) {
+      if (timer != null) {
         clearTimeout(timer);
         timer = undefined;
         time.left -= performance.now() - start;
@@ -604,8 +610,8 @@ function Notice({
       <li
         ref={ref}
         data-sonner-toast=""
-        data-styled={!(item.jsx || data.unstyled)}
-        data-own={(!card && !!(item.jsx || data.unstyled)) || undefined}
+        data-styled={styled}
+        data-own={(!card && !styled) || undefined}
         data-sonner-theme={theme}
         data-testid={item.testId}
         data-invert={data.invert ?? options.invert}
@@ -619,7 +625,7 @@ function Notice({
             !dismissible ||
             card === 'still' ||
             !swipe.length ||
-            (item.type === 'loading' && !item.jsx) ||
+            (loading && !jsx) ||
             (e.pointerType === 'mouse' && (card || e.button)) ||
             !e.isPrimary ||
             !(e.target instanceof Element) ||
@@ -629,7 +635,8 @@ function Notice({
           )
             return;
           drag.current = { x: e.clientX, y: e.clientY, at: e.timeStamp };
-          e.target.setPointerCapture(e.pointerId);
+          // A synthetic pointer has no active browser pointer ID to capture.
+          if (e.isTrusted) e.target.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
           if (!drag.current) return;
@@ -680,40 +687,38 @@ function Notice({
       >
         <Felt value={item.felt}>
           <Reading value={reading}>
-            <>
-              {icon != null && icon !== false && (
-                <span
-                  key={item.type}
-                  data-icon=""
-                  aria-hidden="true"
-                  className={classes(slot('icon'), item.type === 'loading' ? slot('loader') : undefined)}
-                >
-                  {icon}
-                </span>
-              )}
-              {item.jsx ?? (
-                <div data-content="" className={slot('content')}>
-                  <div data-title="" className={slot('title')}>
-                    {renderContent(item.title)}
-                  </div>
-                  {description}
+            {icon != null && icon !== false && (
+              <span
+                key={item.type}
+                data-icon=""
+                aria-hidden="true"
+                className={classes(slot('icon'), loading ? slot('loader') : undefined)}
+              >
+                {icon}
+              </span>
+            )}
+            {jsx ?? (
+              <div data-content="" className={slot('content')}>
+                <div data-title="" className={slot('title')}>
+                  {renderContent(item.title)}
                 </div>
-              )}
-              {item.jsx && description}
-              {button('cancel')}
-              {button('action')}
-              {!item.jsx && dismissible && (data.closeButton ?? options.closeButton) && (
-                <button
-                  type="button"
-                  data-close-button=""
-                  className={slot('closeButton')}
-                  aria-label={data.closeButtonAriaLabel ?? say(options.labels, 'Close toast')}
-                  onClick={() => expire(item)}
-                >
-                  {options.icons?.close ?? '×'}
-                </button>
-              )}
-            </>
+                {description}
+              </div>
+            )}
+            {jsx && description}
+            {button('cancel')}
+            {button('action')}
+            {!jsx && dismissible && (data.closeButton ?? options.closeButton) && (
+              <button
+                type="button"
+                data-close-button=""
+                className={slot('closeButton')}
+                aria-label={data.closeButtonAriaLabel ?? say(options.labels, 'Close toast')}
+                onClick={() => expire(item)}
+              >
+                {options.icons?.close ?? '×'}
+              </button>
+            )}
           </Reading>
         </Felt>
       </li>

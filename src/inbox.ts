@@ -1,5 +1,5 @@
 import { progressTick, stale } from './history.js';
-import { keptInbox, keptRows } from './disconnect.js';
+import { keptInbox, keptRows, watchLogout } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
 import { notificationTitle } from './json.js';
@@ -62,6 +62,12 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   const prefix = prefixFor(scope);
   const key = (id: string) => prefix + id;
   const stored = new Map<string, string>();
+  // Keep the old order for equal timestamps without exposing a storage field in onOpen.
+  const positions = new Map<string, number>();
+  function encode(item: InboxItem) {
+    const position = positions.get(item.id);
+    return JSON.stringify(position === undefined ? item : { ...item, position });
+  }
   const box = panel(
     host,
     options,
@@ -102,7 +108,9 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   });
   nav.append(
     button(word('Clear'), () => {
-      change(() => []);
+      // A failed migration can leave both a legacy snapshot and individual rows.
+      if (config.persist) clearInbox(scope);
+      else change(() => []);
     }),
   );
   box.append(head, search, nav, list);
@@ -192,19 +200,26 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   function tick(old: InboxItem, next: InboxItem) {
     return old.active && next.active && progressTick(old.seq, next.seq, old.title, next.title);
   }
-  function load(shared = false) {
+  function load(shared = false, changes?: Set<string>) {
     const known = new Map(items.map((item) => [item.id, item]));
     if (config.persist)
       try {
-        const next: InboxItem[] = [];
-        stored.clear();
-        for (const name of Object.keys(localStorage)) {
+        const next = changes ? items.filter((item) => !changes.has(key(item.id))) : [];
+        if (!changes) {
+          stored.clear();
+          positions.clear();
+        }
+        for (const name of changes ?? Object.keys(localStorage)) {
           if (!name.startsWith(prefix)) continue;
+          const id = name.slice(prefix.length);
           const raw = localStorage.getItem(name);
+          stored.delete(id);
+          positions.delete(id);
           if (!raw) continue;
           try {
-            const row = JSON.parse(raw);
-            if (!valid(row) || key(row.id) !== name) continue;
+            const { position, ...row } = JSON.parse(raw);
+            if (!valid(row) || row.id !== id) continue;
+            if (Number.isSafeInteger(position) && position >= 0) positions.set(id, position);
             next.push(row);
             stored.set(row.id, raw);
           } catch (e) {
@@ -212,18 +227,20 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
           }
         }
         // Import only missing rows. A malformed snapshot must not hide newer messages.
-        const prior = localStorage.getItem(legacy);
+        const prior = changes ? null : localStorage.getItem(legacy);
         if (prior !== null) {
           try {
             const list = JSON.parse(prior);
             if (Array.isArray(list)) {
-              const missing: InboxItem[] = list
-                .filter(valid)
-                .filter((item) => !stored.has(item.id))
-                .slice(0, config.limit);
+              const missing: InboxItem[] = [];
+              for (const [index, item] of list.filter(valid).slice(0, config.limit).entries()) {
+                if (stored.has(item.id) || positions.has(item.id)) continue;
+                positions.set(item.id, index);
+                missing.push(item);
+              }
               next.push(...missing);
               for (const item of missing) {
-                const raw = JSON.stringify(item);
+                const raw = encode(item);
                 localStorage.setItem(key(item.id), raw);
                 stored.set(item.id, raw);
               }
@@ -234,7 +251,10 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
           }
         }
         // Concurrent tabs may share a timestamp. Use a stable tie-breaker for eviction.
-        next.sort((a, b) => b.time - a.time || (a.id < b.id ? -1 : 1));
+        next.sort(
+          (a, b) =>
+            b.time - a.time || (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) || (a.id < b.id ? -1 : 1),
+        );
         items = next.slice(0, config.limit);
         for (const item of next.slice(config.limit)) drop(item.id);
       } catch (e) {
@@ -264,6 +284,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   function drop(id: string) {
     if (localStorage.getItem(key(id)) === stored.get(id)) localStorage.removeItem(key(id));
     stored.delete(id);
+    positions.delete(id);
   }
   function store(deferred = false) {
     clearTimeout(timer);
@@ -273,7 +294,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       const retained = new Set(items.map((item) => item.id));
       for (const id of stored.keys()) if (!retained.has(id)) drop(id);
       for (const item of items) {
-        const raw = JSON.stringify(item);
+        const raw = encode(item);
         const before = stored.get(item.id);
         if (raw === before) continue;
         // A queued progress write must never undo a clear or a newer remote edit.
@@ -331,6 +352,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       defer();
       return;
     }
+    positions.delete(entry.id);
     items = [entry, ...items.filter((i) => i.id !== entry.id)].slice(0, config.limit);
     save();
   }
@@ -362,12 +384,30 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       });
     else {
       const old = items.find((item) => item.id === f.id);
-      if (!old || stale(old, f.seq, f.sentAt)) return;
+      if (!old?.seq || stale(old, f.seq, f.sentAt)) return;
       items = items.filter((i) => i.id !== f.id);
       save();
     }
   });
+  // Read the latest value, not a possibly superseded event payload. Show the first
+  // change immediately, then merge the rest of the burst in one render per frame.
+  const dirty = new Set<string>();
+  let batch: number | undefined;
+  function cancelBatch() {
+    clearTimeout(batch);
+    batch = undefined;
+    dirty.clear();
+  }
+  function synchronize() {
+    if (dirty.size) {
+      const changes = new Set(dirty);
+      dirty.clear();
+      load(true, changes);
+    }
+  }
   function forget() {
+    cancelBatch();
+    positions.clear();
     clearTimeout(timer);
     timer = undefined;
     items = [];
@@ -379,18 +419,32 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     if (s === scope) forget();
   });
   // Also what is stored, which would return with the next page.
-  listen('sonner-ssr:logout', () => clearInbox(scope));
+  const unwatch = watchLogout(forget);
   window.addEventListener(
     'storage',
     (e) => {
-      if (config.persist && (!e.key || e.key.startsWith(prefix) || e.key === legacy)) load(true);
+      if (!config.persist || (e.storageArea && e.storageArea !== localStorage)) return;
+      if (!e.key || e.key === legacy) {
+        cancelBatch();
+        load(true);
+      } else if (e.key.startsWith(prefix)) {
+        dirty.add(e.key);
+        if (batch !== undefined) return;
+        batch = window.setTimeout(() => {
+          batch = undefined;
+          synchronize();
+        }, 16);
+        synchronize();
+      }
     },
     { signal: controller.signal },
   );
   search.oninput = draw;
   load();
   return () => {
+    unwatch();
     controller.abort();
+    cancelBatch();
     if (timer !== undefined) store(true);
     box.remove();
   };

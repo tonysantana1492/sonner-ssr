@@ -7,7 +7,8 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { WebSocketServer } from 'ws';
 
-const { outputFiles } = await build({
+const { outputFiles, metafile } = await build({
+  metafile: true,
   stdin: {
     loader: 'jsx',
     resolveDir: resolve('demo'),
@@ -19,6 +20,15 @@ window.received = 0;
 const socket = new WebSocket('ws://'+location.host);
 window.stopListening = connectSocket(socket, {onFrame:()=>window.received++,onError:e=>{throw e}});
 window.dismissAll = () => toast.dismiss();
+window.session = new AbortController();
+window.replace = (count) => {
+  for(let i=0;i<count;i++){
+    const id='replaced_'+i;
+    toast.promise(new Promise(()=>{}),{id,signal:session.signal,loading:'Saving'});
+    toast.success('Current',{id});
+    toast.dismiss(id);
+  }
+};
 window.cancel = (count) => {
   for(let i=0;i<count;i++){
     const controller=new AbortController();
@@ -34,6 +44,11 @@ window.cancel = (count) => {
   write: false,
   define: { 'process.env.NODE_ENV': '"production"' },
 });
+// Fail if a workspace self-reference bypasses the tarball.
+assert.ok(
+  Object.keys(metafile.inputs).some((file) => resolve(file) === resolve('demo/node_modules/sonner-ssr/dist/index.js')),
+  'Expected the installed package',
+);
 const http = createServer((req, res) => {
   if (req.url === '/app.js') {
     res.setHeader('Content-Type', 'text/javascript');
@@ -66,6 +81,7 @@ try {
     const { strings } = JSON.parse(parts.join(''));
     return {
       promises: strings.filter((s) => /^pending_[0-9]+$/.test(s)).length,
+      replaced: strings.filter((s) => /^replaced_[0-9]+$/.test(s)).length,
       jobs: strings.filter((s) => /^socketjob_[0-9]+$/.test(s)).length,
     };
   }
@@ -74,6 +90,12 @@ try {
   // The renderer intentionally keeps the most recent 100 scalar summaries.
   assert.ok(pending.promises <= 150, 'Aborted IDs still retained: ' + pending.promises);
   console.log('Aborted promises retained', pending.promises, 'IDs');
+  // A session signal can outlive thousands of operations. Do not abort it to free obsolete IDs.
+  await page.evaluate(() => window.replace(2500));
+  const { replaced } = await retained();
+  assert.ok(replaced <= 150, 'Superseded IDs retained by the shared signal: ' + replaced);
+  assert.equal(await page.evaluate(() => session.signal.aborted), false);
+  console.log('Replaced promises retained', replaced, 'IDs');
   for (let i = 1; i <= 2000; i++) {
     socket.send(
       JSON.stringify({

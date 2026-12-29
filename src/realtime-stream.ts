@@ -52,8 +52,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   function logout() {
     if (closed) return;
     channel?.postMessage(['revoked']);
-    stop();
-    handlers.reset();
+    accept('revoked', '', '');
   }
   // The network or the person came back, so do not sit out the rest of a delay.
   function wake() {
@@ -68,15 +67,24 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     else wake();
   }
   const { signal } = abort;
-  window.addEventListener('sonner-ssr:logout', logout, { signal });
-  window.addEventListener('online', online, { signal });
-  document.addEventListener('visibilitychange', wake, { signal });
+  const options = { signal };
+  const exit = 'sonner-ssr:logout';
+
+  window.addEventListener(exit, logout, options);
+  window.addEventListener(
+    'storage',
+    (e) => {
+      if (e.key === exit && e.newValue) logout();
+    },
+    options,
+  );
+  window.addEventListener('online', online, options);
+  document.addEventListener('visibilitychange', wake, options);
   function accept(type: string, data: string, id: string) {
     if (closed) return;
     if (type === 'revoked') {
       stop();
-      handlers.reset();
-      return;
+      return handlers.reset();
     }
     renew = false;
     if (type === 'reset') handlers.reset();
@@ -97,7 +105,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   function watch() {
     const current = source;
     clearTimeout(silence);
-    if (current && pace >= 1000) silence = setTimeout(() => again(current), pace * 2.5);
+    if (current && pace >= 1000) silence = setTimeout(again, pace * 2.5, current);
   }
   // Replace a stream that is of no use any more.
   function again(current: EventSource) {
@@ -178,25 +186,21 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     const allowed = res.status === 204 && res.headers.get('X-Sonner-Session') === 'ok';
     await res.body?.cancel();
     if (closed) return;
-    if (!allowed) {
-      connect();
-      return;
-    }
+    if (!allowed) return connect();
     // The server accepted this session, and other tabs will depend on this one.
     limit = Infinity;
-    channel = new BroadcastChannel(name);
-    channel.onmessage = ({ data }) => {
-      if (source || !Array.isArray(data) || data[0] === 'join') return;
-      accept(data[0], data[1], data[2]);
+    const bus = new BroadcastChannel(name);
+    channel = bus;
+    bus.onmessage = ({ data }) => {
+      if (Array.isArray(data) && data[0] !== 'join') accept(data[0], data[1], data[2]);
     };
-    channel.postMessage(['join']);
+    bus.postMessage(['join']);
     await navigator.locks.request(name, { signal }, async () => {
       if (closed) return;
-      if (channel)
-        channel.onmessage = ({ data }) => {
-          if (data?.[0] === 'revoked') accept('revoked', '', '');
-          else if (data?.[0] === 'join' && cursor) channel?.postMessage(['ready', '1', cursor]);
-        };
+      bus.onmessage = ({ data }) => {
+        if (data?.[0] === 'revoked') accept('revoked', '', '');
+        else if (data?.[0] === 'join' && cursor) bus.postMessage(['ready', '1', cursor]);
+      };
       connect();
       await new Promise<void>((resolve) => {
         release = resolve;

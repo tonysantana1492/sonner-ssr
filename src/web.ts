@@ -351,7 +351,8 @@ function makeCard(
       const target = e.target as Element;
       if (target.closest('button,details') || !e.isPrimary || e.button !== 0 || onScrollbar(target, e.offsetX)) return;
       down = e;
-      target.setPointerCapture?.(e.pointerId);
+      // A synthetic pointer has no active browser pointer ID to capture.
+      if (e.isTrusted) target.setPointerCapture(e.pointerId);
       if (expand)
         hold = window.setTimeout(() => {
           used = true;
@@ -830,8 +831,9 @@ function register() {
       const { id, seq, notification, state, done } = frame;
       const entry = this.#seen.accept(frame);
       if (!entry) return false;
-      if (!notification) this.dismiss(id);
-      else if (!entry.closed) this.#put(id, notification, undefined, { seq, url, state, done });
+      if (notification) {
+        if (!entry.closed) this.#put(id, notification, undefined, { seq, url, state, done });
+      } else if (this.#items.get(id)?.live) this.dismiss(id);
       if (url && done && !this.realtime) this.#stream?.();
       return true;
     }
