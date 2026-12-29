@@ -1490,7 +1490,7 @@ const tests = {
     assert.deepEqual(state, { out: Array(2).fill([500, 356, 24]), color: 'rgb(1, 2, 3)', inside: true });
   },
   async 'a toast enters once when its dialog closes'(page) {
-    const state = await page.evaluate(async () => {
+    const state = await page.evaluate(async (webkit) => {
       const box = document.createElement('div');
       const run = async (wait, expand, update) => {
         const unmount = mount(h(Toaster, { position: 'top-center', expand }));
@@ -1500,34 +1500,49 @@ const tests = {
         toast.success('First', { id: 'first', duration: Infinity });
         toast.success('Second', { id: 'second', duration: Infinity });
         const frames = [];
+        const fades = new WeakMap();
+        let boundary = 0;
         const start = performance.now();
         let closed = false;
         while (performance.now() - start < wait + 600) {
           await new Promise(requestAnimationFrame);
           if (!closed && performance.now() - start > wait) {
             closed = true;
+            boundary = frames.length;
             if (update) toast.success('Sent', { id: 'second', duration: Infinity });
             box.remove();
           }
-          const now = cards().map((el) => [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top]);
+          const now = cards().map((el) => {
+            // A new transition on the same node, or its timeline running backwards, is a real restart.
+            const fade = el.getAnimations().find((a) => a.transitionProperty === 'opacity');
+            if (fade) {
+              const last = fades.get(el);
+              if (last && (fade !== last.fade || fade.currentTime < last.time)) throw Error('Entrance restarted');
+              fades.set(el, { fade, time: fade.currentTime });
+            }
+            return [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top];
+          });
           if (now.length) frames.push(now);
         }
         const moved = !cards()[0].closest('[role=dialog]');
         toast.dismiss();
         await until(() => !document.querySelector('[data-sonner-toast]'));
         unmount();
-        // It never fades or travels back, whether it had arrived or was on its way. WebKit can report
-        // one stale frame as a transition ends, so a restart has to last two.
+        if (!boundary || frames.length < boundary + 2) throw Error('Missing frames around the dialog change');
+        // WebKit can briefly report the initial style at the end of an uninterrupted transition, even
+        // in plain HTML. For a settled WebKit entrance, compare the last frame before closing with the
+        // first two after closing and every pair thereafter. The timeline check covers the whole run.
+        const startAt = webkit && wait === 600 ? boundary : 1;
         const behind = (now, was) => now[0] < was[0] - 0.01 || now[1] < was[1] - 1;
         const at = frames.findIndex(
           (frame, i) =>
-            i > 1 && frame.some((card, n) => [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n]))),
+            i > startAt && frame.some((card, n) => [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n]))),
         );
         if (at >= 0) throw Error(JSON.stringify({ wait, expand, update, at, frames: frames.slice(at - 2, at + 3) }));
         return moved;
       };
       return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
-    });
+    }, name === 'webkit');
     assert.deepEqual(state, Array(4).fill(true));
   },
   async 'a light does not run again when its dialog closes, and a queued card still enters'(page) {
@@ -2098,14 +2113,16 @@ const tests = {
     assert.deepEqual(state, { text: ['DeletedCancelOwn'], left: 0 });
   },
   async 'the hotkey holds the toasts until focus leaves them'(page) {
+    await page.bringToFront();
     await page.evaluate(async () => {
       render(h(Toaster));
-      await sleep(50);
+      await until(() => document.hasFocus() && document.querySelector('.ssr-live'));
       toast('Plain', { duration: 900 });
       showCard(card('Card', { behavior: { duration: 900 } }));
       await until(() => cards().length === 2);
     });
     await page.keyboard.press('Alt+t');
+    await page.waitForFunction(() => document.activeElement?.matches('.ssr-live > ol:focus-visible'));
     await page.waitForTimeout(1800);
     const count = () => page.evaluate(() => cards().length);
     const out = [await count()];
@@ -2891,22 +2908,24 @@ const tests = {
     const result = await page.evaluate(async () => {
       const out = [];
       render(h('div', null, h('p', null, 'My page'), h(Toaster)));
-      await sleep(50);
+      await until(() => document.querySelector('.ssr-live'));
       const dialog = document.createElement('dialog');
       document.body.append(dialog);
       dialog.showModal();
       toast('First', { duration: Infinity });
-      await sleep(100);
+      const inside = () => dialog.querySelector(':popover-open [data-sonner-toast]');
+      if (!(await until(inside))) throw Error('The toast did not enter the dialog');
       for (const text of ['one', 'two']) {
         dialog.innerHTML = '<p>' + text + '</p>';
-        await sleep(100);
+        // The mutation observer schedules the portal update on the next animation frame.
+        if (!(await until(inside))) throw Error('The replacement lost the toast');
         out.push(cards().map((el) => [el.textContent, dialog.contains(el), el.parentElement.matches(':popover-open')]));
       }
       dialog.close();
-      await sleep(100);
+      await until(() => dialog.children.length === 1 && cards().length === 1 && !dialog.contains(cards()[0]));
       const left = dialog.children.length;
       dialog.remove();
-      await sleep(100);
+      await until(() => document.querySelector('main').textContent.includes('First'));
       return [...out, left, cards().map((el) => dialog.contains(el)), document.querySelector('main').textContent];
     });
     assert.deepEqual(result.slice(0, 4), [[['First', true, true]], [['First', true, true]], 1, [false]]);
