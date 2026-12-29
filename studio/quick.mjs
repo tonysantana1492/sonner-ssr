@@ -115,7 +115,8 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
     if (!e.isPrimary || e.button > 0) return;
     gesture.current = { startX: e.clientX, startY: e.clientY };
     if (!quick.gestures || e.target.closest('button') || onScrollbar(e.target, e.nativeEvent.offsetX)) return;
-    e.target.setPointerCapture?.(e.pointerId);
+    // A synthetic pointer has no active browser pointer ID to capture.
+    if (e.isTrusted) e.target.setPointerCapture?.(e.pointerId);
     const g = (gesture.current = { x: e.clientX, y: e.clientY });
     if (fold)
       g.timer = setTimeout(() => {

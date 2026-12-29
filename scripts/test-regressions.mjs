@@ -2183,7 +2183,8 @@ const tests = {
       // It gets its whole time again, as every toast that waits for its turn.
       await sleep(1000);
       const back = [cards().length, box()?.checkVisibility(), box()?.value];
-      await sleep(1700);
+      // Wait for the exit animation and DOM cleanup after the full reading time.
+      await until(() => !document.querySelector('[data-sonner-toast]'));
       return { waiting, back, left: document.querySelectorAll('[data-sonner-toast]').length, mounts };
     });
     assert.deepEqual(state, {
