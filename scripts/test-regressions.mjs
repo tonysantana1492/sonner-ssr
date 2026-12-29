@@ -4334,24 +4334,29 @@ const tests = {
       const arrived = (detail) => window.dispatchEvent(new CustomEvent('sonner-ssr:delivered', { detail }));
       const text = () => document.querySelector('main').textContent.includes('Salary paid');
       const kept = () => JSON.stringify({ ...sessionStorage }).includes('Salary');
-      let stop = mount(h(NotificationCenter, { storageKey: 'history' }));
-      await sleep(50);
+      // The first persisted snapshot is written after the center installs its event listeners.
+      const start = async () => {
+        const unmount = mount(h(NotificationCenter, { storageKey: 'history' }));
+        if (!(await until(() => sessionStorage.getItem('sonner-ssr:history:history') !== null)))
+          throw Error('The notification center did not initialize');
+        return unmount;
+      };
+      let stop = await start();
       arrived(createFlash('success', 'Salary paid'));
-      await until(text);
+      await until(() => text() && kept());
       const seen = [text(), kept()];
       root.disconnectRealtime();
-      await sleep(50);
+      await until(() => !text() && !kept());
       seen.push(text(), kept());
       // The page that signs out can be another one.
       arrived(createFlash('success', 'Salary paid'));
-      await until(text);
+      await until(() => text() && kept());
       stop();
       sessionStorage.setItem('app', 'mine');
       seen.push(kept());
       root.disconnectRealtime();
       seen.push(kept(), sessionStorage.getItem('app'));
-      stop = mount(h(NotificationCenter, { storageKey: 'history' }));
-      await sleep(50);
+      stop = await start();
       // The code of the cards can answer after the person left.
       const detail = { id: 'job', seq: 1, sentAt: 1, state: 'message', done: true, notification: card('Salary paid') };
       window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail }));
