@@ -177,6 +177,7 @@ const server = createServer((req, res) => {
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port + '/';
 
+const focusCase = 'the hotkey holds the toasts until focus leaves them';
 const tests = {
   async 'a pressed button dims inside its own shape, without the square of the browser'(page) {
     const look = (el) => {
@@ -2112,31 +2113,32 @@ const tests = {
     });
     assert.deepEqual(state, { text: ['DeletedCancelOwn'], left: 0 });
   },
-  async 'the hotkey holds the toasts until focus leaves them'(page) {
+  async [focusCase](page) {
     await page.bringToFront();
     await page.evaluate(async () => {
       render(h(Toaster));
-      await until(() => document.hasFocus() && document.querySelector('.ssr-live'));
-      toast('Plain', { duration: 900 });
-      showCard(card('Card', { behavior: { duration: 900 } }));
+      if (!(await until(() => document.hasFocus() && document.querySelector('.ssr-live')))) throw Error('No focus');
+      toast('Plain', { duration: 2000 });
+      showCard(card('Card', { behavior: { duration: 2000 } }));
       await until(() => cards().length === 2);
     });
     await page.keyboard.press('Alt+t');
-    await page.waitForFunction(() => document.activeElement?.matches('.ssr-live > ol:focus-visible'));
-    await page.waitForTimeout(1800);
+    await page.waitForFunction(() => document.activeElement?.matches('.ssr-live > ol:focus-visible'), null, {
+      timeout: 1500,
+    });
+    // Hold the stack longer than both durations, then let the browser report the expiry.
+    await page.waitForTimeout(2600);
     const count = () => page.evaluate(() => cards().length);
     const out = [await count()];
     await page.evaluate(() => document.activeElement.blur());
-    await page.waitForTimeout(1500);
+    await page.waitForFunction(() => cards().length === 0, null, { timeout: 5000 });
     out.push(await count());
     // A click also leaves focus on the list. That is not reading with the keyboard.
-    await page.evaluate(async () => {
-      toast('Again', { duration: 900 });
-      await sleep(500);
-    });
-    await page.getByText('Again').click();
+    await page.evaluate(() => toast('Again', { duration: 2000 }));
+    // Let Playwright wait for the actual entrance instead of spending the click window on a fixed sleep.
+    await page.getByText('Again').click({ timeout: 4000 });
     await page.mouse.move(10, 10);
-    await page.waitForTimeout(1600);
+    await page.waitForFunction(() => cards().length === 0, null, { timeout: 5000 });
     out.push(await count());
     assert.deepEqual(out, [2, 0, 0]);
   },
@@ -5122,28 +5124,30 @@ const touchable = name === 'chromium';
 const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
   for (const part of only) assert.ok(queue.some(([title]) => title.includes(part)), 'No test matches ' + part);
-  await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      for (let next = queue.shift(); next; next = queue.shift()) {
-        const [title, run] = next;
-        const context = await browser.newContext({ viewport: { width: 1000, height: 800 }, colorScheme: 'light' });
-        const page = await context.newPage();
-        const errors = [];
-        page.on('pageerror', (e) => errors.push(e.message));
-        try {
-          await page.goto(origin);
-          await page.evaluate(outputFiles[0].text);
-          await run(page);
-          assert.deepEqual(errors, []);
-          console.log('✔', title);
-        } catch (error) {
-          failed++;
-          console.error('✖', title, '\n', error.message, errors);
-        }
-        await context.close();
+  // Opening another context can move Firefox's keyboard focus during the hold. Exercise it alone.
+  const runCases = async (cases) => {
+    for (let next = cases.shift(); next; next = cases.shift()) {
+      const [title, run] = next;
+      const context = await browser.newContext({ viewport: { width: 1000, height: 800 }, colorScheme: 'light' });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(origin);
+        await page.evaluate(outputFiles[0].text);
+        await run(page);
+        assert.deepEqual(errors, []);
+        console.log('✔', title);
+      } catch (error) {
+        failed++;
+        console.error('✖', title, '\n', error.message, errors);
       }
-    }),
-  );
+      await context.close();
+    }
+  };
+  const focus = queue.findIndex(([title]) => title === focusCase);
+  if (name === 'firefox' && focus >= 0) await runCases(queue.splice(focus, 1));
+  await Promise.all(Array.from({ length: 4 }, () => runCases(queue)));
 } finally {
   await browser.close();
   server.closeAllConnections();
