@@ -30,6 +30,8 @@ function follow(options: LiveOptions) {
 }
 // A notification subscription ends at sign-out even if the application keeps its own socket open.
 function untilLogout(stop: () => void) {
+  // The socket adapter can also run without a browser.
+  if (typeof window === 'undefined') return stop;
   let active = true;
   const dispose = () => {
     if (!active) return;
