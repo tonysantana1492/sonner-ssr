@@ -264,30 +264,36 @@ const tests = {
         h(NotificationCenter, { key: 3 }),
         h(NotificationInbox, { key: 4, scope: 'reader' }),
       ]);
-      await sleep(100);
-      const shadow = [...document.querySelectorAll('main div')].find((el) => el.shadowRoot).shadowRoot;
+      const shadow = await until(() => [...document.querySelectorAll('main div')].find((el) => el.shadowRoot)?.shadowRoot);
+      if (!shadow) throw Error('Inbox did not mount');
       const titles = (buttons) => [...buttons].map((el) => el.firstChild.textContent + (el.childNodes[1]?.data ?? ''));
       const lists = () => ({
         center: titles(document.querySelectorAll('.ssr-center>button')),
         inbox: titles(shadow.querySelectorAll('article button:first-child')),
       });
+      // The Inbox updates its shadow root directly. The center commits through React.
+      const recorded = (title) =>
+        until(() => {
+          const { center, inbox } = lists();
+          return center[0]?.endsWith(title) && inbox[0] === title && center.length === 3 && inbox.length === 3;
+        });
       const receive = createLiveReceiver();
       const frame = (seq, title, more) =>
         receive({ id: 'task', seq, state: 'a', sentAt: 1, done: false, notification: card(title), ...more });
       await toast.send({ type: 'info', title: 'Card' });
       frame(1, 'Report 1%');
       toast.success('Copied');
-      await sleep(100);
+      await recorded('Report 1%');
       const first = lists();
       document.querySelector('.ssr-center div button').click();
       frame(2, 'Report 2%');
-      await sleep(100);
+      await recorded('Report 2%');
       const tick = lists();
       frame(3, 'Report ready', { done: true });
-      await sleep(100);
+      await recorded('Report ready');
       const done = lists();
       receive({ id: 'task', seq: 4, state: 'a', sentAt: 1, done: true, notification: null });
-      await sleep(100);
+      await until(() => lists().inbox.length === 2);
       return { first, tick, done, gone: lists() };
     });
     const read = ['Report 2%', 'Card', 'Cookie'];
@@ -614,20 +620,18 @@ const tests = {
   async 'one stack per position, whatever the theme and limit'(page) {
     const rects = await page.evaluate(async () => {
       render(h(GlassToaster));
-      await sleep(50);
+      await until(() => document.querySelector('.ssr-live'));
       const sticky = { behavior: { sticky: true } };
       showCard(card('Light', { ...sticky, appearance: { theme: 'light' } }));
       showCard(card('Dark', { ...sticky, appearance: { theme: 'dark', limit: 5 } }));
       toast.success('Plain', { duration: Infinity });
-      await sleep(700);
-      cards()[0].querySelector('button')?.focus();
-      // A WebKit that has just started can stop painting for a second, so wait for the open stack.
-      const boxes = () => cards().map((el) => el.getBoundingClientRect());
-      await until(() => {
-        const sorted = boxes().sort((a, b) => a.top - b.top);
-        return sorted.slice(1).every((box, i) => box.top >= sorted[i].bottom);
-      });
-      return {
+      const button = () => cards().length === 3 && cards()[0].querySelector('button');
+      const moving = () =>
+        cards().some((el) => el.getAnimations().some((a) => a.transitionProperty === 'transform' && a.playState === 'running'));
+      if (!(await until(() => button() && !moving()))) throw Error('The stack did not settle');
+      button().focus();
+      // Read the same rectangles that satisfied the condition. WebKit can still be painting the previous frame.
+      const snapshot = () => ({
         stacks: document.querySelectorAll('ol').length,
         cards: cards().map((el) => {
           const { top, bottom } = el.getBoundingClientRect();
@@ -638,7 +642,14 @@ const tests = {
             text: getComputedStyle(el).getPropertyValue('--toast-text'),
           };
         }),
-      };
+      });
+      let state;
+      await until(() => {
+        state = snapshot();
+        const sorted = state.cards.toSorted((a, b) => a.top - b.top);
+        return sorted.length === 3 && !moving() && sorted.slice(1).every((box, i) => box.top >= sorted[i].bottom);
+      });
+      return state;
     });
     assert.equal(rects.stacks, 1);
     assert.deepEqual(
