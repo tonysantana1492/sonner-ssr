@@ -235,10 +235,7 @@ function promise<T>(
     if (stale()) return;
     signal?.removeEventListener('abort', release);
     runs.delete(id);
-    if (close && loading != null) {
-      const item = findToast(id);
-      if (item) expire(item);
-    }
+    if (close && loading != null) dismiss(id);
   };
   runs.get(id)?.();
   pending.delete(id);
@@ -304,18 +301,25 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
   async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
     const id = named(card.id);
     // Reserve the ID before loading the first card. A late promise must not cancel this request.
-    runs.get(id)?.();
+    const replaced = runs.get(id);
+    replaced?.();
     const turn = {};
     pending.set(id, turn);
     let failure: unknown;
-    const cards = await loadCards().catch((error) => {
-      failure = error;
+    const cards = await loadCards().catch((e) => {
+      failure = e;
     });
     if (pending.get(id) !== turn) return id;
     pending.delete(id);
-    if (cards) return cards.sendCard(card, options);
-    if (!('title' in card)) throw failure;
-    return send(card.type)(card.title, { id, description: card.description });
+    try {
+      if (cards) return cards.sendCard(card, options);
+      if ('title' in card) return send(card.type)(card.title, { id, description: card.description });
+    } catch (e) {
+      failure = e;
+    }
+    // A failed replacement cannot leave a superseded promise spinning forever.
+    if (replaced && findToast(id)?.type === 'loading') dismiss(id);
+    throw failure;
   },
   getHistory: (): Omit<ToastT, 'card' | 'place'>[] => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
@@ -327,9 +331,7 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
       observers.delete(fn);
     };
   },
-  dismiss(target?: ID | { id: ID } | null) {
-    return dismiss(target);
-  },
+  dismiss,
 });
 const useItems = (read: () => Item[]) => useSyncExternalStore(subscribe, read, () => empty);
 export function useSonner() {

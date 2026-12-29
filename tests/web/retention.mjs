@@ -7,7 +7,8 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { WebSocketServer } from 'ws';
 
-const { outputFiles } = await build({
+const { outputFiles, metafile } = await build({
+  metafile: true,
   stdin: {
     loader: 'jsx',
     resolveDir: resolve('demo'),
@@ -43,6 +44,11 @@ window.cancel = (count) => {
   write: false,
   define: { 'process.env.NODE_ENV': '"production"' },
 });
+// Fail if a workspace self-reference bypasses the tarball.
+assert.ok(
+  Object.keys(metafile.inputs).some((file) => resolve(file) === resolve('demo/node_modules/sonner-ssr/dist/index.js')),
+  'Expected the installed package',
+);
 const http = createServer((req, res) => {
   if (req.url === '/app.js') {
     res.setHeader('Content-Type', 'text/javascript');

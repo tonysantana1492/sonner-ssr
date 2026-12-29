@@ -8,17 +8,16 @@ export function useRealtime(realtime: RealtimeOption | undefined) {
   const { url, sessionKey } = typeof realtime === 'object' && realtime ? realtime : {};
   useEffect(() => {
     if (!enabled) return;
-    const version = logoutVersion;
-    let active = true,
+    let version: number | undefined = logoutVersion,
       dispose: (() => void) | undefined;
     const report = (error: unknown) => emit('realtime-error', error);
     void import('./realtime-connect.js')
       .then(({ connectRealtime }) => {
-        if (active && version === logoutVersion) dispose = connectRealtime(url, report, sessionKey);
+        if (version === logoutVersion) dispose = connectRealtime(url, report, sessionKey);
       })
       .catch(report);
     return () => {
-      active = false;
+      version = undefined;
       dispose?.();
     };
   }, [enabled, url, sessionKey]);

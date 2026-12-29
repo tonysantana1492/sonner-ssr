@@ -1,11 +1,11 @@
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adopt } from './adopt.js';
 import type { Flash } from './core.js';
 import { isFlash } from './core.js';
 import { cardIdPattern } from './rule-tags.js';
 import { progressTick, stale } from './history.js';
-import { kept } from './disconnect.js';
+import { kept, watchLogout } from './disconnect.js';
 import { say, type Labels } from './labels.js';
 import { loadCards, type Appearance } from './card-loader.js';
 import type { Frame } from './flow.js';
@@ -45,12 +45,16 @@ function merge(entries: Entry[], entry: Entry) {
   }
   return [entry, ...entries.filter((x) => x !== old)];
 }
-function replay({ type, title, description }: Flash, appearance?: Appearance) {
+function replay({ type, title, description }: Flash, valid: () => boolean, appearance?: Appearance) {
   const message = { type, title, ...(description && { description }), ...(appearance && { appearance }) };
   // Not toast.send, which would add it to the list again.
   loadCards().then(
-    ({ showCard }) => showCard(message),
-    () => toast[type](title, { description }),
+    ({ showCard }) => {
+      if (valid()) showCard(message);
+    },
+    () => {
+      if (valid()) toast[type](title, { description });
+    },
   );
 }
 export function NotificationCenter(props: Props) {
@@ -61,6 +65,14 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
   const [ready, readySet] = useState(false);
   const [filter, filterSet] = useState('all');
   const max = Math.min(100, Math.max(1, limit));
+  // Invalidate both replay and pending frames on Clear, sign-out or a different history.
+  const revision = useRef(0);
+  const [pending] = useState(() => new Map<string, Frame>());
+  const clear = useCallback(() => {
+    revision.current++;
+    pending.clear();
+    set([]);
+  }, [pending]);
   const key = storageKey ? kept + storageKey : null;
   useEffect(() => {
     if (key)
@@ -73,31 +85,44 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
     function add(event: Flash, frame?: Partial<Entry>) {
       if (listable(event)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));
     }
-    // How many times someone signed out.
-    let left = 0;
-    const deliver = (e: Event) => add((e as CustomEvent<Flash>).detail);
+    // A removal or a new local delivery can arrive before asFlash is available.
+    const deliver = (e: Event) => {
+      const event = (e as CustomEvent<Flash>).detail;
+      if (event) pending.delete(event.id);
+      add(event);
+    };
     const receive = (e: Event) => {
-      const { id, notification, seq, sentAt, done } = (e as CustomEvent<Frame>).detail;
-      const before = left;
-      if (notification)
-        loadCards()
-          .then(({ asFlash }) => before === left && add(asFlash(notification, id), { seq, sentAt, active: !done }))
-          .catch(() => {});
+      const frame = (e as CustomEvent<Frame>).detail;
+      const { id, notification, seq, sentAt, done } = frame;
+      const previous = pending.get(id);
+      if (previous && stale(previous, seq, sentAt)) return;
+      if (!notification) {
+        // Dismissing live work retires its progress. A completed result stays in history.
+        if (!previous?.done) pending.delete(id);
+        set((prev) => prev.filter((x) => x.event.id !== id || !x.active || stale(x, seq, sentAt)));
+        return;
+      }
+      pending.set(id, frame);
+      loadCards()
+        .then(({ asFlash }) => {
+          if (pending.get(id) === frame) add(asFlash(notification, id), { seq, sentAt, active: !done });
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (pending.get(id) === frame) pending.delete(id);
+        });
     };
-    // The next person of this tab does not see it.
-    const clear = () => {
-      left++;
-      set([]);
-    };
-    window.addEventListener('sonner-ssr:logout', clear);
+    const unwatch = watchLogout(clear);
     window.addEventListener('sonner-ssr:delivered', deliver);
     window.addEventListener('sonner-ssr:frame', receive);
     return () => {
-      window.removeEventListener('sonner-ssr:logout', clear);
+      revision.current++;
+      pending.clear();
+      unwatch();
       window.removeEventListener('sonner-ssr:delivered', deliver);
       window.removeEventListener('sonner-ssr:frame', receive);
     };
-  }, [key, max]);
+  }, [key, max, clear, pending]);
   useEffect(() => {
     if (key && ready)
       try {
@@ -146,7 +171,7 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
         <button type="button" onClick={() => set((prev) => prev.map((x) => ({ ...x, read: true })))}>
           {say(labels, 'Mark all read')}
         </button>
-        <button type="button" onClick={() => set([])}>
+        <button type="button" onClick={clear}>
           {say(labels, 'Clear')}
         </button>
       </div>
@@ -158,7 +183,8 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
             key={event.id}
             onClick={() => {
               set((prev) => prev.map((x) => (x.event.id === event.id ? { ...x, read: true } : x)));
-              replay(event, appearance);
+              const before = revision.current;
+              replay(event, () => before === revision.current, appearance);
             }}
           >
             {!read && '● '}

@@ -23,7 +23,8 @@ function random(n) {
 }
 const report = { seed, tabs, rounds, batch, seconds, completed: 0, reconnects: 0, memory: [], errors: [] };
 console.log('Endurance', report);
-const { outputFiles } = await build({
+const { outputFiles, metafile } = await build({
+  metafile: true,
   stdin: {
     resolveDir: resolve('demo'),
     loader: 'jsx',
@@ -49,6 +50,11 @@ createRoot(document.querySelector('main')).render(<Toaster realtime={{url:'/reac
   bundle: true,
   write: false,
 });
+// Fail if a workspace self-reference bypasses the tarball.
+assert.ok(
+  Object.keys(metafile.inputs).some((file) => resolve(file) === resolve('demo/node_modules/sonner-ssr/dist/index.js')),
+  'Expected the installed package',
+);
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ reducedMotion: 'reduce' });

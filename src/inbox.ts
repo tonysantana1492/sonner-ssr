@@ -1,5 +1,5 @@
 import { progressTick, stale } from './history.js';
-import { keptInbox, keptRows } from './disconnect.js';
+import { keptInbox, keptRows, watchLogout } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
 import { notificationTitle } from './json.js';
@@ -384,7 +384,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       });
     else {
       const old = items.find((item) => item.id === f.id);
-      if (!old || stale(old, f.seq, f.sentAt)) return;
+      if (!old?.seq || stale(old, f.seq, f.sentAt)) return;
       items = items.filter((i) => i.id !== f.id);
       save();
     }
@@ -419,7 +419,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     if (s === scope) forget();
   });
   // Also what is stored, which would return with the next page.
-  listen('sonner-ssr:logout', () => clearInbox(scope));
+  const unwatch = watchLogout(forget);
   window.addEventListener(
     'storage',
     (e) => {
@@ -442,6 +442,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   search.oninput = draw;
   load();
   return () => {
+    unwatch();
     controller.abort();
     cancelBatch();
     if (timer !== undefined) store(true);

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
+import { watchLogout } from './disconnect.js';
 import { emit } from './emit.js';
 import { expire, open } from './toast-store.js';
 import { parseFrame } from './flow.js';
@@ -27,9 +28,21 @@ function follow(options: LiveOptions) {
     },
   };
 }
+// A notification subscription ends at sign-out even if the application keeps its own socket open.
+function untilLogout(stop: () => void) {
+  let active = true;
+  const dispose = () => {
+    if (!active) return;
+    active = false;
+    unwatch();
+    stop();
+  };
+  const unwatch = watchLogout(dispose);
+  return dispose;
+}
 export function connectLive(url: string, options: LiveOptions = {}) {
   const { message, close } = follow({ onAction: (cmd) => postAction(url, cmd), ...options });
-  const stop = openStream(url, {
+  const disconnect = openStream(url, {
     message(data) {
       if (message(data)) stop();
     },
@@ -38,6 +51,7 @@ export function connectLive(url: string, options: LiveOptions = {}) {
       options.onError?.(e);
     },
   });
+  const stop = untilLogout(disconnect);
   return () => {
     stop();
     close();
@@ -57,10 +71,10 @@ export function connectSocket(socket: WebSocket, options: LiveOptions = {}) {
   const { message, close } = follow(options);
   const listen = (e: MessageEvent) => void message(e.data);
   socket.addEventListener('message', listen);
-  return () => {
+  return untilLogout(() => {
     socket.removeEventListener('message', listen);
     close();
-  };
+  });
 }
 export function LiveNotifications({ url, ...options }: LiveOptions & { url: string }) {
   const ref = useRef(options);

@@ -82,3 +82,11 @@ export function dismiss(target?: ID | { id: ID } | null) {
   for (const item of items) if (id === undefined || item.id === id) expire(item);
   return id ?? 'all';
 }
+
+// Drop pending effects as well as visible items. A logout is not a user click on each dismiss button.
+export function resetToasts() {
+  pending.clear();
+  for (const release of runs.values()) release();
+  history.clear();
+  publish([]);
+}

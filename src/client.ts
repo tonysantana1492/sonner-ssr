@@ -1,4 +1,5 @@
 'use client';
+import { logoutVersion } from './disconnect.js';
 import { useEffect, useRef } from 'react';
 import { readFlashCookies } from './cookies.js';
 import { isFlash, type Adapter, type Flash } from './core.js';
@@ -65,9 +66,10 @@ function useInbox() {
     inbox.current ??= createInbox();
     const card = Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
     const show = (event: Flash) => {
+      const session = logoutVersion;
       deliver(event, { durations, translate }, card);
       // The history may mount in the same commit, after this receiver. By then it listens.
-      queueMicrotask(() => emit('delivered', outline(event, card)));
+      queueMicrotask(() => session === logoutVersion && emit('delivered', outline(event, card)));
     };
     const ms = typeof dedupeMs === 'function' ? dedupeMs(event) : (dedupeMs ?? (wantsGrouping(event, card) ? 800 : 0));
     inbox.current(event, adapter ?? show, { dedupeMs: ms, ...(onEvent && { onEvent }) }, ...identity);

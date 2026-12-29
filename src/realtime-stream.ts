@@ -52,8 +52,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   function logout() {
     if (closed) return;
     channel?.postMessage(['revoked']);
-    stop();
-    handlers.reset();
+    accept('revoked');
   }
   // The network or the person came back, so do not sit out the rest of a delay.
   function wake() {
@@ -68,15 +67,23 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     else wake();
   }
   const { signal } = abort;
-  window.addEventListener('sonner-ssr:logout', logout, { signal });
+  const exit = 'sonner-ssr:logout';
+
+  window.addEventListener(exit, logout, { signal });
+  window.addEventListener(
+    'storage',
+    (e) => {
+      if (e.newValue && e.key === exit) logout();
+    },
+    { signal },
+  );
   window.addEventListener('online', online, { signal });
   document.addEventListener('visibilitychange', wake, { signal });
-  function accept(type: string, data: string, id: string) {
+  function accept(type: string, data = '', id = '') {
     if (closed) return;
     if (type === 'revoked') {
       stop();
-      handlers.reset();
-      return;
+      return handlers.reset();
     }
     renew = false;
     if (type === 'reset') handlers.reset();
@@ -97,7 +104,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   function watch() {
     const current = source;
     clearTimeout(silence);
-    if (current && pace >= 1000) silence = setTimeout(() => again(current), pace * 2.5);
+    if (current && pace >= 1000) silence = setTimeout(again, pace * 2.5, current);
   }
   // Replace a stream that is of no use any more.
   function again(current: EventSource) {
@@ -132,7 +139,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
       const now = (e.type !== 'message' && e.data.split('\n')[1]) || owner;
       if (owner && now !== owner) {
         old?.close();
-        accept('reset', '', '');
+        accept('reset');
       }
       owner = now;
       channel?.postMessage([e.type, e.data, e.lastEventId]);
@@ -185,18 +192,17 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
     // The server accepted this session, and other tabs will depend on this one.
     limit = Infinity;
     channel = new BroadcastChannel(name);
-    channel.onmessage = ({ data }) => {
-      if (source || !Array.isArray(data) || data[0] === 'join') return;
-      accept(data[0], data[1], data[2]);
+    const bus = channel;
+    bus.onmessage = ({ data }) => {
+      if (Array.isArray(data) && data[0] !== 'join') accept(data[0], data[1], data[2]);
     };
-    channel.postMessage(['join']);
+    bus.postMessage(['join']);
     await navigator.locks.request(name, { signal }, async () => {
       if (closed) return;
-      if (channel)
-        channel.onmessage = ({ data }) => {
-          if (data?.[0] === 'revoked') accept('revoked', '', '');
-          else if (data?.[0] === 'join' && cursor) channel?.postMessage(['ready', '1', cursor]);
-        };
+      bus.onmessage = ({ data }) => {
+        if (data?.[0] === 'revoked') accept('revoked');
+        else if (data?.[0] === 'join' && cursor) bus.postMessage(['ready', '1', cursor]);
+      };
       connect();
       await new Promise<void>((resolve) => {
         release = resolve;

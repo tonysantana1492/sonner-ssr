@@ -8,7 +8,8 @@ import { chromium, firefox, webkit } from 'playwright';
 
 const engine = process.env.BROWSER || 'chromium';
 const driver = { chromium, firefox, webkit }[engine];
-const { outputFiles } = await build({
+const { outputFiles, metafile } = await build({
+  metafile: true,
   stdin: {
     resolveDir: resolve('demo'),
     loader: 'jsx',
@@ -53,6 +54,11 @@ if (location.search === '?queue') {
   write: false,
   platform: 'browser',
 });
+// Fail if a workspace self-reference bypasses the tarball.
+assert.ok(
+  Object.keys(metafile.inputs).some((file) => resolve(file) === resolve('demo/node_modules/sonner-ssr/dist/index.js')),
+  'Expected the installed package',
+);
 
 const browser = await driver.launch();
 const button = (page, name) => page.getByRole('button', { name, exact: true });

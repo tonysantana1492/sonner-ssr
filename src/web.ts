@@ -830,8 +830,9 @@ function register() {
       const { id, seq, notification, state, done } = frame;
       const entry = this.#seen.accept(frame);
       if (!entry) return false;
-      if (!notification) this.dismiss(id);
-      else if (!entry.closed) this.#put(id, notification, undefined, { seq, url, state, done });
+      if (notification) {
+        if (!entry.closed) this.#put(id, notification, undefined, { seq, url, state, done });
+      } else if (this.#items.get(id)?.live) this.dismiss(id);
       if (url && done && !this.realtime) this.#stream?.();
       return true;
     }

@@ -7,7 +7,8 @@ import { build } from 'esbuild';
 import { chromium, firefox, webkit } from 'playwright';
 
 const engine = process.env.BROWSER || 'chromium';
-const { outputFiles } = await build({
+const { outputFiles, metafile } = await build({
+  metafile: true,
   stdin: {
     resolveDir: resolve('demo'),
     loader: 'jsx',
@@ -16,6 +17,8 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useState } from 'react';
 import { Toaster, NotificationCenter, createFlash, useFlash, toast, disconnectRealtime, createQueue } from 'sonner-ssr';
 import { mountInbox, notifyInbox, clearInbox } from 'sonner-ssr/inbox';
+window.connections=()=>import('sonner-ssr');
+window.loadWeb=()=>import('sonner-ssr/web');
 const settings = location.search === '?burst' ? {title:'Inbox',persist:true,limit:200,groupBy:'none'} : undefined;
 window.delivered = [];
 window.errors = [];
@@ -24,7 +27,10 @@ function App() {
   const [flash, send] = useState(null);
   const [url, change] = useState(location.search === '?live' ? '/first' : '');
   const [scope, switchTo] = useState('team');
-  useFlash(flash);
+  useFlash(flash, location.search==='?logout'?{onEvent(){
+    disconnectRealtime();
+    window.signedOut=true;
+  }}:{});
   useEffect(()=>{window.currentUrl=url},[url]);
   useEffect(() => {
     const unmount = mountInbox(document.querySelector('aside'), settings, {scope,onError:e=>errors.push(e.name)});
@@ -36,9 +42,16 @@ function App() {
       login: () => change('/second'), stopLive: () => change(''), switchTo,
       flash: id => send(createFlash('info', 'Record ' + id, {id, duration:Infinity})) });
   }, []);
-  return <><NotificationCenter storageKey={scope}/><Toaster key={scope} closeButton realtime={url && {url}}/></>;
+  return <><NotificationCenter storageKey={scope}/><Toaster key={scope} appearance={location.search==='?rich'?{preset:'glass'}:undefined} closeButton realtime={url && {url}}/></>;
 }
-createRoot(document.querySelector('main')).render(<App/>);
+if(location.search==='?standalone'){
+  window.loadWeb().then(()=>{
+    const view=document.createElement('sonner-notifications');
+    view.src='/first';
+    view.realtime=true;
+    document.body.append(view);
+  });
+} else createRoot(document.querySelector('main')).render(<App/>);
 `,
   },
   jsx: 'automatic',
@@ -49,17 +62,38 @@ createRoot(document.querySelector('main')).render(<App/>);
   outdir: 'out',
   write: false,
 });
+// Fail if a workspace self-reference bypasses the tarball.
+assert.ok(
+  Object.keys(metafile.inputs).some((file) => resolve(file) === resolve('demo/node_modules/sonner-ssr/dist/index.js')),
+  'Expected the installed package',
+);
 const assets = new Map(outputFiles.map((file) => ['/' + basename(file.path), file.contents]));
 const chunk = [...assets.keys()].find((path) => path.startsWith('/realtime-connect-'));
 const cards = [...assets.keys()].find((path) => path.startsWith('/cards-'));
 assert.ok(chunk);
 assert.ok(cards);
+const streams = new Set();
+async function waitForClose(closed) {
+  let timer;
+  try {
+    await Promise.race([
+      closed,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('Stream did not close')), 5000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   if (assets.has(path)) {
     res.setHeader('Content-Type', 'text/javascript');
     res.end(assets.get(path));
   } else if (path === '/first' || path === '/second') {
+    streams.add(res);
+    res.on('close', () => streams.delete(res));
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const frame = {
       id: 'job',
@@ -473,6 +507,286 @@ try {
       await delivered;
     });
     assert.equal(await claims(), 0);
+  });
+  await scenario('logout in another tab releases the stream and clears only library history', async (page, tab) => {
+    const other = await tab();
+    await page.evaluate(() => {
+      sessionStorage.setItem('app', 'keep');
+      login();
+    });
+    await page.locator('.ssr-center > button').first().waitFor({ state: 'attached' });
+    await other.evaluate(() => disconnectRealtime());
+    await page.locator('.ssr-center > button, li[data-sonner-toast], article').first().waitFor({ state: 'detached' });
+    await page.waitForFunction(() => !JSON.stringify({ ...sessionStorage }).includes('Connected'));
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('app')), 'keep');
+    assert.deepEqual(await page.evaluate(() => toast.getHistory()), []);
+    await page.evaluate(() => flash('again'));
+    await page.locator('article').getByText('Record again').first().waitFor();
+  });
+  await scenario('logout cancels a direct card pending in a different tab', async (page, tab) => {
+    const other = await tab();
+    await page.route(origin + cards, async (route) => {
+      await other.evaluate(() => disconnectRealtime());
+      await page.waitForFunction(() => window.signedOut);
+      await route.continue();
+    });
+    await page.evaluate(async () => {
+      window.addEventListener(
+        'sonner-ssr:logout',
+        () => {
+          window.signedOut = true;
+        },
+        { once: true },
+      );
+      await toast.send({ id: 'pay', type: 'info', title: 'First account' });
+    });
+    assert.equal(await page.evaluate(() => window.signedOut), true);
+    assert.deepEqual(await page.evaluate(() => delivered), []);
+    assert.equal(await page.locator('article, .ssr-center > button, li[data-sonner-toast]').count(), 0);
+  });
+  await scenario('an old promise cannot write into a new session', async (page) => {
+    const result = await page.evaluate(async () => {
+      const old = Promise.withResolvers();
+      const job = toast.promise(old.promise, { id: 'work', loading: 'Saving', success: 'Private result' });
+      toast.dismiss();
+      disconnectRealtime();
+      toast.success('New account', { id: 'new' });
+      old.resolve(1);
+      await job;
+      return [toast.getToasts().map((i) => i.id), toast.getHistory().map((i) => i.id)];
+    });
+    assert.deepEqual(result, [['new'], ['new']]);
+  });
+  for (const fail of [false, true]) {
+    await scenario(
+      'history replay stops on logout during ' + (fail ? 'failed' : 'successful') + ' import',
+      async (page) => {
+        await page.evaluate(() => flash('salary'));
+        await page.waitForFunction(() => JSON.stringify({ ...sessionStorage }).includes('Record salary'));
+        await page.reload();
+        await page.locator('summary').click();
+        let intercepted = false;
+        await page.route(origin + cards, async (route) => {
+          intercepted = true;
+          await page.evaluate(() => disconnectRealtime());
+          if (fail) await route.abort();
+          else await route.continue();
+        });
+        const finished = page.waitForEvent(fail ? 'requestfailed' : 'requestfinished', {
+          predicate: (req) => req.url() === origin + cards,
+        });
+        await page.locator('.ssr-center > button').click();
+        await finished;
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
+        );
+        assert.ok(intercepted);
+        assert.deepEqual(await page.evaluate(() => toast.getToasts().map((t) => t.id)), []);
+        assert.equal(await page.locator('.ssr-center > button').count(), 0);
+      },
+    );
+  }
+  await scenario('Clear invalidates a frame being formatted for history', async (page) => {
+    await page.locator('summary').click();
+    let cleared = false;
+    await page.route(origin + cards, async (route) => {
+      await page.locator('.ssr-center').getByRole('button', { name: 'Clear', exact: true }).click();
+      cleared = true;
+      await route.continue();
+    });
+    await page.evaluate(async (url) => {
+      const detail = {
+        id: 'pay',
+        seq: 1,
+        sentAt: 100,
+        state: 'ready',
+        done: true,
+        notification: { version: 1, type: 'info', content: [{ kind: 'title', text: 'Delayed' }] },
+      };
+      window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail }));
+      await import(url);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+    }, origin + cards);
+    assert.ok(cleared);
+    assert.equal(await page.locator('.ssr-center > button').count(), 0);
+    assert.equal(await page.locator('article').count(), 1);
+  });
+  await scenario('a dismissed frame does not reappear after the card import', async (page) => {
+    await page.evaluate(async (url) => {
+      const frame = {
+        id: 'pay',
+        seq: 1,
+        sentAt: 100,
+        state: 'work',
+        done: false,
+        notification: { version: 1, type: 'info', content: [{ kind: 'title', text: 'Old job' }] },
+      };
+      for (const detail of [frame, { ...frame, seq: 2, done: true, notification: null }])
+        window.dispatchEvent(new CustomEvent('sonner-ssr:frame', { detail }));
+      await import(url);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+    }, origin + cards);
+    assert.equal(await page.locator('article, .ssr-center > button').count(), 0);
+  });
+  await scenario('a rejected replacement cannot leave a permanent spinner', async (page) => {
+    const result = await page.evaluate(async () => {
+      const task = Promise.withResolvers();
+      const job = toast.promise(task.promise, { id: 'a', loading: 'Saving', success: 'Obsolete' });
+      const rejected = await toast.send({ version: 1, id: 'a', type: 'info', content: [] }).then(
+        () => false,
+        () => true,
+      );
+      task.resolve(1);
+      await job;
+      return [rejected, toast.getToasts().map((t) => t.id)];
+    });
+    assert.deepEqual(result, [true, []]);
+  });
+  await scenario('a group counts messages arriving during its first import', async (page) => {
+    await page.route(origin + cards, async (route) => {
+      await page.evaluate(() => {
+        window.second = queue.send({ id: 'b', type: 'info', title: 'Second' }, { group: 'same', critical: true });
+      });
+      await route.continue();
+    });
+    await page.evaluate(async () => {
+      window.queue = createQueue({ scope: 'team', persist: true });
+      await queue.send({ id: 'a', type: 'info', title: 'First' }, { group: 'same', critical: true });
+      await window.second;
+      queue.dispose();
+    });
+    await page.locator('li[data-sonner-toast]').getByText('× 2', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => delivered), ['b']);
+  });
+  await scenario('synchronous sign-out inside useFlash cancels its pending history event', async (page) => {
+    await page.goto(origin + '/?logout');
+    await page.waitForFunction(() => !!window.flash);
+    await page.evaluate(() => flash('old'));
+    await page.waitForFunction(() => window.signedOut);
+    assert.deepEqual(await page.evaluate(() => delivered), []);
+    assert.equal(await page.locator('article, li[data-sonner-toast], .ssr-center > button').count(), 0);
+  });
+  await scenario('a rich Flash queued for the previous session is discarded', async (page) => {
+    const request = page.waitForRequest(origin + cards);
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route(origin + cards, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.goto(origin + '/?rich', { waitUntil: 'domcontentloaded' });
+    await request;
+    await page.waitForFunction(() => !!window.flash);
+    await page.evaluate(() => flash('old'));
+    await page.waitForFunction(() => delivered.length === 1);
+    await page.evaluate(() => disconnectRealtime());
+    release();
+    await page.evaluate(async (url) => {
+      await import(url);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+    }, origin + cards);
+    assert.equal(await page.locator('article, li[data-sonner-toast], .ssr-center > button').count(), 0);
+  });
+  await scenario('a terminal frame keeps a local replacement and its Inbox record', async (page) => {
+    await page.evaluate(() => login());
+    const list = page.locator('li[data-sonner-toast]');
+    await list.getByText('Connected /second', { exact: true }).waitFor();
+    await page.evaluate(async () => {
+      await toast.send({ id: 'job', type: 'info', title: 'Local replacement', behavior: { sticky: true } });
+      addEventListener('sonner-ssr:frame', (e) => {
+        if (e.detail.seq === 2) window.finished = true;
+      });
+    });
+    for (const res of streams)
+      res.write(
+        'data: ' +
+          JSON.stringify({ id: 'job', seq: 2, sentAt: 2, done: true, state: 'done', notification: null }) +
+          '\n\n',
+      );
+    await page.waitForFunction(() => window.finished);
+    await list.getByText('Local replacement', { exact: true }).waitFor();
+    assert.match(await page.locator('article').textContent(), /Local replacement/);
+  });
+  await scenario('a socket owned by the app stops feeding the library after logout', async (page) => {
+    const observed = await page.evaluate(async () => {
+      const { connectSocket } = await connections();
+      const socket = new EventTarget();
+      let frames = 0;
+      const stop = connectSocket(socket, { onFrame: () => frames++ });
+      const send = (seq) =>
+        socket.dispatchEvent(
+          new MessageEvent('message', {
+            data: JSON.stringify({
+              id: 'job',
+              seq,
+              sentAt: seq,
+              done: false,
+              state: 'running',
+              notification: { version: 1, type: 'info', content: [{ kind: 'title', text: 'File progress' }] },
+            }),
+          }),
+        );
+      send(1);
+      disconnectRealtime();
+      send(2);
+      stop();
+      return frames;
+    });
+    assert.equal(observed, 1);
+    assert.equal(await page.locator('article').count(), 0);
+  });
+  await scenario('a dedicated live connection is closed on logout', async (page) => {
+    await page.evaluate(async () => {
+      const { connectLive } = await connections();
+      window.cleanup = connectLive('/first');
+    });
+    await page.locator('li[data-sonner-toast]').getByText('Connected /first').waitFor();
+    const closed = Promise.all([...streams].map((res) => once(res, 'close')));
+    await page.evaluate(() => disconnectRealtime());
+    await page.locator('li[data-sonner-toast]').waitFor({ state: 'detached' });
+    await waitForClose(closed);
+    await page.evaluate(() => cleanup());
+  });
+  await scenario('a server dismissal preserves an independent Web Component card', async (page) => {
+    await page.evaluate(async () => {
+      await loadWeb();
+      const view = document.createElement('sonner-notifications');
+      document.body.append(view);
+      const frame = {
+        id: 'job',
+        seq: 1,
+        sentAt: 1,
+        state: 'work',
+        done: false,
+        notification: {
+          version: 1,
+          type: 'info',
+          behavior: { sticky: true },
+          content: [{ kind: 'title', text: 'Job' }],
+        },
+      };
+      view.receive(frame);
+      view.show({ ...frame.notification, id: 'job', content: [{ kind: 'title', text: 'Local' }] });
+      view.receive({ ...frame, seq: 2, done: true, notification: null });
+    });
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
+    );
+    await page.locator('sonner-notifications').getByText('Local', { exact: true }).waitFor();
+  });
+  await scenario('another tab can sign out a standalone Web Component', async (page, tab) => {
+    const other = await tab();
+    await page.goto(origin + '/?standalone');
+    await page.locator('sonner-notifications').getByText('Connected /first', { exact: true }).waitFor();
+    const closed = Promise.all([...streams].map((res) => once(res, 'close')));
+    await other.evaluate(() => disconnectRealtime());
+    await page
+      .locator('sonner-notifications')
+      .getByText('Connected /first', { exact: true })
+      .waitFor({ state: 'detached' });
+    await waitForClose(closed);
   });
 } finally {
   await browser.close();

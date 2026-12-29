@@ -48,14 +48,7 @@ function typing() {
   return !!element && (element.matches(field) || (element as HTMLElement).isContentEditable);
 }
 /** Groups messages, and waits while the reader types, is on another tab or has no connection. */
-export function createQueue({
-  scope,
-  persist = false,
-  delay = 350,
-  deliver,
-  retryMs = 1000,
-  onError,
-}: QueueSettings) {
+export function createQueue({ scope, persist = false, delay = 350, deliver, retryMs = 1000, onError }: QueueSettings) {
   if (!scope.trim() || ![delay, retryMs].every((ms) => Number.isFinite(ms) && ms >= 0))
     throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
@@ -279,9 +272,9 @@ export function createQueue({
           if (new TextEncoder().encode(JSON.stringify(doc)).length > 65536) doc.content.shift();
         }
         const current = generation;
-        showing.add(entry);
         try {
           if (deliver) {
+            showing.add(entry);
             await deliver(doc);
             // A completed application callback can outlive the queue. Retire only its exact copy.
             if (disposed && raw && storedEntries.get(id) === raw) {
@@ -293,6 +286,7 @@ export function createQueue({
             // Clear, logout and disposal invalidate both render paths. Keep an unshown
             // persisted entry on disposal so the next page can deliver it once.
             if (current !== generation || pending.get(id) !== entry) return;
+            showing.add(entry);
             if (cards) cards.sendCard(doc);
             else fallback(doc);
           }

@@ -1,7 +1,7 @@
 import { advances, frameHistory } from './history.js';
 import { emit } from './emit.js';
 import { asFlash, showCard } from './cards.js';
-import { dismiss, findToast } from './toast-store.js';
+import { expire, findToast } from './toast-store.js';
 import { execute } from './quick.mjs';
 import { parseFrame, type Frame } from './flow.js';
 export type Command = { id: string; seq: number; event: string };
@@ -51,7 +51,10 @@ export function frameReceiver(options: LiveOptions, owned?: WeakSet<object>, own
         const item = findToast(id);
         if (item) owned.add(item);
       }
-    } else if (!doc) dismiss(id);
+    } else if (!doc) {
+      const item = findToast(id);
+      if (item && (!owned || owned.has(item))) expire(item);
+    }
     emit('frame', f);
     options.onFrame?.(f);
     return true;

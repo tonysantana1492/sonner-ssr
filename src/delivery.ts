@@ -1,3 +1,4 @@
+import { logoutVersion } from './disconnect.js';
 import { defaultsFor, loadCards, loadedCards, type Cards } from './card-loader.js';
 import { documentText, type Durations, type Flash } from './core.js';
 import type { NotificationJSON } from './json.js';
@@ -49,8 +50,11 @@ export function deliver(event: Flash, options: ReceiveOptions = {}, card?: Notif
   const cards = loadedCards();
   if (!waiting && (!rich || cards)) return show(event, options, card, rich ? cards : undefined);
   const code = rich ? loadCards().catch(() => undefined) : undefined;
+  const session = logoutVersion;
   const turn = Promise.all([code, waiting])
-    .then(([cards]) => show(event, options, card, cards))
+    .then(([cards]) => {
+      if (session === logoutVersion) show(event, options, card, cards);
+    })
     .catch((error) => console.error(error))
     .then(() => {
       if (waiting === turn) waiting = undefined;
