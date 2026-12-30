@@ -772,22 +772,24 @@ try {
     await waitForClose(closed);
     await card.waitFor({ state: 'detached' });
   });
-  await scenario('Escape restores typing after Alt+T with reduced motion', async (page) => {
-    await page.evaluate(() => {
-      const field = document.body.appendChild(document.createElement('input'));
-      field.id = 'search';
-      field.focus();
-      toast('Saved', { duration: Infinity });
+  for (const position of ['bottom-right', 'top-left']) {
+    await scenario('Escape restores typing after Alt+T with reduced motion at ' + position, async (page) => {
+      await page.evaluate((position) => {
+        const field = document.body.appendChild(document.createElement('input'));
+        field.id = 'search';
+        field.focus();
+        toast('Saved', { position, duration: Infinity });
+      }, position);
+      const card = page.locator('[data-sonner-toast]');
+      await card.waitFor();
+      await page.keyboard.press('Alt+t');
+      await page.locator('.ssr-live > ol:focus').waitFor();
+      await page.keyboard.press('Escape');
+      await card.waitFor({ state: 'detached' });
+      await page.keyboard.type('x');
+      assert.equal(await page.locator('#search').inputValue(), 'x');
     });
-    const card = page.locator('[data-sonner-toast]');
-    await card.waitFor();
-    await page.keyboard.press('Alt+t');
-    await page.locator('.ssr-live > ol:focus').waitFor();
-    await page.keyboard.press('Escape');
-    await card.waitFor({ state: 'detached' });
-    await page.keyboard.type('x');
-    assert.equal(await page.locator('#search').inputValue(), 'x');
-  });
+  }
   await scenario('a dedicated live connection is closed on logout', async (page) => {
     await page.evaluate(async () => {
       const { connectLive } = await connections();

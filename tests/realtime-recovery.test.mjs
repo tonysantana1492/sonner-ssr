@@ -49,18 +49,21 @@ test('a quiet job keeps its card when its last update expires', async () => {
   await again.close();
 });
 
-test('a stored notification arrives although the last one the client saw has expired', async () => {
+test('a stored notification arrives although the last one the client saw has expired', async (t) => {
+  // Control the clock for expiry. A busy runner can oversleep the second message's entire TTL.
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const api = createRealtime(memoryBroker({ ttlMs: 60 }));
   const first = await connect(api);
   await api.notify('u').info('Old');
   await sleep(5);
   await first.close();
-  await sleep(45);
+  now += 45;
   await api.notify('u').success('Report ready');
-  await sleep(30);
+  now += 30;
   const again = await connect(api, cursor(first.events.at(-1)));
-  assert.deepEqual(names(again.events), ['ready', 'Report ready']);
   await again.close();
+  assert.deepEqual(names(again.events), ['ready', 'Report ready']);
 });
 
 test('a real gap clears the cards and still delivers what is stored', async () => {
