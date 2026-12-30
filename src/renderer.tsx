@@ -224,13 +224,15 @@ type PromiseOptions<T> = Omit<ToastOptions, 'description'> & {
   signal?: AbortSignal;
   finally?: () => void | Promise<void>;
 };
+// A card download may itself be replaced before it can retire a loading toast.
+const inherit = (id: ID) => runs.get(id)?.() ?? pending.get(id)?.spinner;
 function promise<T>(
   operation: PromiseLike<T> | (() => PromiseLike<T>),
   { loading, success, error, description, signal, finally: complete, ...opts }: PromiseOptions<T> = {},
 ) {
   const id = named(opts.id);
   // Inherit only the prior run's spinner. An unrelated loading toast is not ours.
-  let spinner = runs.get(id)?.();
+  let spinner = inherit(id);
   const stale = () => runs.get(id) !== release;
   // Replacing a run detaches its listener without closing the replacement.
   const release = (close?: Event | true) => {
@@ -310,24 +312,22 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
   async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
     const id = named(card.id);
     // Reserve the ID before loading the first card. A late promise must not cancel this request.
-    const replaced = runs.get(id)?.();
-    const turn = {};
+    const turn = { spinner: inherit(id) };
     pending.set(id, turn);
-    let failure: unknown;
-    const cards = await loadCards().catch((e) => {
-      failure = e;
-    });
+    const cards = await loadCards().catch((error) => ({
+      sendCard() {
+        if ('title' in card) return send(card.type)(card.title, { id, description: card.description });
+        throw error;
+      },
+    }));
     if (pending.get(id) !== turn) return id;
     pending.delete(id);
     try {
-      if (cards) return cards.sendCard(card, options);
-      if ('title' in card) return send(card.type)(card.title, { id, description: card.description });
-    } catch (e) {
-      failure = e;
+      return cards.sendCard(card, options);
+    } catch (error) {
+      if (turn.spinner) expire(turn.spinner);
+      throw error;
     }
-    // A failed replacement cannot leave a superseded promise spinning forever.
-    if (replaced) expire(replaced);
-    throw failure;
   },
   getHistory: (): Omit<ToastT, 'card' | 'place'>[] => Array.from(history.values(), (entry) => ({ ...entry })),
   promise,
@@ -478,13 +478,9 @@ function Notice({
   // The browser takes the focus from a toast that leaves. Without this it would end on the page.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when it leaves.
   useLayoutEffect(() => {
-    const node = ref.current,
-      stack = node?.parentElement;
+    const node = ref.current;
     const leave = () => {
-      const active = document.activeElement;
-      // The hotkey focuses the list, which keeps the focus while it has more toasts.
-      if (active && (active === stack ? !stack.querySelector('li:not([data-removed=true])') : node?.contains(active)))
-        lost();
+      if (node?.contains(document.activeElement)) lost();
     };
     if (item.removed) leave();
     return () => {
@@ -906,6 +902,8 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
         ref={(el) => {
           if (place === position) list.current = el;
           if (!el) return;
+          // Decide after commit, even when reduced motion skipped the leaving state.
+          if (!depth && el === document.activeElement) back.current?.focus({ preventScroll: true });
           if (el === opened && depth < 2) setOpened(null);
           else if (el !== opened && opened?.dataset.place === place) setOpened(el);
           if (lifted && el.isConnected && el.showPopover && !el.matches(':popover-open')) el.showPopover();

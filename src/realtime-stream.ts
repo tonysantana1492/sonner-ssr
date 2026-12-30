@@ -2,7 +2,11 @@ declare const __SONNER_WEB__: boolean;
 export const defaultRealtimeUrl = '/api/sonner-ssr/realtime';
 export type RealtimeProps = { url?: string; sessionKey?: string };
 export type RealtimeOption = boolean | RealtimeProps;
-type Handlers = { message: (data: string) => void; reset: () => void; error: (error: unknown) => void };
+type Handlers = {
+  message: (data: string) => void;
+  reset: () => void;
+  error: (error: unknown) => void;
+};
 
 export function liveURL(url: string) {
   const endpoint = new URL(url, location.href);
@@ -14,6 +18,27 @@ export function liveURL(url: string) {
   )
     throw Error('Expected same-origin live URL');
   return endpoint;
+}
+
+// The standalone component needs the same exit signals for both stream types.
+export function watchExit(signal: AbortSignal, logout: () => void) {
+  const exit = 'sonner-ssr:logout';
+  window.addEventListener(exit, logout, { signal });
+  try {
+    void localStorage.length;
+  } catch {}
+  window.addEventListener(
+    'storage',
+    (e) => {
+      if (e.key === exit && e.newValue) logout();
+    },
+    { signal },
+  );
+  try {
+    const exits = new BroadcastChannel(exit);
+    exits.onmessage = logout;
+    signal.addEventListener('abort', () => exits.close());
+  } catch {}
 }
 
 // Only share a stream when the application supplies a public, per-login,
@@ -58,7 +83,7 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   // The network or the person came back, so do not sit out the rest of a delay.
   function wake() {
     // After the last try the stream stays closed. A person who looks again is worth another one.
-    if ((timer === undefined && source?.readyState !== 2) || document.visibilityState === 'hidden') return;
+    if ((timer === undefined && source?.readyState !== 2) || document.hidden) return;
     clearTimeout(timer);
     connect();
   }
@@ -69,27 +94,9 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   }
   const { signal } = abort;
   const options = { signal };
-  const exit = 'sonner-ssr:logout';
-
-  window.addEventListener(exit, logout, options);
-  // The standalone build has no React store or watchLogout subscription.
-  if (typeof __SONNER_WEB__ !== 'undefined') {
-    try {
-      void localStorage.length;
-    } catch {}
-    window.addEventListener(
-      'storage',
-      (e) => {
-        if (e.key === exit && e.newValue) logout();
-      },
-      options,
-    );
-    try {
-      const exits = new BroadcastChannel(exit);
-      exits.onmessage = logout;
-      signal.addEventListener('abort', () => exits.close());
-    } catch {}
-  }
+  // React already forwards logout from other tabs to this window.
+  if (typeof __SONNER_WEB__ === 'undefined') window.addEventListener('sonner-ssr:logout', logout, options);
+  else watchExit(signal, logout);
   window.addEventListener('online', online, options);
   document.addEventListener('visibilitychange', wake, options);
   function accept(type: string, data: string, id: string) {
@@ -194,7 +201,11 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   async function share() {
     const check = new URL(endpoint);
     check.searchParams.set('check', '1');
-    const res = await fetch(check, { signal, redirect: 'error', cache: 'no-store' });
+    const res = await fetch(check, {
+      signal,
+      redirect: 'error',
+      cache: 'no-store',
+    });
     const allowed = res.status === 204 && res.headers.get('X-Sonner-Session') === 'ok';
     await res.body?.cancel();
     if (closed) return;

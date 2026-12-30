@@ -9,7 +9,7 @@ import {
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
 import { advances, frameHistory } from './history.js';
 import { openStream } from './stream.js';
-import { liveURL, openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
+import { liveURL, openRealtime, defaultRealtimeUrl, watchExit } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
 import { media, news } from './media.js';
 import { execute, ink, paths, shapes, tall } from './primitives.mjs';
@@ -458,6 +458,7 @@ function register() {
     #mobile = media('(max-width: 600px)');
     #dark = media('(prefers-color-scheme: dark)');
     #stream: (() => void) | undefined;
+    #jobExit?: AbortController;
     #bound: string | undefined;
     // What had the focus before it came to a card.
     #back: HTMLElement | null = null;
@@ -843,6 +844,7 @@ function register() {
       return true;
     }
     #disconnect() {
+      this.#jobExit?.abort();
       this.#stream?.();
       this.#stream = undefined;
     }
@@ -865,9 +867,16 @@ function register() {
         message: (data: string) => this.#try(() => this.#receive(data, url.href)),
         error: () => this.#emit('error', Error('Live stream disconnected')),
       };
-      this.#stream = this.realtime
-        ? openRealtime(url.href, handlers, this.getAttribute('session-key') || undefined)
-        : openStream(url, handlers);
+      if (this.realtime) this.#stream = openRealtime(url.href, handlers, this.getAttribute('session-key') || undefined);
+      else {
+        this.#stream = openStream(url, handlers);
+        // A completed job closes its stream but keeps its result until sign-out.
+        this.#jobExit = new AbortController();
+        watchExit(this.#jobExit.signal, () => {
+          this.#disconnect();
+          reset();
+        });
+      }
     }
   }
   customElements.define(tag, Host);

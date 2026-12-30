@@ -1,6 +1,7 @@
 'use client';
 import { Component, createRef, useContext, type ReactNode, type Ref } from 'react';
 import { adopt } from './adopt.js';
+import { logoutVersion } from './disconnect.js';
 import { emit } from './emit.js';
 import { defaultsFor, type Appearance } from './card-loader.js';
 import { refresh, Texts } from './renderer.js';
@@ -323,8 +324,10 @@ export function receiveCard(event: Flash, message: MessageInput, durations?: Dur
 export function sendCard(input: unknown, options?: Pick<CardOptions, 'onClose'>) {
   const doc = composeNotification(input);
   const event = asFlash(doc);
+  // A synchronous toast subscriber may sign out while showCard publishes.
+  const session = logoutVersion;
   const id = showCard(doc, { ...options, event });
-  emit('delivered', event);
+  if (session === logoutVersion) emit('delivered', event);
   return id;
 }
 const decoded = new WeakMap<Flash, NotificationJSON | undefined>();

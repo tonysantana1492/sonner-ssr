@@ -47,6 +47,28 @@ function typing() {
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return !!element && (element.matches(field) || (element as HTMLElement).isContentEditable);
 }
+// Only a direct call from deliver() inherits the lock. Restore this frame before
+// awaiting its result, or an unrelated event can overtake the current delivery.
+type Delivery = { key: string; children: Promise<void>[] };
+let invoking: Delivery | undefined;
+async function deliverUnderLock(key: string, deliver: (doc: NotificationJSON) => unknown, doc: NotificationJSON) {
+  const frame: Delivery = { key, children: [] };
+  const parent = invoking;
+  let result: unknown;
+  try {
+    invoking = frame;
+    try {
+      result = deliver(doc);
+    } finally {
+      invoking = parent;
+    }
+    await result;
+  } finally {
+    // Include fire-and-forget children even if the callback failed.
+    if (frame.children.length) await Promise.allSettled(frame.children);
+  }
+}
+
 /** Groups messages, and waits while the reader types, is on another tab or has no connection. */
 export function createQueue({ scope, persist = false, delay = 350, deliver, retryMs = 1000, onError }: QueueSettings) {
   if (!scope.trim() || ![delay, retryMs].every((ms) => Number.isFinite(ms) && ms >= 0))
@@ -60,9 +82,6 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   // What this tab showed itself, and what it is showing now.
   const own = new Map<string, number>();
   const showing = new WeakSet<Entry>();
-  // A delivery callback may await another send on this queue. Keep the existing
-  // lock through its children, including a send the callback did not await.
-  let children: Set<Promise<void>> | undefined;
   // Retry state belongs to this exact version of a group. Never serialize timer handles.
   const retries = new Map<Entry, { failures: number; timer: number | undefined }>();
   function cancel(entry: Entry) {
@@ -224,7 +243,13 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     }
     return run(false, undefined, true);
   };
-  async function run(urgent = false, only?: Entry, manual = false) {
+  function run(urgent = false, only?: Entry, manual = false) {
+    const parent = invoking?.key === key ? invoking : undefined;
+    const task = drain(urgent, only, manual, !!parent);
+    parent?.children.push(task);
+    return task;
+  }
+  async function drain(urgent: boolean, only: Entry | undefined, manual: boolean, nested: boolean) {
     if (disposed || !navigator.onLine) return;
     const deferred = () => document.hidden || typing();
     for (const [id, entry] of [...pending].sort((a, b) => Number(b[1].critical) - Number(a[1].critical))) {
@@ -279,16 +304,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         try {
           if (deliver) {
             showing.add(entry);
-            const parent = children;
-            children ??= new Set();
-            try {
-              await deliver(doc);
-            } finally {
-              if (!parent) {
-                while (children.size) await Promise.allSettled(children);
-                children = undefined;
-              }
-            }
+            await deliverUnderLock(key, deliver, doc);
             // A completed application callback can outlive the queue. Retire only its exact copy.
             if (disposed && raw && storedEntries.get(id) === raw) {
               storedEntries.delete(id);
@@ -334,17 +350,9 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           } catch {}
       };
       try {
-        if (children && (urgent || manual)) {
-          // Reacquiring our own Web Lock (or awaiting our own serial chain) deadlocks.
-          const siblings = children;
-          const task = send();
-          siblings.add(task);
-          try {
-            await task;
-          } finally {
-            siblings.delete(task);
-          }
-        } else if (navigator.locks) await navigator.locks.request(key, send);
+        // Two instances of the same scope use the same Web Lock.
+        if (nested) await send();
+        else if (navigator.locks) await navigator.locks.request(key, send);
         else {
           // Plain HTTP pages have no locks. Two urgent messages at once must still wait for each other.
           last = last.then(send, send);

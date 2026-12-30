@@ -49,7 +49,7 @@ export function openStream(url: string | URL, { message, error, open }: Handlers
   }
   // The network or the person came back, so do not sit out the rest of a delay, or stay away after the last try.
   function wake() {
-    if (source.readyState === 2 && document.visibilityState !== 'hidden') connect();
+    if (source.readyState === 2 && !document.hidden) connect();
   }
   connect();
   window.addEventListener('online', wake);

@@ -2469,31 +2469,45 @@ const tests = {
     assert.deepEqual(got.order.slice(1).toSorted(), ['A', 'B', 'C']);
   },
   async 'a push in two tabs is shown once, in the tab on screen'(page) {
-    const start = (hidden) => {
-      Object.defineProperty(navigator, 'onLine', { value: true });
+    const start = ({ hidden, scope }) => {
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
       Object.defineProperty(document, 'hidden', { get: () => window.away, configurable: true });
       Object.assign(window, { away: hidden, got: [] });
       const deliver = (doc) => got.push(doc.content.at(-1).text);
-      window.queue = createQueue({ scope: 'tabs', persist: true, delay: 200, deliver });
+      window.queue = createQueue({ scope, persist: true, delay: 60000, deliver });
     };
     const other = await page.context().newPage();
     await other.goto(origin);
     await other.evaluate(outputFiles[0].text);
-    await page.evaluate(start, false);
-    await other.evaluate(start, true);
-    await page.evaluate(() => queue.send(card('New message')));
-    await page.waitForTimeout(20);
-    await other.evaluate(() => queue.send(card('New message')));
-    await page.waitForTimeout(600);
-    assert.deepEqual(await page.evaluate(() => got), ['New message']);
-    const left = await other.evaluate(async () => {
-      const left = Object.keys(localStorage).filter((k) => k.includes('pending')).length;
-      away = false;
-      document.dispatchEvent(new Event('visibilitychange'));
-      await sleep(500);
-      return [left, got];
-    });
-    assert.deepEqual(left, [0, []]);
+    const send = () => queue.send(card('New message'));
+    // Either tab may be delayed. Exercise both orders without guessing the time
+    // the foreground tab will take to acquire and release its Web Lock.
+    for (const late of [false, true]) {
+      const scope = late ? 'late' : 'early';
+      await page.evaluate(start, { hidden: false, scope });
+      await other.evaluate(start, { hidden: true, scope });
+      await page.evaluate(send);
+      if (!late) await other.evaluate(send);
+      await page.evaluate(() => queue.flush());
+      if (late) await other.evaluate(send);
+      const state = await other.evaluate(async () => {
+        const count = () => Object.keys(localStorage).filter((k) => k.startsWith('sonner-ssr:pending:')).length;
+        const pending = count();
+        away = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await queue.flush();
+        queue.dispose();
+        return { pending, got, remaining: count() };
+      });
+      assert.deepEqual(state, { pending: Number(late), got: [], remaining: 0 });
+      assert.deepEqual(
+        await page.evaluate(() => {
+          queue.dispose();
+          return got;
+        }),
+        ['New message'],
+      );
+    }
   },
   async 'the Inbox shows a new run of the same task'(page) {
     const titles = await page.evaluate(async () => {
