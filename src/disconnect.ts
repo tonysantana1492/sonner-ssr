@@ -7,17 +7,13 @@ export const keptRows = 'sonner-ssr:inbox-row:';
 export const keptQueue = 'sonner-ssr:pending:';
 export const cancelledQueue = 'sonner-ssr:cancelled:';
 export const queueClaims = 'sonner-ssr:claims:';
-const erase = (storage: () => Storage, prefixes: string[]) => {
-  try {
-    const store = storage();
-    for (const key of Object.keys(store)) if (prefixes.some((prefix) => key.startsWith(prefix))) store.removeItem(key);
-  } catch {}
-};
 // Dispatch once in each listening page. A receiving page must never echo a logout.
 function leave() {
   logoutVersion++;
   resetToasts();
-  erase(() => sessionStorage, [kept]);
+  try {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(kept)) sessionStorage.removeItem(key);
+  } catch {}
   window.dispatchEvent(new Event(logout));
 }
 function storage(e: StorageEvent) {
@@ -75,5 +71,9 @@ export function disconnectRealtime() {
     sender?.postMessage(null);
     if (!channel) sender?.close();
   }
-  erase(() => localStorage, [keptInbox, keptRows, keptQueue, cancelledQueue, queueClaims]);
+  try {
+    const prefixes = [keptInbox, keptRows, keptQueue, cancelledQueue, queueClaims];
+    for (const key of Object.keys(localStorage))
+      if (prefixes.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
+  } catch {}
 }

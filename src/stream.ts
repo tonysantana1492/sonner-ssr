@@ -17,11 +17,13 @@ export function openStream(url: string | URL, { message, error, open }: Handlers
     clearTimeout(silence);
     if (pace >= 1000) silence = setTimeout(connect, pace * 2.5);
   }
-  function connect() {
+  function close() {
     clearTimeout(timer);
     clearTimeout(silence);
-    timer = undefined;
     source?.close();
+  }
+  function connect() {
+    close();
     source = new EventSource(url);
     source.onopen = () => {
       failures = 0;
@@ -55,10 +57,8 @@ export function openStream(url: string | URL, { message, error, open }: Handlers
   window.addEventListener('online', wake);
   document.addEventListener('visibilitychange', wake);
   return () => {
-    clearTimeout(timer);
-    clearTimeout(silence);
+    close();
     window.removeEventListener('online', wake);
     document.removeEventListener('visibilitychange', wake);
-    source.close();
   };
 }

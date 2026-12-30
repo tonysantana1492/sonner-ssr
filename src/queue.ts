@@ -47,25 +47,37 @@ function typing() {
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return !!element && (element.matches(field) || (element as HTMLElement).isContentEditable);
 }
-// Only a direct call from deliver() inherits the lock. Restore this frame before
-// awaiting its result, or an unrelated event can overtake the current delivery.
-type Delivery = { key: string; children: Promise<void>[] };
+// A synchronous lookup can capture this delivery, even when the sender is used
+// after awaiting I/O. Do not lend the lock to unrelated browser events.
+type Delivery = { key: string; active: boolean; tail?: Promise<void> };
 let invoking: Delivery | undefined;
-async function deliverUnderLock(key: string, deliver: (doc: NotificationJSON) => unknown, doc: NotificationJSON) {
-  const frame: Delivery = { key, children: [] };
-  const parent = invoking;
-  let result: unknown;
+const localLocks = new Map<string, Promise<void>>();
+async function localLock(key: string, send: () => Promise<void>) {
+  const task = (localLocks.get(key) ?? Promise.resolve()).then(send, send);
+  localLocks.set(key, task);
   try {
-    invoking = frame;
-    try {
-      result = deliver(doc);
-    } finally {
-      invoking = parent;
-    }
-    await result;
+    await task;
   } finally {
-    // Include fire-and-forget children even if the callback failed.
-    if (frame.children.length) await Promise.allSettled(frame.children);
+    if (localLocks.get(key) === task) localLocks.delete(key);
+  }
+}
+function within<T>(frame: Delivery, callback: () => T) {
+  const parent = invoking;
+  invoking = frame;
+  try {
+    return callback();
+  } finally {
+    invoking = parent;
+  }
+}
+async function deliverUnderLock(key: string, deliver: (doc: NotificationJSON) => unknown, doc: NotificationJSON) {
+  const frame: Delivery = { key, active: true };
+  try {
+    await within(frame, () => deliver(doc));
+  } finally {
+    frame.active = false;
+    // A child can be fire-and-forget. Its siblings use the same lock in order.
+    await frame.tail;
   }
 }
 
@@ -78,7 +90,12 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   let timer: number | undefined,
     disposed = false;
   let claims: Record<string, number> = {};
-  let last: Promise<void> = Promise.resolve();
+  function readClaims() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
+      if (stored && typeof stored === 'object') claims = stored;
+    } catch {}
+  }
   // What this tab showed itself, and what it is showing now.
   const own = new Map<string, number>();
   const showing = new WeakSet<Entry>();
@@ -245,8 +262,10 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   };
   function run(urgent = false, only?: Entry, manual = false) {
     const parent = invoking?.key === key ? invoking : undefined;
-    const task = drain(urgent, only, manual, !!parent);
-    parent?.children.push(task);
+    if (!parent) return drain(urgent, only, manual, false);
+    const start = () => drain(urgent, only, manual, true);
+    const task = (parent.tail ?? Promise.resolve()).then(start, start);
+    parent.tail = task.catch(() => {});
     return task;
   }
   async function drain(urgent: boolean, only: Entry | undefined, manual: boolean, nested: boolean) {
@@ -269,11 +288,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
             )
           : null;
         const token = hash ?? message;
-        if (hash)
-          try {
-            const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-            if (stored && typeof stored === 'object') claims = stored;
-          } catch {}
+        if (hash) readClaims();
         const paused = () => !navigator.onLine || (!entry.critical && deferred());
         if (disposed || showing.has(entry) || pending.get(id) !== entry || paused()) return;
         // Gone means another tab delivered or cleared it. A different copy is only that tab waiting to be seen.
@@ -289,11 +304,6 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         const repeated = entry.critical && at !== undefined && own.get(token) === at;
         if (typeof at === 'number' && at <= now && entry.queuedAt - at < Math.max(delay, 1500) && !repeated)
           return remove(id, entry);
-        claims = Object.fromEntries(
-          Object.entries(claims)
-            .filter(([k, t]) => k !== token && typeof t === 'number' && t <= now && now - t < 300000)
-            .slice(-99),
-        );
         const doc = structuredClone(entry.doc);
         if (entry.count > 1 && doc.content.length < 48) {
           // A counter is optional. The original document already passed validation.
@@ -341,7 +351,14 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           } catch {}
         remove(id, entry);
         const shown = Date.now();
-        claims = { ...claims, [token]: shown };
+        // A different queue may have committed a child while deliver was awaiting it.
+        if (hash && deliver) readClaims();
+        claims = Object.fromEntries(
+          Object.entries(claims)
+            .filter(([k, t]) => k !== token && typeof t === 'number' && t <= shown && shown - t < 300000)
+            .slice(-99),
+        );
+        claims[token] = shown;
         own.set(token, shown);
         if (own.size > 100) own.delete(own.keys().next().value ?? token);
         if (hash)
@@ -353,11 +370,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         // Two instances of the same scope use the same Web Lock.
         if (nested) await send();
         else if (navigator.locks) await navigator.locks.request(key, send);
-        else {
-          // Plain HTTP pages have no locks. Two urgent messages at once must still wait for each other.
-          last = last.then(send, send);
-          await last;
-        }
+        else await localLock(key, send);
       } catch (e) {
         // A failed storage read or lock request needs the same recovery as a failed delivery.
         retry(id, entry);
@@ -388,7 +401,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   window.addEventListener('online', schedule);
   document.addEventListener('focusout', schedule);
   document.addEventListener('visibilitychange', schedule);
-  return {
+  const queue = {
     /** Throws when the card is not valid. */
     send(
       card: MessageInput | NotificationJSON,
@@ -430,4 +443,22 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       document.removeEventListener('visibilitychange', schedule);
     },
   };
+  // Keep the ordinary method stable outside deliver. A reference obtained
+  // inside deliver is scoped to that call, including its asynchronous work.
+  let sender = queue.send;
+  return Object.defineProperty(queue, 'send', {
+    get() {
+      const frame = invoking;
+      if (frame?.key !== key) return sender;
+      const current = generation;
+      const captured = sender;
+      return (...args: Parameters<typeof captured>) => {
+        if (generation !== current) return;
+        return frame.active ? within(frame, () => captured(...args)) : captured(...args);
+      };
+    },
+    set(fn: typeof sender) {
+      sender = fn;
+    },
+  });
 }

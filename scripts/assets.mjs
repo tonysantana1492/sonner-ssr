@@ -88,6 +88,7 @@ const web = await build({
 const { code } = await terser.minify(web.outputFiles[0].text, {
   module: true,
   ecma: 2022,
-  compress: { passes: 3 },
+  // Keeping shared functions avoids duplicating their bodies in the compressed bundle.
+  compress: { passes: 3, reduce_funcs: false },
 });
 writeFileSync('dist/web.js', code);

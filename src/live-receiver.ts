@@ -1,7 +1,8 @@
 import { advances, frameHistory } from './history.js';
 import { emit } from './emit.js';
 import { asFlash, showCard } from './cards.js';
-import { expire, findToast } from './toast-store.js';
+import { logoutVersion } from './disconnect.js';
+import { expire, findToast, serial as toastVersion } from './toast-store.js';
 import { execute } from './quick.mjs';
 import { parseFrame, type Frame } from './flow.js';
 export type Command = { id: string; seq: number; event: string };
@@ -21,6 +22,7 @@ export function frameReceiver(options: LiveOptions, owned?: WeakSet<object>, own
   // Positions retire with the bounded history. Retain no notification documents.
   const runs = new WeakMap<object, number>();
   return (f: Frame) => {
+    const session = logoutVersion;
     const previous = seen.active.get(f.id);
     const entry = seen.accept(f);
     if (!entry) {
@@ -33,6 +35,8 @@ export function frameReceiver(options: LiveOptions, owned?: WeakSet<object>, own
       const run = (previous && advances(previous.seq, seq) && runs.get(previous)) || ++serial;
       runs.set(entry, run);
       const event = asFlash(doc, id);
+      // The frame has an explicit id. A replacement from a synchronous subscriber gets a later version.
+      const version = toastVersion + 1;
       showCard(doc, {
         event,
         instanceKey: id + ':' + run + ':' + f.state,
@@ -49,14 +53,14 @@ export function frameReceiver(options: LiveOptions, owned?: WeakSet<object>, own
       // A session reset clears its results too. A single job's result outlives its stream.
       if (owned && (ownResults || !f.done)) {
         const item = findToast(id);
-        if (item) owned.add(item);
+        if (item?.version === version) owned.add(item);
       }
     } else if (!doc) {
       const item = findToast(id);
       if (item && (!owned || owned.has(item))) expire(item);
     }
-    emit('frame', f);
-    options.onFrame?.(f);
+    if (session === logoutVersion) emit('frame', f);
+    if (session === logoutVersion) options.onFrame?.(f);
     return true;
   };
 }

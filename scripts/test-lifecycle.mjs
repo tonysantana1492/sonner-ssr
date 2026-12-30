@@ -177,6 +177,256 @@ async function scenario(name, run) {
   }
 }
 try {
+  for (const realtime of [false, true]) {
+    await scenario('raw SSE documents expire at logout with realtime=' + realtime, async (page) => {
+      await page.evaluate(async (realtime) => {
+        await loadWeb();
+        const view = document.createElement('sonner-notifications');
+        view.realtime = realtime;
+        view.src = '/first';
+        document.body.append(view);
+        view.show({
+          version: 1,
+          id: 'mine',
+          type: 'info',
+          content: [{ kind: 'title', text: 'My note' }],
+          behavior: { sticky: true },
+        });
+      }, realtime);
+      const view = page.locator('sonner-notifications');
+      await view.getByText('Connected /first').waitFor();
+      for (const res of streams)
+        res.write(
+          'data: ' +
+            JSON.stringify({
+              version: 1,
+              type: 'info',
+              content: [{ kind: 'title', text: 'Private SSE' }],
+              behavior: { sticky: true },
+            }) +
+            '\n\n',
+        );
+      await view.getByText('Private SSE').waitFor();
+      await page.evaluate(() => disconnectRealtime());
+      await view.getByText('Connected /first').waitFor({ state: 'detached' });
+      assert.equal(await view.getByText('Private SSE').count(), 0);
+      assert.equal(await view.getByText('My note').count(), 1);
+    });
+  }
+  for (const logout of [true, false]) {
+    await scenario(
+      'a live observer can ' + (logout ? 'sign out' : 'replace a card') + ' during publication',
+      async (page) => {
+        const state = await page.evaluate(async (logout) => {
+          const { connectSocket } = await connections();
+          const socket = new EventTarget();
+          let frames = 0;
+          const stop = connectSocket(socket, { onFrame: () => frames++ });
+          const unwatch = toast.subscribe((type, id) => {
+            if (id !== 'job' || type === 'dismiss') return;
+            unwatch();
+            if (logout) disconnectRealtime();
+            else toast.success('Local', { id, replace: true, duration: Infinity });
+          });
+          socket.dispatchEvent(
+            new MessageEvent('message', {
+              data: JSON.stringify({
+                id: 'job',
+                seq: 1,
+                sentAt: 1,
+                done: false,
+                state: 'running',
+                notification: { version: 1, type: 'info', content: [{ kind: 'title', text: 'Private task' }] },
+              }),
+            }),
+          );
+          stop();
+          return [frames, toast.getToasts().map((t) => t.title)];
+        }, logout);
+        assert.deepEqual(state, logout ? [0, []] : [1, ['Local']]);
+      },
+    );
+  }
+  await scenario('two queues without Web Locks serialize the same scope', async (page) => {
+    const log = await page.evaluate(async () => {
+      Object.defineProperty(navigator, 'locks', { value: undefined });
+      Object.defineProperty(crypto, 'subtle', { value: undefined });
+      const events = [],
+        started = Promise.withResolvers(),
+        release = Promise.withResolvers();
+      const first = createQueue({
+        scope: 'plain',
+        async deliver() {
+          started.resolve();
+          await release.promise;
+          events.push('first');
+        },
+      });
+      const second = createQueue({
+        scope: 'plain',
+        deliver() {
+          events.push('second');
+        },
+      });
+      const a = first.send({ type: 'info', title: 'First' }, { critical: true });
+      await started.promise;
+      const b = second.send({ type: 'info', title: 'Second' }, { critical: true });
+      await Promise.resolve();
+      release.resolve();
+      await Promise.all([a, b]);
+      first.dispose();
+      second.dispose();
+      return events;
+    });
+    assert.deepEqual(log, ['first', 'second']);
+  });
+  await scenario('a nested delivery keeps both receipts for another queue', async (page) => {
+    const log = await page.evaluate(async () => {
+      const events = [];
+      const opts = { critical: true },
+        a = { type: 'info', title: 'Parent' },
+        b = { type: 'info', title: 'Child' };
+      const child = createQueue({
+        scope: 'siblings',
+        deliver() {
+          events.push('child');
+        },
+      });
+      const first = createQueue({
+        scope: 'siblings',
+        async deliver() {
+          events.push('parent');
+          await child.send(b, opts);
+        },
+      });
+      await first.send(a, opts);
+      const other = createQueue({
+        scope: 'siblings',
+        deliver(doc) {
+          events.push(doc.content[0].text);
+        },
+      });
+      await other.send(b, opts);
+      await other.send(a, opts);
+      first.dispose();
+      child.dispose();
+      other.dispose();
+      return events;
+    });
+    assert.deepEqual(log, ['parent', 'child']);
+  });
+  await scenario('a captured sender can await work before the nested critical send', async (page) => {
+    await page.evaluate(() => {
+      window.events = [];
+      const q = createQueue({
+        scope: 'async',
+        async deliver(doc) {
+          const title = doc.content[0].text;
+          events.push(title);
+          if (title === 'Parent') {
+            const { send } = q;
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await send({ type: 'info', title: 'Child' }, { critical: true });
+          }
+        },
+      });
+      q.send({ type: 'info', title: 'Parent' }, { critical: true }).then(() => {
+        events.push('done');
+        q.dispose();
+      });
+    });
+    await page.waitForFunction(() => events.includes('done'));
+    assert.deepEqual(await page.evaluate(() => events), ['Parent', 'Child', 'done']);
+  });
+  await scenario('logout revokes a captured sender while its parent is awaiting data', async (page) => {
+    const events = await page.evaluate(async () => {
+      const log = [];
+      const entered = Promise.withResolvers(),
+        gate = Promise.withResolvers();
+      const q = createQueue({
+        scope: 'session',
+        persist: true,
+        async deliver(doc) {
+          log.push(doc.content[0].text);
+          if (log.length !== 1) return;
+          const { send } = q;
+          entered.resolve();
+          await gate.promise;
+          await send({ type: 'info', title: 'Old result' }, { critical: true });
+        },
+      });
+      const task = q.send({ type: 'info', title: 'Before' }, { critical: true });
+      await entered.promise;
+      disconnectRealtime();
+      gate.resolve();
+      await task;
+      await q.send({ type: 'info', title: 'After' }, { critical: true });
+      q.dispose();
+      return log;
+    });
+    assert.deepEqual(events, ['Before', 'After']);
+  });
+  await scenario('nested siblings finish before the next independent delivery', async (page) => {
+    await page.evaluate(() => {
+      const started = Promise.withResolvers(),
+        release = Promise.withResolvers();
+      window.log = [];
+      const q = createQueue({
+        scope: 'sequence',
+        async deliver(doc) {
+          const name = doc.content[0].text;
+          if (name === 'First') {
+            started.resolve();
+            await release.promise;
+          }
+          log.push(name);
+          if (name === 'Parent') {
+            const { send } = q;
+            await Promise.resolve();
+            for (const title of ['First', 'Second']) void send({ type: 'info', title }, { critical: true });
+          }
+        },
+      });
+      const first = q.send({ type: 'info', title: 'Parent' }, { critical: true });
+      started.promise.then(async () => {
+        const latest = q.send({ type: 'info', title: 'Latest' }, { critical: true });
+        release.resolve();
+        await Promise.all([first, latest]);
+        q.dispose();
+        log.push('done');
+      });
+    });
+    await page.waitForFunction(() => log.includes('done'));
+    assert.deepEqual(await page.evaluate(() => log), ['Parent', 'First', 'Second', 'Latest', 'done']);
+  });
+  await scenario('replacing a raw stream card transfers ownership in both directions', async (page) => {
+    await page.evaluate(async () => {
+      await loadWeb();
+      window.view = document.createElement('sonner-notifications');
+      view.src = '/first';
+      document.body.append(view);
+      window.note = (id, text) => ({
+        version: 1,
+        type: 'info',
+        id,
+        content: [{ kind: 'title', text }],
+        behavior: { sticky: true },
+      });
+      view.show(note('external', 'Original'));
+    });
+    const view = page.locator('sonner-notifications');
+    await view.getByText('Connected /first').waitFor();
+    const lines = await page.evaluate(() => [note('external', 'From stream'), note('manual', 'From server')]);
+    for (const res of streams) for (const doc of lines) res.write('data: ' + JSON.stringify(doc) + '\n\n');
+    await view.getByText('From stream').waitFor();
+    await view.getByText('From server').waitFor();
+    await page.evaluate(() => {
+      window.view.show(note('manual', 'Replacement'));
+      disconnectRealtime();
+    });
+    await view.getByText('From stream').waitFor({ state: 'detached' });
+    await view.getByText('Replacement').waitFor();
+  });
   await scenario('logout while importing, then login', async (page) => {
     const requests = [];
     page.on('request', (r) => {
