@@ -183,6 +183,9 @@ await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port + '/';
 
 const focusCase = 'the hotkey holds the toasts until focus leaves them';
+const buttonFocusCase =
+  'the focus or a press can go from one button to another of a toast that newer ones would push out';
+const dragCase = 'a slow drag does not open a card';
 const tests = {
   async 'a pressed button dims inside its own shape, without the square of the browser'(page) {
     const look = (el) => {
@@ -864,11 +867,11 @@ const tests = {
   },
   async 'the history keeps a card whose id has a dot'(page) {
     const listed = await page.evaluate(async () => {
-      render([h(Toaster, { key: 1 }), h(NotificationCenter, { key: 2 })]);
-      await sleep(50);
+      await new Promise((ready) => {
+        render(h(AfterMount, { ready }, h(Toaster), h(NotificationCenter)));
+      });
       await toast.send({ id: 'order.42', type: 'info', title: 'Order shipped' });
-      await sleep(150);
-      return document.querySelector('.ssr-center').textContent.includes('Order shipped');
+      return until(() => document.querySelector('.ssr-center').textContent.includes('Order shipped'));
     });
     assert.equal(listed, true);
   },
@@ -4123,11 +4126,13 @@ const tests = {
     });
     assert.deepEqual(result, [false, 'Opener']);
   },
-  async 'the focus or a press can go from one button to another of a toast that newer ones would push out'(page) {
+  async [buttonFocusCase](page) {
     for (const kind of ['react', 'web'])
       for (const way of ['Tab', 'click']) {
         await page.evaluate(async (kind) => {
           document.querySelector('sonner-notifications')?.remove();
+          window.unmountFocusTest?.();
+          window.unmountFocusTest = undefined;
           toast.dismiss();
           window.pressed = [];
           if (kind === 'web') {
@@ -4151,8 +4156,9 @@ const tests = {
             element.shadowRoot.querySelector('.qa-buttons button').focus();
             for (const id of ['b', 'c', 'd']) element.show(card(id, { id, behavior: { sticky: true } }));
           } else {
-            render(h(Toaster, { expand: true }));
-            await sleep(50);
+            await new Promise((ready) => {
+              window.unmountFocusTest = mount(h(AfterMount, { ready }, h(Toaster, { expand: true })));
+            });
             const press = (label) => ({
               label,
               onClick: (e) => {
@@ -4161,8 +4167,8 @@ const tests = {
               },
             });
             toast('First', { id: 'first', duration: Infinity, cancel: press('One'), action: press('Two') });
-            await sleep(50);
-            document.querySelector('[data-cancel]').focus();
+            const cancel = await until(() => document.querySelector('[data-cancel]'));
+            cancel.focus();
             for (const name of ['b', 'c', 'd']) toast(name, { id: name, duration: Infinity });
           }
           await sleep(600);
@@ -4283,7 +4289,7 @@ const tests = {
       });
     }
   },
-  async 'a slow drag does not open a card'(page) {
+  async [dragCase](page) {
     for (const kind of ['react', 'web']) {
       const box = await page.evaluate(async (kind) => {
         const doc = card('Order', { behavior: { duration: 900 }, expanded: [{ kind: 'text', text: 'More' }] });
@@ -5164,7 +5170,6 @@ const touchable = name === 'chromium';
 const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
   for (const part of only) assert.ok(queue.some(([title]) => title.includes(part)), 'No test matches ' + part);
-  // Opening another context can move Firefox's keyboard focus during the hold. Exercise it alone.
   const runCases = async (cases) => {
     for (let next = cases.shift(); next; next = cases.shift()) {
       const [title, run] = next;
@@ -5185,8 +5190,13 @@ try {
       await context.close();
     }
   };
-  const focus = queue.findIndex(([title]) => title === focusCase);
-  if (name === 'firefox' && focus >= 0) await runCases(queue.splice(focus, 1));
+  // Other contexts can steal focus or delay pointer input past a short toast expiry in Firefox.
+  if (name === 'firefox') {
+    for (const test of [focusCase, buttonFocusCase, dragCase]) {
+      const focus = queue.findIndex(([title]) => title === test);
+      if (focus >= 0) await runCases(queue.splice(focus, 1));
+    }
+  }
   await Promise.all(Array.from({ length: 4 }, () => runCases(queue)));
 } finally {
   await browser.close();
