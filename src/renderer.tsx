@@ -229,20 +229,26 @@ function promise<T>(
   { loading, success, error, description, signal, finally: complete, ...opts }: PromiseOptions<T> = {},
 ) {
   const id = named(opts.id);
+  // Inherit only the prior run's spinner. An unrelated loading toast is not ours.
+  let spinner = runs.get(id)?.();
   const stale = () => runs.get(id) !== release;
   // Replacing a run detaches its listener without closing the replacement.
   const release = (close?: Event | true) => {
     if (stale()) return;
     signal?.removeEventListener('abort', release);
     runs.delete(id);
-    if (close && loading != null) dismiss(id);
+    if (spinner && spinner === findToast(id)) {
+      if (close) expire(spinner);
+      return spinner;
+    }
   };
-  runs.get(id)?.();
   pending.delete(id);
   runs.set(id, release);
   signal?.addEventListener('abort', release);
-  if (loading != null)
+  if (loading != null) {
     send('loading')(loading, { ...opts, id, description: typeof description === 'function' ? undefined : description });
+    spinner = findToast(id);
+  }
   if (signal?.aborted) release(true);
   async function finish<V>(kind: 'success' | 'error', message: Message<V>, value: V) {
     if (stale()) return;
@@ -301,8 +307,7 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
   async send(card: MessageInput | NotificationJSON, options?: { onClose?: () => void }): Promise<ID> {
     const id = named(card.id);
     // Reserve the ID before loading the first card. A late promise must not cancel this request.
-    const replaced = runs.get(id);
-    replaced?.();
+    const replaced = runs.get(id)?.();
     const turn = {};
     pending.set(id, turn);
     let failure: unknown;
@@ -318,7 +323,7 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
       failure = e;
     }
     // A failed replacement cannot leave a superseded promise spinning forever.
-    if (replaced && findToast(id)?.type === 'loading') dismiss(id);
+    if (replaced) expire(replaced);
     throw failure;
   },
   getHistory: (): Omit<ToastT, 'card' | 'place'>[] => Array.from(history.values(), (entry) => ({ ...entry })),

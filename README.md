@@ -50,7 +50,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="33%"><h3>10 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
+    <td align="center" valign="top" width="33%"><h3>10.5 kB</h3><sub>gzip for <code>toast</code> and <code>Toaster</code></sub></td>
     <td align="center" valign="top" width="33%"><h3>0</h3><sub>required runtime dependencies</sub></td>
     <td align="center" valign="top" width="33%"><h3>Any backend</h3><sub>that can answer with JSON</sub></td>
   </tr>
@@ -571,12 +571,12 @@ The list stays in memory unless you pass a `storageKey`, which keeps it in this 
 
 | A toast and its viewport | Minified | gzip |
 | --- | ---: | ---: |
-| **Sonner SSR 2.6.0** | **26.3 kB** | **10.2 kB** |
+| **Sonner SSR (this revision)** | **26.6 kB** | **10.5 kB** |
 | Sonner SSR 2.5.1 | 16.8 kB | 6.8 kB |
 | React Toastify 11.0.5 | 31.1 kB | 9.5 kB |
 | Sonner 2.0.8 | 34.3 kB | 9.8 kB |
 
-Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 12.4 kB. The first card loads another 17.9 kB with its styles, after the page. A `Toaster` with `realtime` loads 20.0 kB, cards included. A bundler that writes a single file includes all of it from the start, about 31 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
+Browser ESM with esbuild and code splitting, React excluded. In Next.js, the `Toaster` of `sonner-ssr/next` also receives the messages of the server, and both are 12.0 kB. The first card loads another 17.7 kB with its styles, after the page. A `Toaster` with `realtime` loads 20.4 kB, cards included. A bundler that writes a single file includes all of it from the start, about 31.6 kB in total. This measures download size only, not speed or features. [Method and full table](https://github.com/tonysantana1492/sonner-ssr/blob/main/docs/benchmark.md)
 
 ## When a message is missing
 
