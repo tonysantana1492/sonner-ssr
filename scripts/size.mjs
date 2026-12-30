@@ -52,15 +52,16 @@ for (const [file, name] of entries) {
   const budget =
     {
       FlashReceiver: 4200,
-      Toaster: 9700,
+      // The cross-tab exit listener runs before the first realtime import.
+      Toaster: 9800,
       redisBroker: 500,
       redisStreamsBroker: 1450,
       postgresBroker: 2400,
-      renderer: 10300,
-      web: 18650,
+      renderer: 10650,
+      web: 19050,
       next: 12400,
       client: 4850,
-      toaster: 10250,
+      toaster: 10550,
       server: 5700,
       'realtime-server': 9050,
       'channels-aws': 1250,
@@ -87,11 +88,13 @@ const rich = await build({
   write: false,
   outdir: 'out',
 });
+const total = rich.outputFiles.reduce((n, f) => n + gzipSync(f.contents).length, 0);
+if (total > 31600) overages.push(`React cards + live exceeds 31600 gzip bytes by ${total - 31600}`);
 console.log(
   'React cards + live',
   rich.outputFiles.reduce((n, f) => n + f.contents.length, 0),
   'minified,',
-  rich.outputFiles.reduce((n, f) => n + gzipSync(f.contents).length, 0),
+  total,
   'gzip',
 );
 
@@ -108,7 +111,7 @@ console.log(
   'Brotli',
 );
 // Standalone web.js includes replay, revocation and cross-tab sharing.
-if (br > 16750) overages.push(`web exceeds 16750 Brotli bytes by ${br - 16750}`);
+if (br > 16500) overages.push(`web exceeds 16500 Brotli bytes by ${br - 16500}`);
 assert.equal(overages.length, 0, overages.join('\n'));
 
 // Keep the comparison on identical public imports, bundler options and external peers.

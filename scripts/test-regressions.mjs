@@ -43,6 +43,7 @@ const GlassToaster = (props) => h(Toaster, { theme: 'system', closeButton: true,
 function App() {
   const [n, setN] = useState(0);
   window.rerender = () => setN(n + 1);
+  useEffect(() => { window.inboxRevision = n; }, [n]);
   return h(NotificationInbox, { scope: 'v', settings: { ...defaultInbox }, onOpen: (item) => window.opened.push(item.id + n) });
 }
 function Form() {
@@ -82,7 +83,11 @@ Object.assign(window, { h, AfterMount, createRoot, Talk, Reply, Form, Themed, Ap
     surface: getComputedStyle(el).getPropertyValue('--surface').trim(),
   }),
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
-  async until(check) { for (let i = 0; i < 100 && !check(); i++) await sleep(50); return check(); },
+  async until(check, timeout = 5000) {
+    const end = performance.now() + timeout;
+    while (!check() && performance.now() < end) await sleep(50);
+    return check();
+  },
   render: (node) => createRoot(document.querySelector('main')).render(node),
   mount(node) { const root = createRoot(document.querySelector('main')); root.render(node); return () => root.unmount(); },
   card: (text, more = {}, blocks = []) => ({ version: 1, type: 'info', content: [{ kind: 'title', text }, ...blocks], ...more }),
@@ -1365,11 +1370,11 @@ const tests = {
         errors = [];
       const queue = createQueue({ scope: 'a', delay: 50, deliver: (d) => got.push(d.content[0].text) });
       queue.send(card('Ana: hi'), { group: 'chat' });
-      await sleep(200);
+      await queue.flush();
       queue.send(card('Ana: urgent'), { group: 'chat' });
-      await sleep(200);
+      await queue.flush();
       queue.send(card('Ana: urgent'), { group: 'chat' });
-      await sleep(200);
+      await queue.flush();
       for (const n of [1, 2]) await queue.send(card('Payment ' + n), { group: 'pay', critical: true });
       queue.dispose();
       const online = (value) => {
@@ -1386,7 +1391,8 @@ const tests = {
       full.send(card('Critical'), { critical: true, group: 'c' });
       for (let i = 0; i < 100; i++) full.send(card('m' + i), { group: 'g' + i });
       online(true);
-      await sleep(1200);
+      // Wait for the online event to drain the queue, including all Web Lock round trips.
+      await until(() => many.length === 100, 60000);
       return { got, many: many.length, critical: many.includes('Critical'), errors: errors.length };
     });
     assert.deepEqual(got, {
@@ -1420,14 +1426,14 @@ const tests = {
       out.push(stored.read, stored.seq === job.snapshot().seq);
       window.opened = [];
       render(h(App));
-      await sleep(100);
+      await until(() => window.inboxRevision === 0);
       const root = document.querySelector('main div').shadowRoot;
       window.dispatchEvent(
         new CustomEvent('sonner-ssr:inbox', { detail: { scope: 'v', item: { id: 'a', title: 'Invoice' } } }),
       );
       root.querySelector('input').value = 'inv';
       rerender();
-      await sleep(100);
+      await until(() => window.inboxRevision === 1);
       root.querySelector('article button').click();
       return { out, search: root.querySelector('input').value, opened };
     });
@@ -1486,7 +1492,10 @@ const tests = {
       document.body.append(drawer);
       await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
       toast.success('Saved', { duration: Infinity });
-      await sleep(600);
+      await until(() => {
+        const card = cards()[0];
+        return card?.getAnimations().every((a) => a.playState !== 'running') && getComputedStyle(card).opacity === '1';
+      });
       const place = () => {
         const { left, width, top } = cards()[0].getBoundingClientRect();
         return [left + width / 2, width, top].map(Math.round);
@@ -1591,9 +1600,10 @@ const tests = {
       box.innerHTML = '<div role="dialog" aria-modal="true">Edit</div>';
       document.body.append(box);
       await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
-      const start = performance.now();
       toast('Plain', { id: 'plain', duration: 1600 });
       showCard(card('Card', { id: 'json', behavior: { duration: 1600, progress: true } }));
+      await until(() => cards().length === 2);
+      const start = performance.now();
       await sleep(1100);
       box.remove();
       await until(() => cards().length === 2 && !cards()[0].closest('[role=dialog]'));
@@ -2289,8 +2299,8 @@ const tests = {
       const box = await page.locator('[data-sonner-toast]').boundingBox();
       await page.mouse.move(box.x + 120, box.y + box.height / 2);
       await page.mouse.down();
-      // A flick has few steps, so that a busy computer does not turn it into a slow slip.
-      const steps = wait ? 5 : 2;
+      // A flick needs just one move. Avoid an extra browser round trip while the pointer is down.
+      const steps = wait ? 5 : 1;
       for (let i = 1; i <= steps; i++) {
         await page.mouse.move(box.x + 120 + (x * i) / steps, box.y + box.height / 2 + (y * i) / steps);
         if (wait) await page.waitForTimeout(wait);

@@ -18,6 +18,7 @@ export interface InboxOptions {
 /** Use one inbox per mounted receiver. No shared server or process state. */
 export function createInbox() {
   const seen = new Map<string, number>();
+  let session = logoutVersion;
   return (
     event: Flash,
     adapter: Adapter,
@@ -25,6 +26,11 @@ export function createInbox() {
     token = event.id,
     verifiedAt = Date.now(),
   ) => {
+    // A receiver can stay mounted across accounts. Old fingerprints must not suppress new notices.
+    if (session !== logoutVersion) {
+      seen.clear();
+      session = logoutVersion;
+    }
     const now = Date.now();
     if (!isFlash(event, verifiedAt)) return;
     const expiry = now + Math.min(event.expiresAt - verifiedAt, 300000);
@@ -112,13 +118,15 @@ export function useReceiver({ deliveries, documents, secure = true, dedupeMs, ..
     }
     // The page uses templates, so a card may come at any moment. Its code is ready before.
     if (documents) loadCards().catch(() => {});
+    const session = logoutVersion;
     for (const { cookie, event, verifiedAt } of deliveries ?? readFlashCookies(document.cookie, secure)) {
       // Only a message that this browser still has. Another render or another tab may have consumed it.
       if (!/^(__Host-)?ssrflash-/.test(cookie) || !('; ' + document.cookie).includes('; ' + cookie + '=')) continue;
       // biome-ignore lint/suspicious/noDocumentCookie: expire only the delivery cookie, including on browsers without Cookie Store.
       document.cookie =
         cookie + '=; Path=/; Max-Age=0; SameSite=Lax' + (cookie.startsWith('__Host-') ? '; Secure' : '');
-      receive(event, settings, dedupeMs, documents, cookie, verifiedAt);
+      // Finish expiring the original batch even if a callback signs out synchronously.
+      if (session === logoutVersion) receive(event, settings, dedupeMs, documents, cookie, verifiedAt);
     }
   });
 }

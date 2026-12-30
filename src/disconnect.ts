@@ -33,20 +33,31 @@ function open() {
     return undefined;
   }
 }
-export function watchLogout(clear: () => void) {
+// The renderer only needs the shared listener. Subscribers with private state
+// also listen for this page's reset event.
+export function listenForLogout() {
   if (!listeners++) {
+    // WebKit starts forwarding storage events after the first access in this document.
+    try {
+      void localStorage.length;
+    } catch {}
     channel = open();
     if (channel) channel.onmessage = leave;
     window.addEventListener('storage', storage);
   }
+  return () => {
+    if (--listeners) return;
+    window.removeEventListener('storage', storage);
+    channel?.close();
+    channel = undefined;
+  };
+}
+export function watchLogout(clear: () => void) {
+  const stop = listenForLogout();
   window.addEventListener(logout, clear);
   return () => {
     window.removeEventListener(logout, clear);
-    if (!--listeners) {
-      window.removeEventListener('storage', storage);
-      channel?.close();
-      channel = undefined;
-    }
+    stop();
   };
 }
 /**

@@ -60,6 +60,9 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   // What this tab showed itself, and what it is showing now.
   const own = new Map<string, number>();
   const showing = new WeakSet<Entry>();
+  // A delivery callback may await another send on this queue. Keep the existing
+  // lock through its children, including a send the callback did not await.
+  let children: Set<Promise<void>> | undefined;
   // Retry state belongs to this exact version of a group. Never serialize timer handles.
   const retries = new Map<Entry, { failures: number; timer: number | undefined }>();
   function cancel(entry: Entry) {
@@ -225,11 +228,11 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     if (disposed || !navigator.onLine) return;
     const deferred = () => document.hidden || typing();
     for (const [id, entry] of [...pending].sort((a, b) => Number(b[1].critical) - Number(a[1].critical))) {
-      if ((only && only !== entry) || (!manual && waiting(entry))) continue;
+      if ((only && only !== entry) || showing.has(entry) || (!manual && waiting(entry))) continue;
       // The others keep waiting for the rest of their group.
       if (!entry.critical && (urgent || deferred())) continue;
       const send = async () => {
-        if (disposed || pending.get(id) !== entry || (!manual && waiting(entry))) return;
+        if (disposed || showing.has(entry) || pending.get(id) !== entry || (!manual && waiting(entry))) return;
         if (manual) cancel(entry);
         const now = Date.now();
         // The message is part of the digest. Two different ones in a row are both news.
@@ -246,7 +249,8 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
             const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
             if (stored && typeof stored === 'object') claims = stored;
           } catch {}
-        if (disposed || pending.get(id) !== entry || !navigator.onLine || (!entry.critical && deferred())) return;
+        const paused = () => !navigator.onLine || (!entry.critical && deferred());
+        if (disposed || showing.has(entry) || pending.get(id) !== entry || paused()) return;
         // Gone means another tab delivered or cleared it. A different copy is only that tab waiting to be seen.
         const raw = storedEntries.get(id);
         if (raw) {
@@ -275,7 +279,16 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         try {
           if (deliver) {
             showing.add(entry);
-            await deliver(doc);
+            const parent = children;
+            children ??= new Set();
+            try {
+              await deliver(doc);
+            } finally {
+              if (!parent) {
+                while (children.size) await Promise.allSettled(children);
+                children = undefined;
+              }
+            }
             // A completed application callback can outlive the queue. Retire only its exact copy.
             if (disposed && raw && storedEntries.get(id) === raw) {
               storedEntries.delete(id);
@@ -285,7 +298,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
             const cards = await loadCards().catch(() => undefined);
             // Clear, logout and disposal invalidate both render paths. Keep an unshown
             // persisted entry on disposal so the next page can deliver it once.
-            if (current !== generation || pending.get(id) !== entry) return;
+            if (current !== generation || pending.get(id) !== entry || paused()) return;
             showing.add(entry);
             if (cards) cards.sendCard(doc);
             else fallback(doc);
@@ -321,7 +334,17 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           } catch {}
       };
       try {
-        if (navigator.locks) await navigator.locks.request(key, send);
+        if (children && (urgent || manual)) {
+          // Reacquiring our own Web Lock (or awaiting our own serial chain) deadlocks.
+          const siblings = children;
+          const task = send();
+          siblings.add(task);
+          try {
+            await task;
+          } finally {
+            siblings.delete(task);
+          }
+        } else if (navigator.locks) await navigator.locks.request(key, send);
         else {
           // Plain HTTP pages have no locks. Two urgent messages at once must still wait for each other.
           last = last.then(send, send);
@@ -380,7 +403,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         store(id, entry);
       }
       trim();
-      if (critical) return run(true);
+      if (critical) return run(true, entry);
       schedule();
     },
     flush,

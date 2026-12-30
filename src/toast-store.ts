@@ -35,9 +35,14 @@ const scalar = (value: Content) => (typeof value === 'string' || typeof value ==
 // Cards of toast.send whose code is still on its way. A later toast or dismiss with the same id takes them out.
 export const pending = new Map<ID, unknown>();
 // A definitive replacement supersedes a promise even if the replacement is later dismissed.
-export const runs = new Map<ID, () => void>();
+export const runs = new Map<ID, () => Item | undefined>();
 // As in Sonner, an empty id is no id.
-export const named = (id?: ID) => (id === '' ? undefined : id) ?? 'auto-' + ++serial;
+export function named(id?: ID): ID {
+  if (id != null && id !== '') return id;
+  do id = 'auto-' + ++serial;
+  while (findToast(id) || runs.has(id) || pending.has(id));
+  return id;
+}
 // Internal delivery needs none of the optional methods on toast.
 export const send = (type: Kind) => (title: Content, options?: ToastOptions | null, jsx?: ReactNode) => {
   const opts = options ?? {};

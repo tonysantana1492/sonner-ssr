@@ -1,3 +1,4 @@
+declare const __SONNER_WEB__: boolean;
 export const defaultRealtimeUrl = '/api/sonner-ssr/realtime';
 export type RealtimeProps = { url?: string; sessionKey?: string };
 export type RealtimeOption = boolean | RealtimeProps;
@@ -71,13 +72,24 @@ export function openRealtime(url: string, handlers: Handlers, sessionKey?: strin
   const exit = 'sonner-ssr:logout';
 
   window.addEventListener(exit, logout, options);
-  window.addEventListener(
-    'storage',
-    (e) => {
-      if (e.key === exit && e.newValue) logout();
-    },
-    options,
-  );
+  // The standalone build has no React store or watchLogout subscription.
+  if (typeof __SONNER_WEB__ !== 'undefined') {
+    try {
+      void localStorage.length;
+    } catch {}
+    window.addEventListener(
+      'storage',
+      (e) => {
+        if (e.key === exit && e.newValue) logout();
+      },
+      options,
+    );
+    try {
+      const exits = new BroadcastChannel(exit);
+      exits.onmessage = logout;
+      signal.addEventListener('abort', () => exits.close());
+    } catch {}
+  }
   window.addEventListener('online', online, options);
   document.addEventListener('visibilitychange', wake, options);
   function accept(type: string, data: string, id: string) {

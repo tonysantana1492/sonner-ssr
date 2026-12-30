@@ -47,6 +47,8 @@ jobs:
         run: node scripts/test-stability.mjs
       - name: Check logout during loading, concurrent Inbox writes, promises and grouped cards
         run: node scripts/test-lifecycle.mjs
+      - name: Verify public and scoped flash batches across sign-out and reload
+        run: node scripts/test-session-redirect.mjs
 
   checks:
     runs-on: ubuntu-latest

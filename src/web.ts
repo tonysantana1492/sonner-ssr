@@ -47,7 +47,6 @@ declare global {
 }
 const tag = 'sonner-notifications';
 let serial = 0;
-const nextId = () => 'web_' + ++serial;
 function node<K extends keyof HTMLElementTagNameMap>(name: K, cls = '', text = '') {
   const n = document.createElement(name);
   if (cls) n.className = cls;
@@ -547,8 +546,14 @@ function register() {
       this.#value = value;
       if (value && this.isConnected) this.#bound = this.#show(value);
     }
+    #nextId() {
+      let id: string;
+      do id = 'web_' + ++serial;
+      while (this.#items.has(id));
+      return id;
+    }
     #show(doc: NotificationJSON) {
-      return this.#put(doc.id ?? nextId(), doc);
+      return this.#put(doc.id ?? this.#nextId(), doc);
     }
     get src() {
       return this.getAttribute('src') ?? '';
@@ -792,7 +797,7 @@ function register() {
       if (focused) back?.focus({ preventScroll: true });
       this.#layout(before);
     }
-    play(input: unknown, id: string = nextId()) {
+    play(input: unknown, id: string = this.#nextId()) {
       const flow = parseFlow(input);
       return this.#enter(id, flow, flow.initial);
     }

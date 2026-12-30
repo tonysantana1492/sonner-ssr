@@ -21,28 +21,33 @@ window.connections=()=>import('sonner-ssr');
 window.loadWeb=()=>import('sonner-ssr/web');
 const settings = location.search === '?burst' ? {title:'Inbox',persist:true,limit:200,groupBy:'none'} : undefined;
 window.delivered = [];
+window.changes = [];
+window.exits = 0;
+addEventListener('sonner-ssr:logout',()=>window.exits++);
 window.errors = [];
 addEventListener('sonner-ssr:delivered', e => delivered.push(e.detail.id));
 function App() {
   const [flash, send] = useState(null);
-  const [url, change] = useState(location.search === '?live' ? '/first' : '');
+  const [url, change] = useState(['?live','?bare'].includes(location.search) ? '/first' : '');
   const [scope, switchTo] = useState('team');
   useFlash(flash, location.search==='?logout'?{onEvent(){
     disconnectRealtime();
     window.signedOut=true;
-  }}:{});
+  }}:location.search==='?group'?{dedupeMs:60000,onEvent:(_,status)=>changes.push(status)}:{});
   useEffect(()=>{window.currentUrl=url},[url]);
   useEffect(() => {
+    if(location.search==='?bare')return;
     const unmount = mountInbox(document.querySelector('aside'), settings, {scope,onError:e=>errors.push(e.name)});
     window.account = scope;
     return unmount;
   }, [scope]);
   useEffect(() => {
     Object.assign(window, { toast, disconnectRealtime, createQueue, notifyInbox, clearInbox,
+      notice:id=>send(createFlash('info','Completed',{id,duration:60000})),
       login: () => change('/second'), stopLive: () => change(''), switchTo,
       flash: id => send(createFlash('info', 'Record ' + id, {id, duration:Infinity})) });
   }, []);
-  return <><NotificationCenter storageKey={scope}/><Toaster key={scope} appearance={location.search==='?rich'?{preset:'glass'}:undefined} closeButton realtime={url && {url}}/></>;
+  return <>{location.search!=='?bare'&&<NotificationCenter storageKey={scope}/>}<Toaster key={scope} appearance={location.search==='?rich'?{preset:'glass'}:undefined} closeButton realtime={url && {url}}/></>;
 }
 if(location.search==='?standalone'){
   window.loadWeb().then(()=>{
@@ -776,18 +781,212 @@ try {
     );
     await page.locator('sonner-notifications').getByText('Local', { exact: true }).waitFor();
   });
-  await scenario('another tab can sign out a standalone Web Component', async (page, tab) => {
-    const other = await tab();
-    await page.goto(origin + '/?standalone');
-    await page.locator('sonner-notifications').getByText('Connected /first', { exact: true }).waitFor();
-    const closed = Promise.all([...streams].map((res) => once(res, 'close')));
-    await other.evaluate(() => disconnectRealtime());
-    await page
-      .locator('sonner-notifications')
-      .getByText('Connected /first', { exact: true })
-      .waitFor({ state: 'detached' });
-    await waitForClose(closed);
+  await scenario('a cross-tab logout precedes loading a bare realtime Toaster', async (other) => {
+    const page = await other.context().newPage();
+    const requests = [];
+    page.on('request', (r) => {
+      if (r.resourceType() === 'eventsource') requests.push(new URL(r.url()).pathname);
+    });
+    await page.route(origin + chunk, async (route) => {
+      await other.evaluate(() => disconnectRealtime());
+      await page.waitForFunction(() => window.exits === 1);
+      await route.continue();
+    });
+    await Promise.all([
+      page.waitForResponse(origin + chunk),
+      page.goto(origin + '/?bare', { waitUntil: 'domcontentloaded' }),
+    ]);
+    await page.evaluate(async (url) => {
+      await import(url);
+      window.login();
+    }, origin + chunk);
+    await page.getByText('Connected /second', { exact: true }).waitFor();
+    assert.deepEqual(requests, ['/second']);
   });
+  for (const blocked of [false, true]) {
+    for (const standalone of [false, true]) {
+      const label = standalone ? 'standalone Web Component' : 'bare realtime Toaster';
+      await scenario(label + ' receives logout via ' + (blocked ? 'channel' : 'storage'), async (other) => {
+        // Start a fresh document without previously accessing storage in this tab.
+        const page = await other.context().newPage();
+        await page.goto(origin + (standalone ? '/?standalone' : '/?bare'));
+        await page.getByText('Connected /first', { exact: true }).waitFor();
+        if (!standalone)
+          await page.evaluate(() => {
+            const task = Promise.withResolvers();
+            window.finish = task.resolve;
+            window.result = toast.promise(task.promise, { loading: 'Saving', success: 'Old account' });
+          });
+        assert.ok(streams.size);
+        const closed = Promise.all([...streams].map((res) => once(res, 'close')));
+        await other.evaluate((blocked) => {
+          const original = Storage.prototype.setItem;
+          if (blocked)
+            Storage.prototype.setItem = function (key, value) {
+              if (key === 'sonner-ssr:logout') throw new DOMException('quota', 'QuotaExceededError');
+              return original.call(this, key, value);
+            };
+          try {
+            disconnectRealtime();
+          } finally {
+            Storage.prototype.setItem = original;
+          }
+        }, blocked);
+        await waitForClose(closed);
+        await page.getByText('Connected /first', { exact: true }).waitFor({ state: 'detached' });
+        if (!standalone) {
+          const state = await page.evaluate(async () => {
+            finish(1);
+            await result;
+            return [window.exits, toast.getToasts().length, toast.getHistory().length];
+          });
+          assert.deepEqual(state, [1, 0, 0]);
+        }
+      });
+    }
+  }
+  await scenario('deduplication is local to the signed-in account', async (page) => {
+    await page.goto(origin + '/?group');
+    await page.waitForFunction(() => window.account === 'team');
+    await page.evaluate(() => window.notice('first'));
+    await page.locator('li[data-sonner-toast]').getByText('Completed').waitFor();
+    await page.evaluate(() => window.notice('repeat'));
+    await page.waitForFunction(() => window.changes.length === 2);
+    await page.evaluate(() => {
+      disconnectRealtime();
+      switchTo('second');
+    });
+    await page.waitForFunction(() => window.account === 'second');
+    await page.evaluate(() => window.notice('other'));
+    await page.locator('[data-toast-id="other"]').getByText('Completed').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.changes), ['delivered', 'duplicate', 'delivered']);
+  });
+  await scenario('replacements retire only the spinner they inherited', async (page) => {
+    const states = await page.evaluate(async () => {
+      const states = [];
+      for (const mode of ['silent', 'abort', 'loading', 'progress', 'success', 'external']) {
+        const old = Promise.withResolvers();
+        const previous = toast.promise(old.promise, { id: mode, loading: 'Saving', success: 'Stale' });
+        const run = Promise.withResolvers();
+        const next = toast.promise(run.promise, {
+          id: mode,
+          ...(mode === 'abort' && { signal: AbortSignal.abort(), success: 'Ignored' }),
+          ...((mode === 'loading' || mode === 'progress') && { loading: 'New' }),
+          ...(mode === 'success' && { success: 'Done' }),
+        });
+        if (mode === 'progress') toast.loading('Uploading 90%', { id: mode });
+        if (mode === 'external') toast.loading('Independent', { id: mode });
+        old.resolve(1);
+        run.resolve(2);
+        await Promise.all([previous, next]);
+        states.push(toast.getToasts().find((t) => t.id === mode)?.title ?? null);
+      }
+      return states;
+    });
+    assert.deepEqual(states, [null, null, null, null, 'Done', 'Independent']);
+    await page.getByText('Independent', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Saving', { exact: true }).count(), 0);
+  });
+  await scenario('generated IDs skip active, pending and reserved identifiers', async (page) => {
+    const state = await page.evaluate(async () => {
+      const ids = [toast('Explicit', { id: 'auto-2', duration: Infinity })];
+      const first = Promise.withResolvers();
+      const run = toast.promise(first.promise, { id: 'auto-3', success: 'Promise' });
+      const card = toast.send({ type: 'info', id: 'auto-4', title: 'Card' });
+      ids.push(toast('Generated', { duration: Infinity }));
+      first.resolve(1);
+      await run;
+      ids.push(run.id, await card);
+      return [new Set(ids).size, toast.getToasts().length, toast.getHistory().length];
+    });
+    assert.deepEqual(state, [4, 4, 4]);
+    await page.getByText('Generated', { exact: true }).waitFor();
+    // The first toast is below the default three-item viewport until a slot opens.
+    await page.evaluate(() => toast.dismiss('auto-3'));
+    await page.getByText('Explicit', { exact: true }).waitFor();
+    const web = await page.evaluate(async () => {
+      await window.loadWeb();
+      const element = document.body.appendChild(document.createElement('sonner-notifications'));
+      const show = (text, id) =>
+        element.show({ version: 1, type: 'info', ...(id && { id }), content: [{ kind: 'title', text }] });
+      return [show('One', 'web_1'), show('Two')];
+    });
+    assert.notEqual(web[0], web[1]);
+  });
+  for (const pause of ['typing', 'offline', 'critical offline', 'critical typing', 'none']) {
+    await scenario('first card rechecks ' + pause, async (page) => {
+      await page.evaluate(() => {
+        document.body.append(document.createElement('textarea'));
+        window.q = createQueue({ scope: 'first', persist: true, delay: 60000 });
+      });
+      let intercepted = false;
+      await page.route(
+        origin + cards,
+        async (route) => {
+          intercepted = true;
+          if (pause.endsWith('typing')) await page.locator('textarea').fill('Draft');
+          if (pause.endsWith('offline')) {
+            await page.context().setOffline(true);
+            await page.waitForFunction(() => !navigator.onLine);
+            await route.abort();
+          } else await route.continue();
+        },
+        { times: 1 },
+      );
+      const state = await page.evaluate(async (critical) => {
+        const result = q.send(
+          { type: 'info', id: 'notice', title: 'Incoming', behavior: { sticky: true } },
+          { critical },
+        );
+        await (result ?? q.flush());
+        return [toast.getToasts().length, Object.keys(localStorage).some((k) => k.startsWith('sonner-ssr:pending:'))];
+      }, pause.startsWith('critical'));
+      assert.ok(intercepted);
+      assert.deepEqual(state, pause === 'none' || pause === 'critical typing' ? [1, false] : [0, true]);
+      await page.context().setOffline(false);
+      await page.waitForFunction(() => navigator.onLine);
+      await page.evaluate(async () => {
+        document.querySelector('textarea').blur();
+        await q.flush();
+      });
+      await page.locator('[data-toast-id="notice"]').waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => [
+          toast.getToasts().length,
+          Object.keys(localStorage).some((k) => k.startsWith('sonner-ssr:pending:')),
+        ]),
+        [1, false],
+      );
+    });
+  }
+  for (const nested of [false, true]) {
+    await scenario(
+      'critical delivery can await a send on ' + (nested ? 'its own queue' : 'another queue'),
+      async (page) => {
+        await page.evaluate((nested) => {
+          const log = [];
+          window.log = log;
+          const second = createQueue({ scope: 'other', deliver: (doc) => log.push(doc.content[0].text) });
+          const send = (q, title) => q.send({ type: 'info', title }, { critical: true });
+          const queue = createQueue({
+            scope: 'same',
+            async deliver(doc) {
+              const title = doc.content[0].text;
+              log.push(title);
+              if (title === 'A') await send(nested ? queue : second, 'B');
+            },
+          });
+          send(queue, 'A').then(() => {
+            log.push('done');
+            queue.dispose();
+            second.dispose();
+          });
+        }, nested);
+        await page.waitForFunction(() => window.log.includes('done'));
+        assert.deepEqual(await page.evaluate(() => window.log), ['A', 'B', 'done']);
+      },
+    );
+  }
 } finally {
   await browser.close();
   server.closeAllConnections();

@@ -4,6 +4,7 @@ for (const file of ['presets.css', 'quick.mjs', 'primitives.mjs']) copyFileSync(
 copyFileSync('scripts/cli.mjs', 'dist/cli.mjs');
 import { readFileSync, writeFileSync } from 'node:fs';
 import { build, transformSync } from 'esbuild';
+import terser from 'next/dist/compiled/terser/bundle.min.js';
 // esbuild leaves the spaces in the value of a variable. Between a sign and the next word they mean nothing.
 const small = (css) =>
   transformSync(css, { loader: 'css', minify: true })
@@ -72,4 +73,11 @@ const web = await build({
   minify: true,
   write: false,
 });
-writeFileSync('dist/web.js', web.outputFiles[0].contents);
+// The standalone script ships directly, without an application's final compression pass.
+// Use the minifier in the pinned build toolchain. Keep property names and class semantics intact.
+const { code } = await terser.minify(web.outputFiles[0].text, {
+  module: true,
+  ecma: 2022,
+  compress: { passes: 3 },
+});
+writeFileSync('dist/web.js', code);

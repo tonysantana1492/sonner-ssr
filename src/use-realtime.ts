@@ -1,4 +1,4 @@
-import { logoutVersion } from './disconnect.js';
+import { logoutVersion, listenForLogout } from './disconnect.js';
 import { emit } from './emit.js';
 import { useEffect } from 'react';
 import type { RealtimeOption } from './realtime-stream.js';
@@ -8,6 +8,8 @@ export function useRealtime(realtime: RealtimeOption | undefined) {
   const { url, sessionKey } = typeof realtime === 'object' && realtime ? realtime : {};
   useEffect(() => {
     if (!enabled) return;
+    // Listen before the connection chunk is requested, even without a center or Inbox.
+    const unwatch = listenForLogout();
     let version: number | undefined = logoutVersion,
       dispose: (() => void) | undefined;
     const report = (error: unknown) => emit('realtime-error', error);
@@ -18,6 +20,7 @@ export function useRealtime(realtime: RealtimeOption | undefined) {
       .catch(report);
     return () => {
       version = undefined;
+      unwatch();
       dispose?.();
     };
   }, [enabled, url, sessionKey]);
