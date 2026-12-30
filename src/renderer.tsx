@@ -237,9 +237,12 @@ function promise<T>(
     if (stale()) return;
     signal?.removeEventListener('abort', release);
     runs.delete(id);
-    if (spinner && spinner === findToast(id)) {
-      if (close) expire(spinner);
-      return spinner;
+    // Progress updates share the original toast's lifetime. An inherited spinner
+    // belongs to this silent run only until someone else updates it.
+    const item = findToast(id);
+    if (item && (loading != null ? item.felt === spinner?.felt : item === spinner)) {
+      if (close) expire(item);
+      return item;
     }
   };
   pending.delete(id);

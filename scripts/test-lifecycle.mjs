@@ -864,16 +864,17 @@ try {
   await scenario('replacements retire only the spinner they inherited', async (page) => {
     const states = await page.evaluate(async () => {
       const states = [];
-      for (const mode of ['silent', 'abort', 'loading', 'success', 'external']) {
+      for (const mode of ['silent', 'abort', 'loading', 'progress', 'success', 'external']) {
         const old = Promise.withResolvers();
         const previous = toast.promise(old.promise, { id: mode, loading: 'Saving', success: 'Stale' });
         const run = Promise.withResolvers();
         const next = toast.promise(run.promise, {
           id: mode,
           ...(mode === 'abort' && { signal: AbortSignal.abort(), success: 'Ignored' }),
-          ...(mode === 'loading' && { loading: 'New' }),
+          ...((mode === 'loading' || mode === 'progress') && { loading: 'New' }),
           ...(mode === 'success' && { success: 'Done' }),
         });
+        if (mode === 'progress') toast.loading('Uploading 90%', { id: mode });
         if (mode === 'external') toast.loading('Independent', { id: mode });
         old.resolve(1);
         run.resolve(2);
@@ -882,7 +883,7 @@ try {
       }
       return states;
     });
-    assert.deepEqual(states, [null, null, null, 'Done', 'Independent']);
+    assert.deepEqual(states, [null, null, null, null, 'Done', 'Independent']);
     await page.getByText('Independent', { exact: true }).waitFor();
     assert.equal(await page.getByText('Saving', { exact: true }).count(), 0);
   });
@@ -919,15 +920,19 @@ try {
         window.q = createQueue({ scope: 'first', persist: true, delay: 60000 });
       });
       let intercepted = false;
-      await page.route(origin + cards, async (route) => {
-        intercepted = true;
-        if (pause.endsWith('typing')) await page.locator('textarea').fill('Draft');
-        if (pause.endsWith('offline')) {
-          await page.context().setOffline(true);
-          await page.waitForFunction(() => !navigator.onLine);
-          await route.abort();
-        } else await route.continue();
-      });
+      await page.route(
+        origin + cards,
+        async (route) => {
+          intercepted = true;
+          if (pause.endsWith('typing')) await page.locator('textarea').fill('Draft');
+          if (pause.endsWith('offline')) {
+            await page.context().setOffline(true);
+            await page.waitForFunction(() => !navigator.onLine);
+            await route.abort();
+          } else await route.continue();
+        },
+        { times: 1 },
+      );
       const state = await page.evaluate(async (critical) => {
         const result = q.send(
           { type: 'info', id: 'notice', title: 'Incoming', behavior: { sticky: true } },
@@ -939,6 +944,7 @@ try {
       assert.ok(intercepted);
       assert.deepEqual(state, pause === 'none' || pause === 'critical typing' ? [1, false] : [0, true]);
       await page.context().setOffline(false);
+      await page.waitForFunction(() => navigator.onLine);
       await page.evaluate(async () => {
         document.querySelector('textarea').blur();
         await q.flush();

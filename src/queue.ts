@@ -334,7 +334,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           } catch {}
       };
       try {
-        if (children) {
+        if (children && (urgent || manual)) {
           // Reacquiring our own Web Lock (or awaiting our own serial chain) deadlocks.
           const siblings = children;
           const task = send();
