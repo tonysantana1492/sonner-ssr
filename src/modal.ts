@@ -1,5 +1,5 @@
 // A modal can make every sibling of its portal inert, including a global live region.
-const dialogs = 'dialog[open],[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
+const dialogs = 'dialog[open],:is([role=dialog],[role=alertdialog])[aria-modal=true]';
 // Headless UI marks its dialog, the panel and the backdrop. An application can give the panel its own id.
 export const headless = '[data-headlessui-state]';
 const hosts = new Set<() => void>();
@@ -11,7 +11,7 @@ export function scan() {
     .reverse()
     .find(
       (el) =>
-        !el.closest('[hidden],[inert],[aria-hidden="true"],[data-sonner-toaster]') &&
+        !el.closest('[hidden],[inert],[aria-hidden=true],[data-sonner-toaster]') &&
         el.getClientRects().length &&
         getComputedStyle(el).visibility === 'visible',
     );

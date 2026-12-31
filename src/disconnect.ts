@@ -7,17 +7,21 @@ export const keptRows = 'sonner-ssr:inbox-row:';
 export const keptQueue = 'sonner-ssr:pending:';
 export const cancelledQueue = 'sonner-ssr:cancelled:';
 export const queueClaims = 'sonner-ssr:claims:';
-const erase = (storage: () => Storage, prefixes: string[]) => {
-  try {
-    const store = storage();
-    for (const key of Object.keys(store)) if (prefixes.some((prefix) => key.startsWith(prefix))) store.removeItem(key);
-  } catch {}
-};
+// A failed key must not interrupt the rest of the sign-out. Retry before returning
+// so a later login cannot lose its data to a delayed cleanup.
+function forget(store: Storage, key: string) {
+  for (let attempts = 2; attempts--;)
+    try {
+      return store.removeItem(key);
+    } catch {}
+}
 // Dispatch once in each listening page. A receiving page must never echo a logout.
 function leave() {
   logoutVersion++;
   resetToasts();
-  erase(() => sessionStorage, [kept]);
+  try {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(kept)) forget(sessionStorage, key);
+  } catch {}
   window.dispatchEvent(new Event(logout));
 }
 function storage(e: StorageEvent) {
@@ -26,13 +30,6 @@ function storage(e: StorageEvent) {
 const logout = 'sonner-ssr:logout';
 let channel: BroadcastChannel | undefined;
 let listeners = 0;
-function open() {
-  try {
-    return new window.BroadcastChannel(logout);
-  } catch {
-    return undefined;
-  }
-}
 // The renderer only needs the shared listener. Subscribers with private state
 // also listen for this page's reset event.
 export function listenForLogout() {
@@ -41,8 +38,10 @@ export function listenForLogout() {
     try {
       void localStorage.length;
     } catch {}
-    channel = open();
-    if (channel) channel.onmessage = leave;
+    try {
+      channel = new window.BroadcastChannel(logout);
+      channel.onmessage = leave;
+    } catch {}
     window.addEventListener('storage', storage);
   }
   return () => {
@@ -68,12 +67,20 @@ export function disconnectRealtime() {
   leave();
   // Storage also reaches a standalone Web Component. Use the channel when storage is unavailable.
   try {
-    localStorage.setItem(logout, '1');
-    localStorage.removeItem(logout);
+    // A previous page may have stopped before removing the signal. Writing
+    // the same value again would send no storage event to other tabs.
+    localStorage.setItem(logout, localStorage.getItem(logout) === '1' ? '2' : '1');
+    forget(localStorage, logout);
   } catch {
-    const sender = channel ?? open();
-    sender?.postMessage(null);
-    if (!channel) sender?.close();
+    try {
+      const sender = channel ?? new window.BroadcastChannel(logout);
+      sender.postMessage(null);
+      if (!channel) sender.close();
+    } catch {}
   }
-  erase(() => localStorage, [keptInbox, keptRows, keptQueue, cancelledQueue, queueClaims]);
+  try {
+    const prefixes = [keptInbox, keptRows, keptQueue, cancelledQueue, queueClaims];
+    for (const key of Object.keys(localStorage))
+      if (prefixes.some((prefix) => key.startsWith(prefix))) forget(localStorage, key);
+  } catch {}
 }

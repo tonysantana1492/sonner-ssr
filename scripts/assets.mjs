@@ -15,8 +15,17 @@ for (const [file, name] of [
   ['presets', 'cards'],
 ]) {
   const source = readFileSync('studio/' + file + '.css', 'utf8');
-  // The Studio loads the full presets.css. A card never creates its demo viewport.
-  const css = small(name === 'cards' ? source.replace(/^\.ssr-studio\b.*[,}]$/gm, '') : source);
+  // The Studio loads the full presets.css. Keep NotificationPreview (.style-preview)
+  // but omit the Studio viewport, landing page samples and their placeholder markup.
+  const css = small(
+    name === 'cards'
+      ? source
+          .replace(/^\.ssr-studio\b.*[,}]$/gm, '')
+          .replace(/, (?:\.demo-toast)?\.hero-sample(?: strong| small)?/g, '')
+          .replace(/, \.demo-toast \.preview-(?:icon(?: svg)?|copy (?:strong|small))/g, '')
+          .replaceAll(',.preview-icon', '')
+      : source,
+  );
   writeFileSync('dist/' + name + '-css.js', 'export default ' + JSON.stringify(css) + ';\n');
 }
 import './schema.mjs';
@@ -67,7 +76,8 @@ const web = await build({
   platform: 'browser',
   charset: 'utf8',
   // Closed over by the bundle. Keep DOM properties, JSON fields, public methods and event details intact.
-  mangleProps: /^(doc|el|panel|renew|destroy|expand|job|wait|route|live|ghost|parts|paint|busy|flow|follow|turn|lag|tail|thick|ink)$/,
+  mangleProps:
+    /^(doc|el|panel|renew|destroy|expand|job|wait|route|live|ghost|parts|paint|busy|flow|follow|turn|lag|tail|thick|ink)$/,
   define: { __SONNER_WEB__: 'true' },
   bundle: true,
   minify: true,
@@ -78,6 +88,7 @@ const web = await build({
 const { code } = await terser.minify(web.outputFiles[0].text, {
   module: true,
   ecma: 2022,
-  compress: { passes: 3 },
+  // Keeping shared functions avoids duplicating their bodies in the compressed bundle.
+  compress: { passes: 3, reduce_funcs: false },
 });
 writeFileSync('dist/web.js', code);

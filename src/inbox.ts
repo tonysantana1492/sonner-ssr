@@ -344,8 +344,19 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     heard.add(entry.id);
     // A progress tick is not news. It keeps the place and the read mark, and is stored at most once a second.
     if (old && tick(old, entry)) {
-      const changed = old.title !== entry.title;
+      // A partial tick keeps omitted metadata, but an explicit change must reach search and grouping.
+      entry.sender = x.sender ?? old.sender;
+      entry.app = x.app ?? old.app;
+      entry.category = x.category ?? old.category;
+      const changed =
+        old.title !== entry.title ||
+        old.app !== entry.app ||
+        old.sender !== entry.sender ||
+        old.category !== entry.category;
       old.title = entry.title;
+      old.sender = entry.sender;
+      old.app = entry.app;
+      old.category = entry.category;
       old.seq = entry.seq;
       if (entry.sentAt !== undefined) old.sentAt = entry.sentAt;
       if (changed || first) draw();
@@ -419,7 +430,16 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     if (s === scope) forget();
   });
   // Also what is stored, which would return with the next page.
-  const unwatch = watchLogout(forget);
+  const unwatch = watchLogout(() => {
+    search.value = '';
+    filter = 'All';
+    forget();
+  });
+  // A reload can discard both the progress timer and the framework's cleanup.
+  function flushProgress() {
+    if (timer !== undefined) store(true);
+  }
+  window.addEventListener('pagehide', flushProgress, { signal: controller.signal });
   window.addEventListener(
     'storage',
     (e) => {
@@ -445,7 +465,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     unwatch();
     controller.abort();
     cancelBatch();
-    if (timer !== undefined) store(true);
+    flushProgress();
     box.remove();
   };
 }

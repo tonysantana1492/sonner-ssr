@@ -33,7 +33,7 @@ function observe(type: Kind | 'dismiss', id: ID) {
 export const history = new Map<ID, ToastT>();
 const scalar = (value: Content) => (typeof value === 'string' || typeof value === 'number' ? value : undefined);
 // Cards of toast.send whose code is still on its way. A later toast or dismiss with the same id takes them out.
-export const pending = new Map<ID, unknown>();
+export const pending = new Map<ID, { spinner: Item | undefined }>();
 // A definitive replacement supersedes a promise even if the replacement is later dismissed.
 export const runs = new Map<ID, () => Item | undefined>();
 // As in Sonner, an empty id is no id.
@@ -68,7 +68,7 @@ export const send = (type: Kind) => (title: Content, options?: ToastOptions | nu
   return id;
 };
 export function expire(item: Item, by?: 'time' | 'button') {
-  if (item.removed || !items.includes(item)) return;
+  if (!open.includes(item)) return;
   const leaving = { ...item, removed: true };
   publish(items.map((x) => (x === item ? leaving : x)));
   const remove = () => {

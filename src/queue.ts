@@ -47,6 +47,40 @@ function typing() {
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return !!element && (element.matches(field) || (element as HTMLElement).isContentEditable);
 }
+// A synchronous lookup can capture this delivery, even when the sender is used
+// after awaiting I/O. Do not lend the lock to unrelated browser events.
+type Delivery = { key: string; active: boolean; tail?: Promise<void> };
+let invoking: Delivery | undefined;
+const localLocks = new Map<string, Promise<void>>();
+async function localLock(key: string, send: () => Promise<void>) {
+  const task = (localLocks.get(key) ?? Promise.resolve()).then(send, send);
+  localLocks.set(key, task);
+  try {
+    await task;
+  } finally {
+    if (localLocks.get(key) === task) localLocks.delete(key);
+  }
+}
+function within<T>(frame: Delivery, callback: () => T) {
+  const parent = invoking;
+  invoking = frame;
+  try {
+    return callback();
+  } finally {
+    invoking = parent;
+  }
+}
+async function deliverUnderLock(key: string, deliver: (doc: NotificationJSON) => unknown, doc: NotificationJSON) {
+  const frame: Delivery = { key, active: true };
+  try {
+    await within(frame, () => deliver(doc));
+  } finally {
+    frame.active = false;
+    // A child can be fire-and-forget. Its siblings use the same lock in order.
+    await frame.tail;
+  }
+}
+
 /** Groups messages, and waits while the reader types, is on another tab or has no connection. */
 export function createQueue({ scope, persist = false, delay = 350, deliver, retryMs = 1000, onError }: QueueSettings) {
   if (!scope.trim() || ![delay, retryMs].every((ms) => Number.isFinite(ms) && ms >= 0))
@@ -56,13 +90,15 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   let timer: number | undefined,
     disposed = false;
   let claims: Record<string, number> = {};
-  let last: Promise<void> = Promise.resolve();
+  function readClaims() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
+      if (stored && typeof stored === 'object') claims = stored;
+    } catch {}
+  }
   // What this tab showed itself, and what it is showing now.
   const own = new Map<string, number>();
   const showing = new WeakSet<Entry>();
-  // A delivery callback may await another send on this queue. Keep the existing
-  // lock through its children, including a send the callback did not await.
-  let children: Set<Promise<void>> | undefined;
   // Retry state belongs to this exact version of a group. Never serialize timer handles.
   const retries = new Map<Entry, { failures: number; timer: number | undefined }>();
   function cancel(entry: Entry) {
@@ -224,7 +260,15 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     }
     return run(false, undefined, true);
   };
-  async function run(urgent = false, only?: Entry, manual = false) {
+  function run(urgent = false, only?: Entry, manual = false) {
+    const parent = invoking?.key === key ? invoking : undefined;
+    if (!parent) return drain(urgent, only, manual, false);
+    const start = () => drain(urgent, only, manual, true);
+    const task = (parent.tail ?? Promise.resolve()).then(start, start);
+    parent.tail = task.catch(() => {});
+    return task;
+  }
+  async function drain(urgent: boolean, only: Entry | undefined, manual: boolean, nested: boolean) {
     if (disposed || !navigator.onLine) return;
     const deferred = () => document.hidden || typing();
     for (const [id, entry] of [...pending].sort((a, b) => Number(b[1].critical) - Number(a[1].critical))) {
@@ -244,11 +288,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
             )
           : null;
         const token = hash ?? message;
-        if (hash)
-          try {
-            const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-            if (stored && typeof stored === 'object') claims = stored;
-          } catch {}
+        if (hash) readClaims();
         const paused = () => !navigator.onLine || (!entry.critical && deferred());
         if (disposed || showing.has(entry) || pending.get(id) !== entry || paused()) return;
         // Gone means another tab delivered or cleared it. A different copy is only that tab waiting to be seen.
@@ -264,11 +304,6 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         const repeated = entry.critical && at !== undefined && own.get(token) === at;
         if (typeof at === 'number' && at <= now && entry.queuedAt - at < Math.max(delay, 1500) && !repeated)
           return remove(id, entry);
-        claims = Object.fromEntries(
-          Object.entries(claims)
-            .filter(([k, t]) => k !== token && typeof t === 'number' && t <= now && now - t < 300000)
-            .slice(-99),
-        );
         const doc = structuredClone(entry.doc);
         if (entry.count > 1 && doc.content.length < 48) {
           // A counter is optional. The original document already passed validation.
@@ -279,16 +314,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         try {
           if (deliver) {
             showing.add(entry);
-            const parent = children;
-            children ??= new Set();
-            try {
-              await deliver(doc);
-            } finally {
-              if (!parent) {
-                while (children.size) await Promise.allSettled(children);
-                children = undefined;
-              }
-            }
+            await deliverUnderLock(key, deliver, doc);
             // A completed application callback can outlive the queue. Retire only its exact copy.
             if (disposed && raw && storedEntries.get(id) === raw) {
               storedEntries.delete(id);
@@ -325,7 +351,14 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           } catch {}
         remove(id, entry);
         const shown = Date.now();
-        claims = { ...claims, [token]: shown };
+        // A different queue may have committed a child while deliver was awaiting it.
+        if (hash && deliver) readClaims();
+        claims = Object.fromEntries(
+          Object.entries(claims)
+            .filter(([k, t]) => k !== token && typeof t === 'number' && t <= shown && shown - t < 300000)
+            .slice(-99),
+        );
+        claims[token] = shown;
         own.set(token, shown);
         if (own.size > 100) own.delete(own.keys().next().value ?? token);
         if (hash)
@@ -334,22 +367,10 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           } catch {}
       };
       try {
-        if (children && (urgent || manual)) {
-          // Reacquiring our own Web Lock (or awaiting our own serial chain) deadlocks.
-          const siblings = children;
-          const task = send();
-          siblings.add(task);
-          try {
-            await task;
-          } finally {
-            siblings.delete(task);
-          }
-        } else if (navigator.locks) await navigator.locks.request(key, send);
-        else {
-          // Plain HTTP pages have no locks. Two urgent messages at once must still wait for each other.
-          last = last.then(send, send);
-          await last;
-        }
+        // Two instances of the same scope use the same Web Lock.
+        if (nested) await send();
+        else if (navigator.locks) await navigator.locks.request(key, send);
+        else await localLock(key, send);
       } catch (e) {
         // A failed storage read or lock request needs the same recovery as a failed delivery.
         retry(id, entry);
@@ -380,7 +401,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   window.addEventListener('online', schedule);
   document.addEventListener('focusout', schedule);
   document.addEventListener('visibilitychange', schedule);
-  return {
+  const queue = {
     /** Throws when the card is not valid. */
     send(
       card: MessageInput | NotificationJSON,
@@ -422,4 +443,22 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       document.removeEventListener('visibilitychange', schedule);
     },
   };
+  // Keep the ordinary method stable outside deliver. A reference obtained
+  // inside deliver is scoped to that call, including its asynchronous work.
+  let sender = queue.send;
+  return Object.defineProperty(queue, 'send', {
+    get() {
+      const frame = invoking;
+      if (frame?.key !== key) return sender;
+      const current = generation;
+      const captured = sender;
+      return (...args: Parameters<typeof captured>) => {
+        if (generation !== current) return;
+        return frame.active ? within(frame, () => captured(...args)) : captured(...args);
+      };
+    },
+    set(fn: typeof sender) {
+      sender = fn;
+    },
+  });
 }

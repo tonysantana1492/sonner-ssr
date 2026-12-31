@@ -112,7 +112,10 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
           if (pending.get(id) === frame) pending.delete(id);
         });
     };
-    const unwatch = watchLogout(clear);
+    const unwatch = watchLogout(() => {
+      filterSet('all');
+      clear();
+    });
     window.addEventListener('sonner-ssr:delivered', deliver);
     window.addEventListener('sonner-ssr:frame', receive);
     return () => {

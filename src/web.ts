@@ -9,7 +9,7 @@ import {
 import { parseFlow, parseFrame, transition, progress, walk, type Flow } from './flow.js';
 import { advances, frameHistory } from './history.js';
 import { openStream } from './stream.js';
-import { liveURL, openRealtime, defaultRealtimeUrl } from './realtime-stream.js';
+import { liveURL, openRealtime, defaultRealtimeUrl, watchExit } from './realtime-stream.js';
 import { mediaURL, tint, view } from './json-view.js';
 import { media, news } from './media.js';
 import { execute, ink, paths, shapes, tall } from './primitives.mjs';
@@ -171,7 +171,7 @@ function blocks(parent: HTMLElement, list: Block[], run: Run, labels?: Labels) {
   }
 }
 type Route = { flow: Flow; state: string };
-type Live = { seq: number; url: string | undefined; state: string; done: boolean };
+type Live = { seq: number; state: string; done: boolean };
 type Card = {
   doc: NotificationJSON;
   el: HTMLElement;
@@ -187,6 +187,7 @@ type Card = {
   wait: (job: Promise<unknown>) => void;
   route?: Route | undefined;
   live?: Live | undefined;
+  url?: string | undefined;
   light?: Light | undefined;
 };
 // Everything except words and percentages. When it matches, an update can keep the card, its focus and its clicks.
@@ -223,7 +224,8 @@ function makeCard(
     notice = node('div');
   // Reasons can overlap. A sticky card still has to track in-flight actions.
   const paused = new Set<string>(['hidden']);
-  let remaining = settings.duration ?? 4000,
+  const duration = settings.duration ?? 4000;
+  let remaining = duration,
     start = 0,
     timer: number | undefined,
     hold: number | undefined,
@@ -404,7 +406,7 @@ function makeCard(
     renew() {
       clearTimeout(timer);
       timer = undefined;
-      remaining = settings.duration ?? 4000;
+      remaining = duration;
       for (const a of bar?.getAnimations() ?? []) a.currentTime = 0;
       pause('', false);
     },
@@ -458,6 +460,7 @@ function register() {
     #mobile = media('(max-width: 600px)');
     #dark = media('(prefers-color-scheme: dark)');
     #stream: (() => void) | undefined;
+    #jobExit: AbortController | undefined;
     #bound: string | undefined;
     // What had the focus before it came to a card.
     #back: HTMLElement | null = null;
@@ -502,7 +505,7 @@ function register() {
       this.#listen('addEventListener');
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
-      if (!this.#stream) this.#try(() => this.#connect());
+      if (!this.#stream && !this.#jobExit) this.#try(() => this.#connect());
     }
     disconnectedCallback() {
       // To move in the page is to leave it for a moment.
@@ -552,8 +555,8 @@ function register() {
       while (this.#items.has(id));
       return id;
     }
-    #show(doc: NotificationJSON) {
-      return this.#put(doc.id ?? this.#nextId(), doc);
+    #show(doc: NotificationJSON, url?: string) {
+      return this.#put(doc.id ?? this.#nextId(), doc, undefined, undefined, url);
     }
     get src() {
       return this.getAttribute('src') ?? '';
@@ -669,7 +672,7 @@ function register() {
         { duration: 260, easing: 'ease-in', fill: 'forwards' },
       ).onfinish = () => el.remove();
     }
-    #put(id: string, doc: NotificationJSON, route?: Route, live?: Live) {
+    #put(id: string, doc: NotificationJSON, route?: Route, live?: Live, url?: string) {
       const old = this.#items.get(id),
         source = live ?? route,
         cue = (d: NotificationJSON) => news(d.type, notificationTitle(d));
@@ -691,6 +694,7 @@ function register() {
           } else if (b.kind === 'progress') (part as HTMLProgressElement).value = b.value;
         });
         old.doc = doc;
+        old.url = url;
         old.live = live;
         old.route = route;
         old.renew();
@@ -715,8 +719,8 @@ function register() {
             this.send(id, event);
             return;
           }
-          if (command && live?.url) {
-            const res = await fetch(live.url, {
+          if (command && card.url) {
+            const res = await fetch(card.url, {
               method: 'POST',
               redirect: 'error',
               headers: { 'Content-Type': 'application/json' },
@@ -737,6 +741,7 @@ function register() {
         this.#labels,
       );
       card.route = route;
+      card.url = url;
       card.live = live;
       const before = this.#where(),
         shot = old && shoot(old.panel);
@@ -828,7 +833,8 @@ function register() {
     #receive(input: unknown, url?: string) {
       const data = typeof input === 'string' ? JSON.parse(input) : input;
       if (data?.version === 1) {
-        this.show(data);
+        // Raw SSE documents have an owner but no sequence or POST command.
+        this.#show(parseNotification(data), url);
         return true;
       }
       const frame = parseFrame(data);
@@ -837,37 +843,52 @@ function register() {
       const entry = this.#seen.accept(frame);
       if (!entry) return false;
       if (notification) {
-        if (!entry.closed) this.#put(id, notification, undefined, { seq, url, state, done });
+        if (!entry.closed) this.#put(id, notification, undefined, { seq, state, done }, url);
       } else if (this.#items.get(id)?.live) this.dismiss(id);
       if (url && done && !this.realtime) this.#stream?.();
       return true;
     }
     #disconnect() {
+      this.#jobExit?.abort();
+      this.#jobExit = undefined;
       this.#stream?.();
       this.#stream = undefined;
     }
     #connect(keep = false) {
       // What the page gave to receive() before the first connection stays.
-      const again = this.#stream;
+      const again = this.#stream || this.#jobExit;
       this.#disconnect();
       const reset = (keep?: boolean) => {
         this.#seen = frameHistory();
-        for (const [id, { live }] of this.#items) if (live?.url && !(keep && live.done)) this.dismiss(id);
+        let retained = false;
+        for (const [id, { live, url }] of this.#items) {
+          if (!url) continue;
+          if (keep && live?.done) retained = true;
+          else this.dismiss(id);
+        }
+        return retained;
       };
       // Another job does not take the result of the last one away. Another person takes everything.
-      if (again) reset(keep);
+      const retained = again && reset(keep);
+      // A result can outlive src, including when the replacement URL is invalid.
+      if (!this.realtime && (this.src || retained)) {
+        this.#jobExit = new AbortController();
+        watchExit(this.#jobExit.signal, () => {
+          this.#disconnect();
+          reset();
+        });
+      }
       if (!this.src && !this.realtime) return;
       // A bad address is one error, not one more each time that something asks for the stream.
       this.#stream = () => {};
       const url = liveURL(this.src || defaultRealtimeUrl);
       const handlers = {
-        reset: () => reset(),
+        reset,
         message: (data: string) => this.#try(() => this.#receive(data, url.href)),
         error: () => this.#emit('error', Error('Live stream disconnected')),
       };
-      this.#stream = this.realtime
-        ? openRealtime(url.href, handlers, this.getAttribute('session-key') || undefined)
-        : openStream(url, handlers);
+      if (this.realtime) this.#stream = openRealtime(url.href, handlers, this.getAttribute('session-key') || undefined);
+      else this.#stream = openStream(url, handlers);
     }
   }
   customElements.define(tag, Host);

@@ -49,11 +49,11 @@ function App() {
   }, []);
   return <>{location.search!=='?bare'&&<NotificationCenter storageKey={scope}/>}<Toaster key={scope} appearance={location.search==='?rich'?{preset:'glass'}:undefined} closeButton realtime={url && {url}}/></>;
 }
-if(location.search==='?standalone'){
+if(['?standalone','?job'].includes(location.search)){
   window.loadWeb().then(()=>{
     const view=document.createElement('sonner-notifications');
     view.src='/first';
-    view.realtime=true;
+    view.realtime=location.search==='?standalone';
     document.body.append(view);
   });
 } else createRoot(document.querySelector('main')).render(<App/>);
@@ -177,6 +177,399 @@ async function scenario(name, run) {
   }
 }
 try {
+  for (const change of ['remove src', 'invalid src', 'change account', 'another tab', 'local replacement']) {
+    await scenario('a completed job respects sign-out after losing its source: ' + change, async (page, tab) => {
+      await page.evaluate(async () => {
+        await loadWeb();
+        const view = document.createElement('sonner-notifications');
+        view.src = '/first';
+        document.body.append(view);
+        view.show({
+          version: 1,
+          id: 'mine',
+          type: 'info',
+          content: [{ kind: 'title', text: 'Local' }],
+          behavior: { sticky: true },
+        });
+      });
+      const view = page.locator('sonner-notifications');
+      await view.getByText('Connected /first').waitFor();
+      const closed = Promise.all([...streams].map((res) => once(res, 'close')));
+      const result = {
+        id: 'job',
+        seq: 2,
+        sentAt: 2,
+        done: true,
+        state: 'done',
+        notification: {
+          version: 1,
+          type: 'success',
+          content: [{ kind: 'title', text: 'Private result' }],
+          behavior: { sticky: true },
+        },
+      };
+      for (const res of streams) res.write('data: ' + JSON.stringify(result) + '\n\n');
+      const privateResult = view.getByText('Private result');
+      await privateResult.waitFor();
+      await waitForClose(closed);
+      await view.evaluate((el, change) => {
+        el.src = change === 'invalid src' ? 'https://other.invalid/job' : '';
+      }, change);
+      // Removing src ends the job, but its result stays until the account changes.
+      assert.equal(await privateResult.count(), 1);
+      if (change === 'local replacement') {
+        await view.evaluate((el) =>
+          el.show({
+            version: 1,
+            id: 'job',
+            type: 'info',
+            content: [{ kind: 'title', text: 'Replacement' }],
+            behavior: { sticky: true },
+          }),
+        );
+      }
+      if (change === 'change account') await view.evaluate((el) => el.setAttribute('session-key', 'next'));
+      else {
+        const sender = change === 'another tab' ? await tab() : page;
+        await sender.evaluate(() => disconnectRealtime());
+      }
+      await privateResult.waitFor({ state: 'detached' });
+      assert.equal(await view.getByText('Local', { exact: true }).count(), 1);
+      if (change === 'local replacement') assert.equal(await view.getByText('Replacement').count(), 1);
+    });
+  }
+  for (const remote of [false, true]) {
+    await scenario(
+      'a new session starts without the previous search and filters after ' + (remote ? 'remote' : 'local') + ' logout',
+      async (page, tab) => {
+        const search = page.locator('aside input');
+        await search.fill('Previous person');
+        await page.getByRole('button', { name: 'Active', exact: true }).click();
+        await page.locator('.ssr-center summary').click();
+        const filter = page.locator('.ssr-center select');
+        await filter.selectOption('error');
+        const sender = remote ? await tab() : page;
+        await sender.evaluate(() => disconnectRealtime());
+        await page.waitForFunction(
+          () => window.exits > 0 && document.querySelector('.ssr-center select').value === 'all',
+        );
+        assert.equal(await search.inputValue(), '');
+        assert.equal(
+          await page.locator('aside').getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'),
+          'true',
+        );
+        await page.evaluate(() => toast.send({ id: 'account2', type: 'info', title: 'Next notification' }));
+        await page.locator('aside article').getByText('Next notification', { exact: false }).waitFor();
+        await page.locator('.ssr-center>button').filter({ hasText: 'Next notification' }).waitFor();
+      },
+    );
+  }
+  await scenario('progress updates searchable metadata and keeps omitted fields', async (page) => {
+    await page.evaluate(() => {
+      const tick = (seq, metadata) =>
+        notifyInbox({ id: 'doc', title: 'Report ' + seq + '%', active: true, seq, sentAt: seq, ...metadata }, 'team');
+      tick(1, { sender: 'Team A', app: 'Old app', category: 'Old group' });
+      tick(2, { sender: 'Team B', app: 'New app', category: 'New group' });
+      tick(3, {});
+    });
+    const search = page.locator('aside input');
+    const row = page.locator('aside article');
+    await search.fill('Team A');
+    assert.equal(await row.count(), 0);
+    await search.fill('Team B');
+    assert.match(await row.textContent(), /Report 3%.*Team B.*New app/);
+    assert.equal(await page.locator('aside h4').textContent(), 'New group');
+  });
+  await scenario('reload flushes pending progress without losing the read mark', async (page) => {
+    await page.evaluate(() => notifyInbox({ id: 'doc', title: 'Report 1%', active: true, seq: 1, sentAt: 1 }, 'team'));
+    await page.locator('aside article button').first().click();
+    await page.evaluate(() => notifyInbox({ id: 'doc', title: 'Report 2%', active: true, seq: 2, sentAt: 2 }, 'team'));
+    await page.reload();
+    await page.locator('aside').getByRole('button', { name: 'Mark unread Report 2%' }).waitFor();
+  });
+  await scenario('a leftover logout signal cannot silence the next sign-out in another tab', async (page, tab) => {
+    await page.evaluate(() => localStorage.setItem('sonner-ssr:logout', '1'));
+    const other = await tab();
+    await other.evaluate(() => toast('Private', { duration: Infinity }));
+    const card = other.getByText('Private', { exact: true });
+    await card.waitFor();
+    await page.evaluate(() => disconnectRealtime());
+    await card.waitFor({ state: 'detached' });
+    assert.deepEqual(await other.evaluate(() => [window.exits, toast.getHistory().length]), [1, 0]);
+  });
+  await scenario('a transient failure deleting one history key does not interrupt logout', async (page) => {
+    const keys = await page.evaluate(() => {
+      const original = Storage.prototype.removeItem;
+      const stores = [localStorage, sessionStorage];
+      const first = new Set(stores);
+      for (const store of stores) {
+        store.setItem('unrelated', 'keep');
+        for (const id of ['a', 'b', 'c'])
+          store.setItem((store === localStorage ? 'sonner-ssr:inbox:' : 'sonner-ssr:history:') + id, '[]');
+      }
+      Storage.prototype.removeItem = function (key) {
+        if (key !== 'sonner-ssr:logout' && first.delete(this)) throw Error('temporary');
+        return original.call(this, key);
+      };
+      try {
+        disconnectRealtime();
+      } finally {
+        Storage.prototype.removeItem = original;
+      }
+      return stores.map((store) => Object.keys(store).filter((key) => key === 'unrelated' || /:[abc]$/.test(key)));
+    });
+    assert.deepEqual(keys, [['unrelated'], ['unrelated']]);
+  });
+  for (const realtime of [false, true]) {
+    await scenario('raw SSE documents expire at logout with realtime=' + realtime, async (page) => {
+      await page.evaluate(async (realtime) => {
+        await loadWeb();
+        const view = document.createElement('sonner-notifications');
+        view.realtime = realtime;
+        view.src = '/first';
+        document.body.append(view);
+        view.show({
+          version: 1,
+          id: 'mine',
+          type: 'info',
+          content: [{ kind: 'title', text: 'My note' }],
+          behavior: { sticky: true },
+        });
+      }, realtime);
+      const view = page.locator('sonner-notifications');
+      await view.getByText('Connected /first').waitFor();
+      for (const res of streams)
+        res.write(
+          'data: ' +
+            JSON.stringify({
+              version: 1,
+              type: 'info',
+              content: [{ kind: 'title', text: 'Private SSE' }],
+              behavior: { sticky: true },
+            }) +
+            '\n\n',
+        );
+      await view.getByText('Private SSE').waitFor();
+      await page.evaluate(() => disconnectRealtime());
+      await view.getByText('Connected /first').waitFor({ state: 'detached' });
+      assert.equal(await view.getByText('Private SSE').count(), 0);
+      assert.equal(await view.getByText('My note').count(), 1);
+    });
+  }
+  for (const logout of [true, false]) {
+    await scenario(
+      'a live observer can ' + (logout ? 'sign out' : 'replace a card') + ' during publication',
+      async (page) => {
+        const state = await page.evaluate(async (logout) => {
+          const { connectSocket } = await connections();
+          const socket = new EventTarget();
+          let frames = 0;
+          const stop = connectSocket(socket, { onFrame: () => frames++ });
+          const unwatch = toast.subscribe((type, id) => {
+            if (id !== 'job' || type === 'dismiss') return;
+            unwatch();
+            if (logout) disconnectRealtime();
+            else toast.success('Local', { id, replace: true, duration: Infinity });
+          });
+          socket.dispatchEvent(
+            new MessageEvent('message', {
+              data: JSON.stringify({
+                id: 'job',
+                seq: 1,
+                sentAt: 1,
+                done: false,
+                state: 'running',
+                notification: { version: 1, type: 'info', content: [{ kind: 'title', text: 'Private task' }] },
+              }),
+            }),
+          );
+          stop();
+          return [frames, toast.getToasts().map((t) => t.title)];
+        }, logout);
+        assert.deepEqual(state, logout ? [0, []] : [1, ['Local']]);
+      },
+    );
+  }
+  await scenario('two queues without Web Locks serialize the same scope', async (page) => {
+    const log = await page.evaluate(async () => {
+      Object.defineProperty(navigator, 'locks', { value: undefined });
+      Object.defineProperty(crypto, 'subtle', { value: undefined });
+      const events = [],
+        started = Promise.withResolvers(),
+        release = Promise.withResolvers();
+      const first = createQueue({
+        scope: 'plain',
+        async deliver() {
+          started.resolve();
+          await release.promise;
+          events.push('first');
+        },
+      });
+      const second = createQueue({
+        scope: 'plain',
+        deliver() {
+          events.push('second');
+        },
+      });
+      const a = first.send({ type: 'info', title: 'First' }, { critical: true });
+      await started.promise;
+      const b = second.send({ type: 'info', title: 'Second' }, { critical: true });
+      await Promise.resolve();
+      release.resolve();
+      await Promise.all([a, b]);
+      first.dispose();
+      second.dispose();
+      return events;
+    });
+    assert.deepEqual(log, ['first', 'second']);
+  });
+  await scenario('a nested delivery keeps both receipts for another queue', async (page) => {
+    const log = await page.evaluate(async () => {
+      const events = [];
+      const opts = { critical: true },
+        a = { type: 'info', title: 'Parent' },
+        b = { type: 'info', title: 'Child' };
+      const child = createQueue({
+        scope: 'siblings',
+        deliver() {
+          events.push('child');
+        },
+      });
+      const first = createQueue({
+        scope: 'siblings',
+        async deliver() {
+          events.push('parent');
+          await child.send(b, opts);
+        },
+      });
+      await first.send(a, opts);
+      const other = createQueue({
+        scope: 'siblings',
+        deliver(doc) {
+          events.push(doc.content[0].text);
+        },
+      });
+      await other.send(b, opts);
+      await other.send(a, opts);
+      first.dispose();
+      child.dispose();
+      other.dispose();
+      return events;
+    });
+    assert.deepEqual(log, ['parent', 'child']);
+  });
+  await scenario('a captured sender can await work before the nested critical send', async (page) => {
+    await page.evaluate(() => {
+      window.events = [];
+      const q = createQueue({
+        scope: 'async',
+        async deliver(doc) {
+          const title = doc.content[0].text;
+          events.push(title);
+          if (title === 'Parent') {
+            const { send } = q;
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await send({ type: 'info', title: 'Child' }, { critical: true });
+          }
+        },
+      });
+      q.send({ type: 'info', title: 'Parent' }, { critical: true }).then(() => {
+        events.push('done');
+        q.dispose();
+      });
+    });
+    await page.waitForFunction(() => events.includes('done'));
+    assert.deepEqual(await page.evaluate(() => events), ['Parent', 'Child', 'done']);
+  });
+  await scenario('logout revokes a captured sender while its parent is awaiting data', async (page) => {
+    const events = await page.evaluate(async () => {
+      const log = [];
+      const entered = Promise.withResolvers(),
+        gate = Promise.withResolvers();
+      const q = createQueue({
+        scope: 'session',
+        persist: true,
+        async deliver(doc) {
+          log.push(doc.content[0].text);
+          if (log.length !== 1) return;
+          const { send } = q;
+          entered.resolve();
+          await gate.promise;
+          await send({ type: 'info', title: 'Old result' }, { critical: true });
+        },
+      });
+      const task = q.send({ type: 'info', title: 'Before' }, { critical: true });
+      await entered.promise;
+      disconnectRealtime();
+      gate.resolve();
+      await task;
+      await q.send({ type: 'info', title: 'After' }, { critical: true });
+      q.dispose();
+      return log;
+    });
+    assert.deepEqual(events, ['Before', 'After']);
+  });
+  await scenario('nested siblings finish before the next independent delivery', async (page) => {
+    await page.evaluate(() => {
+      const started = Promise.withResolvers(),
+        release = Promise.withResolvers();
+      window.log = [];
+      const q = createQueue({
+        scope: 'sequence',
+        async deliver(doc) {
+          const name = doc.content[0].text;
+          if (name === 'First') {
+            started.resolve();
+            await release.promise;
+          }
+          log.push(name);
+          if (name === 'Parent') {
+            const { send } = q;
+            await Promise.resolve();
+            for (const title of ['First', 'Second']) void send({ type: 'info', title }, { critical: true });
+          }
+        },
+      });
+      const first = q.send({ type: 'info', title: 'Parent' }, { critical: true });
+      started.promise.then(async () => {
+        const latest = q.send({ type: 'info', title: 'Latest' }, { critical: true });
+        release.resolve();
+        await Promise.all([first, latest]);
+        q.dispose();
+        log.push('done');
+      });
+    });
+    await page.waitForFunction(() => log.includes('done'));
+    assert.deepEqual(await page.evaluate(() => log), ['Parent', 'First', 'Second', 'Latest', 'done']);
+  });
+  await scenario('replacing a raw stream card transfers ownership in both directions', async (page) => {
+    await page.evaluate(async () => {
+      await loadWeb();
+      window.view = document.createElement('sonner-notifications');
+      view.src = '/first';
+      document.body.append(view);
+      window.note = (id, text) => ({
+        version: 1,
+        type: 'info',
+        id,
+        content: [{ kind: 'title', text }],
+        behavior: { sticky: true },
+      });
+      view.show(note('external', 'Original'));
+    });
+    const view = page.locator('sonner-notifications');
+    await view.getByText('Connected /first').waitFor();
+    const lines = await page.evaluate(() => [note('external', 'From stream'), note('manual', 'From server')]);
+    for (const res of streams) for (const doc of lines) res.write('data: ' + JSON.stringify(doc) + '\n\n');
+    await view.getByText('From stream').waitFor();
+    await view.getByText('From server').waitFor();
+    await page.evaluate(() => {
+      window.view.show(note('manual', 'Replacement'));
+      disconnectRealtime();
+    });
+    await view.getByText('From stream').waitFor({ state: 'detached' });
+    await view.getByText('Replacement').waitFor();
+  });
   await scenario('logout while importing, then login', async (page) => {
     const requests = [];
     page.on('request', (r) => {
@@ -742,6 +1135,54 @@ try {
     assert.equal(observed, 1);
     assert.equal(await page.locator('article').count(), 0);
   });
+  await scenario('logout during a toast observer cannot recreate private history', async (page) => {
+    const state = await page.evaluate(async () => {
+      const stop = toast.subscribe((type, id) => {
+        if (type === 'dismiss' || id !== 'save') return;
+        stop();
+        disconnectRealtime();
+      });
+      await toast.send({ id: 'save', type: 'info', title: 'Private receipt' });
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const history = JSON.parse(sessionStorage.getItem('sonner-ssr:history:team') || '[]');
+      return [window.exits, window.delivered, history, toast.getToasts().length];
+    });
+    assert.deepEqual(state, [1, [], [], 0]);
+    assert.equal(await page.locator('.ssr-center > button').count(), 0);
+  });
+  await scenario('logout closes a dedicated Web Component stream in the same tab', async (page) => {
+    await page.evaluate(async () => {
+      await loadWeb();
+      const view = document.createElement('sonner-notifications');
+      view.src = '/first';
+      document.body.append(view);
+    });
+    const card = page.locator('sonner-notifications').getByText('Connected /first');
+    await card.waitFor();
+    assert.ok(streams.size);
+    const closed = Promise.all([...streams].map((res) => once(res, 'close')));
+    await page.evaluate(() => disconnectRealtime());
+    await waitForClose(closed);
+    await card.waitFor({ state: 'detached' });
+  });
+  for (const position of ['bottom-right', 'top-left']) {
+    await scenario('Escape restores typing after Alt+T with reduced motion at ' + position, async (page) => {
+      await page.evaluate((position) => {
+        const field = document.body.appendChild(document.createElement('input'));
+        field.id = 'search';
+        field.focus();
+        toast('Saved', { position, duration: Infinity });
+      }, position);
+      const card = page.locator('[data-sonner-toast]');
+      await card.waitFor();
+      await page.keyboard.press('Alt+t');
+      await page.locator('.ssr-live > ol:focus').waitFor();
+      await page.keyboard.press('Escape');
+      await card.waitFor({ state: 'detached' });
+      await page.keyboard.type('x');
+      assert.equal(await page.locator('#search').inputValue(), 'x');
+    });
+  }
   await scenario('a dedicated live connection is closed on logout', async (page) => {
     await page.evaluate(async () => {
       const { connectLive } = await connections();
@@ -804,12 +1245,13 @@ try {
     assert.deepEqual(requests, ['/second']);
   });
   for (const blocked of [false, true]) {
-    for (const standalone of [false, true]) {
-      const label = standalone ? 'standalone Web Component' : 'bare realtime Toaster';
+    for (const kind of ['bare', 'standalone', 'job']) {
+      const standalone = kind !== 'bare';
+      const label = standalone ? kind + ' Web Component' : 'bare realtime Toaster';
       await scenario(label + ' receives logout via ' + (blocked ? 'channel' : 'storage'), async (other) => {
         // Start a fresh document without previously accessing storage in this tab.
         const page = await other.context().newPage();
-        await page.goto(origin + (standalone ? '/?standalone' : '/?bare'));
+        await page.goto(origin + '/?' + kind);
         await page.getByText('Connected /first', { exact: true }).waitFor();
         if (!standalone)
           await page.evaluate(() => {
@@ -861,6 +1303,25 @@ try {
     await page.locator('[data-toast-id="other"]').getByText('Completed').waitFor();
     assert.deepEqual(await page.evaluate(() => window.changes), ['delivered', 'duplicate', 'delivered']);
   });
+  for (const mode of ['invalid', 'silent', 'aborted']) {
+    await scenario('a pending card passes its spinner to a replacement that is ' + mode, async (page) => {
+      const state = await page.evaluate(async (mode) => {
+        const task = Promise.withResolvers();
+        const id = 'work';
+        const old = toast.promise(task.promise, { id, loading: 'Saving', success: 'Obsolete' });
+        const card = toast.send({ id, type: 'info', title: 'Intermediate' });
+        const next =
+          mode === 'invalid'
+            ? toast.send({ id, version: 1, type: 'info', content: [] })
+            : toast.promise(Promise.resolve(2), { id, signal: mode === 'aborted' ? AbortSignal.abort() : undefined });
+        task.resolve(1);
+        const results = await Promise.allSettled([old, card, next]);
+        return [results.map((r) => r.status), toast.getToasts().length, window.delivered];
+      }, mode);
+      assert.deepEqual(state, [['fulfilled', 'fulfilled', mode === 'invalid' ? 'rejected' : 'fulfilled'], 0, []]);
+      await page.locator('[data-toast-id="work"]').waitFor({ state: 'detached' });
+    });
+  }
   await scenario('replacements retire only the spinner they inherited', async (page) => {
     const states = await page.evaluate(async () => {
       const states = [];
@@ -959,33 +1420,76 @@ try {
       );
     });
   }
-  for (const nested of [false, true]) {
+  for (const critical of [true, false]) {
     await scenario(
-      'critical delivery can await a send on ' + (nested ? 'its own queue' : 'another queue'),
+      'an independent ' + (critical ? 'send' : 'flush') + ' waits for the older delivery',
       async (page) => {
-        await page.evaluate((nested) => {
-          const log = [];
-          window.log = log;
-          const second = createQueue({ scope: 'other', deliver: (doc) => log.push(doc.content[0].text) });
-          const send = (q, title) => q.send({ type: 'info', title }, { critical: true });
+        await page.evaluate(async (critical) => {
+          const entered = Promise.withResolvers();
+          const release = Promise.withResolvers();
+          window.log = [];
           const queue = createQueue({
-            scope: 'same',
+            scope: 'ordering',
+            delay: 60000,
             async deliver(doc) {
               const title = doc.content[0].text;
+              if (title === 'Older') {
+                entered.resolve();
+                await release.promise;
+              }
               log.push(title);
-              if (title === 'A') await send(nested ? queue : second, 'B');
+              toast(title, { id: doc.id, duration: Infinity });
             },
           });
-          send(queue, 'A').then(() => {
-            log.push('done');
+          const send = (title, critical) => queue.send({ type: 'info', id: 'record', title }, { critical });
+          const first = send('Older', true);
+          await entered.promise;
+          const second = send('Newer', critical);
+          const pending = Promise.all([first, second, critical || queue.flush()]);
+          window.finish = async () => {
+            release.resolve();
+            await pending;
             queue.dispose();
-            second.dispose();
-          });
-        }, nested);
-        await page.waitForFunction(() => window.log.includes('done'));
-        assert.deepEqual(await page.evaluate(() => window.log), ['A', 'B', 'done']);
+            return log;
+          };
+        }, critical);
+        // Wait for contention or the erroneous early delivery, without sleeping.
+        await page.waitForFunction(
+          async () =>
+            log.length || (await navigator.locks.query()).pending.some((lock) => lock.name.endsWith(':ordering')),
+        );
+        assert.deepEqual(await page.evaluate(() => finish()), ['Older', 'Newer']);
+        await page.locator('[data-toast-id="record"]').getByText('Newer', { exact: true }).waitFor();
       },
     );
+  }
+  for (const mode of ['another scope', 'the same scope', 'its own queue']) {
+    await scenario('critical delivery can await a send on ' + mode, async (page) => {
+      await page.evaluate((mode) => {
+        const log = [];
+        window.log = log;
+        const second = createQueue({
+          scope: mode === 'the same scope' ? 'same' : 'other',
+          deliver: (doc) => log.push(doc.content[0].text),
+        });
+        const send = (q, title) => q.send({ type: 'info', title }, { critical: true });
+        const queue = createQueue({
+          scope: 'same',
+          async deliver(doc) {
+            const title = doc.content[0].text;
+            log.push(title);
+            if (title === 'A') await send(mode === 'its own queue' ? queue : second, 'B');
+          },
+        });
+        send(queue, 'A').then(() => {
+          log.push('done');
+          queue.dispose();
+          second.dispose();
+        });
+      }, mode);
+      await page.waitForFunction(() => window.log.includes('done'));
+      assert.deepEqual(await page.evaluate(() => window.log), ['A', 'B', 'done']);
+    });
   }
 } finally {
   await browser.close();

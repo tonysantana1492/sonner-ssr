@@ -17,11 +17,13 @@ export function openStream(url: string | URL, { message, error, open }: Handlers
     clearTimeout(silence);
     if (pace >= 1000) silence = setTimeout(connect, pace * 2.5);
   }
-  function connect() {
+  function close() {
     clearTimeout(timer);
     clearTimeout(silence);
-    timer = undefined;
     source?.close();
+  }
+  function connect() {
+    close();
     source = new EventSource(url);
     source.onopen = () => {
       failures = 0;
@@ -49,16 +51,14 @@ export function openStream(url: string | URL, { message, error, open }: Handlers
   }
   // The network or the person came back, so do not sit out the rest of a delay, or stay away after the last try.
   function wake() {
-    if (source.readyState === 2 && document.visibilityState !== 'hidden') connect();
+    if (source.readyState === 2 && !document.hidden) connect();
   }
   connect();
   window.addEventListener('online', wake);
   document.addEventListener('visibilitychange', wake);
   return () => {
-    clearTimeout(timer);
-    clearTimeout(silence);
+    close();
     window.removeEventListener('online', wake);
     document.removeEventListener('visibilitychange', wake);
-    source.close();
   };
 }
