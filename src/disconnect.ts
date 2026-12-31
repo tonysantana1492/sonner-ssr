@@ -9,11 +9,16 @@ export const cancelledQueue = 'sonner-ssr:cancelled:';
 export const queueClaims = 'sonner-ssr:claims:';
 // A failed key must not interrupt the rest of the sign-out. Retry before returning
 // so a later login cannot lose its data to a delayed cleanup.
-function forget(store: Storage, key: string) {
-  for (let attempts = 2; attempts--;)
+export function forget(store: Storage, key: string) {
+  try {
+    store.removeItem(key);
+  } catch {
     try {
-      return store.removeItem(key);
-    } catch {}
+      store.removeItem(key);
+    } catch (error) {
+      return error;
+    }
+  }
 }
 // Dispatch once in each listening page. A receiving page must never echo a logout.
 function leave() {

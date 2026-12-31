@@ -44,7 +44,7 @@ export function named(id?: ID): ID {
   return id;
 }
 // Internal delivery needs none of the optional methods on toast.
-export const send = (type: Kind) => (title: Content, options?: ToastOptions | null, jsx?: ReactNode) => {
+export const send = (type: Kind, beforePublish?: (item: Item) => void) => (title: Content, options?: ToastOptions | null, jsx?: ReactNode) => {
   const opts = options ?? {};
   const id = named(opts.id),
     version = ++serial;
@@ -59,6 +59,7 @@ export const send = (type: Kind) => (title: Content, options?: ToastOptions | nu
   // The list is already bounded. A single insertion can evict at most one card.
   const all = old ? items.map((x) => (x === old ? next : x)) : [next, ...items.filter((x) => x.id !== id)];
   const evicted = all.length > 64 ? all.pop() : undefined;
+  beforePublish?.(next);
   publish(all);
   observe(type, id);
   if (evicted && !evicted.removed) {

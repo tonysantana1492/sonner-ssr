@@ -13,7 +13,6 @@ import css from './cards-css.js';
 import {
   composeNotification,
   decodeNotification,
-  parseNotification,
   notificationDescription,
   notificationTitle,
   type Block,
@@ -111,7 +110,7 @@ function blocks(contents: Block[], buttons: Buttons, labels?: Labels): ReactNode
     );
   });
 }
-type Simulate = (action: JsonAction) => unknown;
+export type Simulate = (action: JsonAction) => unknown;
 export interface CardOptions {
   event?: Flash;
   simulate?: Simulate;
@@ -123,7 +122,7 @@ export interface CardOptions {
   /** Someone closed the card. Not called when its time runs out. */
   onClose?: () => void;
 }
-function Body({
+export function Body({
   doc,
   event,
   instance,
@@ -212,26 +211,6 @@ export function asFlash(doc: NotificationJSON, id = doc.id) {
   const description = notificationDescription(doc);
   const event = createFlash(doc.type, notificationTitle(doc), description ? { description } : {});
   return id ? { ...event, id } : event;
-}
-export function NotificationPreview({ notification, simulate }: { notification: unknown; simulate?: Simulate }) {
-  const doc = parseNotification(notification),
-    v = view(doc);
-  return (
-    <div
-      {...v}
-      className={'style-preview ' + v.className}
-      data-position={doc.appearance?.position}
-      data-type={doc.type}
-    >
-      <Body
-        key={Number(!!doc.expanded && !!doc.behavior?.startExpanded)}
-        doc={doc}
-        event={asFlash(doc)}
-        preview
-        simulate={simulate}
-      />
-    </div>
-  );
 }
 const narrow = '(max-width: 600px)',
   night = '(prefers-color-scheme: dark)';
@@ -330,15 +309,11 @@ export function sendCard(input: unknown, options?: Pick<CardOptions, 'onClose'>)
   if (session === logoutVersion) emit('delivered', event);
   return id;
 }
-const decoded = new WeakMap<Flash, NotificationJSON | undefined>();
-/** The document that a message carries. Undefined, with a warning, when it cannot be read. */
-export function readCard(event: Flash) {
-  if (!decoded.has(event))
-    try {
-      decoded.set(event, decodeNotification(event));
-    } catch {
-      decoded.set(event, undefined);
-      console.warn('Sonner SSR: invalid JSON notification or missing template. Showing the title only.');
-    }
-  return decoded.get(event);
+// A flash is decoded once on delivery. Keeping a second copy would also cache a failed decode.
+function readCard(event: Flash) {
+  try {
+    return decodeNotification(event);
+  } catch {
+    console.warn('Sonner SSR: invalid card or missing template');
+  }
 }

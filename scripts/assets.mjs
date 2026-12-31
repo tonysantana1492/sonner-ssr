@@ -20,10 +20,14 @@ for (const [file, name] of [
   const css = small(
     name === 'cards'
       ? source
+          .replace(/\/\* studio-only \*\/[\s\S]*?\/\* end-studio-only \*\//g, '')
+          .replace(/--(?:tone-glow|surface-alt)\s*:[^;}]+;?/g, '')
           .replace(/^\.ssr-studio\b.*[,}]$/gm, '')
           .replace(/, (?:\.demo-toast)?\.hero-sample(?: strong| small)?/g, '')
           .replace(/, \.demo-toast \.preview-(?:icon(?: svg)?|copy (?:strong|small))/g, '')
           .replaceAll(',.preview-icon', '')
+          .replaceAll(',strong,small', '')
+          .replace('.fold:has(>.qa-buttons,.json-expanded', '.fold:has(.json-expanded')
       : source,
   );
   writeFileSync('dist/' + name + '-css.js', 'export default ' + JSON.stringify(css) + ';\n');
