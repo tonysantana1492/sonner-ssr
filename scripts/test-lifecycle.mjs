@@ -177,6 +177,139 @@ async function scenario(name, run) {
   }
 }
 try {
+  for (const change of ['remove src', 'invalid src', 'change account', 'another tab', 'local replacement']) {
+    await scenario('a completed job respects sign-out after losing its source: ' + change, async (page, tab) => {
+      await page.evaluate(async () => {
+        await loadWeb();
+        const view = document.createElement('sonner-notifications');
+        view.src = '/first';
+        document.body.append(view);
+        view.show({
+          version: 1,
+          id: 'mine',
+          type: 'info',
+          content: [{ kind: 'title', text: 'Local' }],
+          behavior: { sticky: true },
+        });
+      });
+      const view = page.locator('sonner-notifications');
+      await view.getByText('Connected /first').waitFor();
+      const closed = Promise.all([...streams].map((res) => once(res, 'close')));
+      const result = {
+        id: 'job',
+        seq: 2,
+        sentAt: 2,
+        done: true,
+        state: 'done',
+        notification: {
+          version: 1,
+          type: 'success',
+          content: [{ kind: 'title', text: 'Private result' }],
+          behavior: { sticky: true },
+        },
+      };
+      for (const res of streams) res.write('data: ' + JSON.stringify(result) + '\n\n');
+      const privateResult = view.getByText('Private result');
+      await privateResult.waitFor();
+      await waitForClose(closed);
+      await view.evaluate((el, change) => {
+        el.src = change === 'invalid src' ? 'https://other.invalid/job' : '';
+      }, change);
+      // Removing src ends the job, but its result stays until the account changes.
+      assert.equal(await privateResult.count(), 1);
+      if (change === 'local replacement') {
+        await view.evaluate((el) =>
+          el.show({
+            version: 1,
+            id: 'job',
+            type: 'info',
+            content: [{ kind: 'title', text: 'Replacement' }],
+            behavior: { sticky: true },
+          }),
+        );
+      }
+      if (change === 'change account') await view.evaluate((el) => el.setAttribute('session-key', 'next'));
+      else {
+        const sender = change === 'another tab' ? await tab() : page;
+        await sender.evaluate(() => disconnectRealtime());
+      }
+      await privateResult.waitFor({ state: 'detached' });
+      assert.equal(await view.getByText('Local', { exact: true }).count(), 1);
+      if (change === 'local replacement') assert.equal(await view.getByText('Replacement').count(), 1);
+    });
+  }
+  for (const remote of [false, true]) {
+    await scenario(
+      'a new session starts without the previous search and filters after ' + (remote ? 'remote' : 'local') + ' logout',
+      async (page, tab) => {
+        const search = page.locator('aside input');
+        await search.fill('Previous person');
+        await page.getByRole('button', { name: 'Active', exact: true }).click();
+        await page.locator('.ssr-center summary').click();
+        const filter = page.locator('.ssr-center select');
+        await filter.selectOption('error');
+        const sender = remote ? await tab() : page;
+        await sender.evaluate(() => disconnectRealtime());
+        await page.waitForFunction(
+          () => window.exits > 0 && document.querySelector('.ssr-center select').value === 'all',
+        );
+        assert.equal(await search.inputValue(), '');
+        assert.equal(
+          await page.locator('aside').getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'),
+          'true',
+        );
+        await page.evaluate(() => toast.send({ id: 'account2', type: 'info', title: 'Next notification' }));
+        await page.locator('aside article').getByText('Next notification', { exact: false }).waitFor();
+        await page.locator('.ssr-center>button').filter({ hasText: 'Next notification' }).waitFor();
+      },
+    );
+  }
+  await scenario('progress updates searchable metadata and keeps omitted fields', async (page) => {
+    await page.evaluate(() => {
+      const tick = (seq, metadata) =>
+        notifyInbox({ id: 'doc', title: 'Report ' + seq + '%', active: true, seq, sentAt: seq, ...metadata }, 'team');
+      tick(1, { sender: 'Team A', app: 'Old app', category: 'Old group' });
+      tick(2, { sender: 'Team B', app: 'New app', category: 'New group' });
+      tick(3, {});
+    });
+    const search = page.locator('aside input');
+    const row = page.locator('aside article');
+    await search.fill('Team A');
+    assert.equal(await row.count(), 0);
+    await search.fill('Team B');
+    assert.match(await row.textContent(), /Report 3%.*Team B.*New app/);
+    assert.equal(await page.locator('aside h4').textContent(), 'New group');
+  });
+  await scenario('reload flushes pending progress without losing the read mark', async (page) => {
+    await page.evaluate(() => notifyInbox({ id: 'doc', title: 'Report 1%', active: true, seq: 1, sentAt: 1 }, 'team'));
+    await page.locator('aside article button').first().click();
+    await page.evaluate(() => notifyInbox({ id: 'doc', title: 'Report 2%', active: true, seq: 2, sentAt: 2 }, 'team'));
+    await page.reload();
+    await page.locator('aside').getByRole('button', { name: 'Mark unread Report 2%' }).waitFor();
+  });
+  await scenario('a transient failure deleting one history key does not interrupt logout', async (page) => {
+    const keys = await page.evaluate(() => {
+      const original = Storage.prototype.removeItem;
+      const stores = [localStorage, sessionStorage];
+      const first = new Set(stores);
+      for (const store of stores) {
+        store.setItem('unrelated', 'keep');
+        for (const id of ['a', 'b', 'c'])
+          store.setItem((store === localStorage ? 'sonner-ssr:inbox:' : 'sonner-ssr:history:') + id, '[]');
+      }
+      Storage.prototype.removeItem = function (key) {
+        if (key !== 'sonner-ssr:logout' && first.delete(this)) throw Error('temporary');
+        return original.call(this, key);
+      };
+      try {
+        disconnectRealtime();
+      } finally {
+        Storage.prototype.removeItem = original;
+      }
+      return stores.map((store) => Object.keys(store).filter((key) => key === 'unrelated' || /:[abc]$/.test(key)));
+    });
+    assert.deepEqual(keys, [['unrelated'], ['unrelated']]);
+  });
   for (const realtime of [false, true]) {
     await scenario('raw SSE documents expire at logout with realtime=' + realtime, async (page) => {
       await page.evaluate(async (realtime) => {

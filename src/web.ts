@@ -460,7 +460,7 @@ function register() {
     #mobile = media('(max-width: 600px)');
     #dark = media('(prefers-color-scheme: dark)');
     #stream: (() => void) | undefined;
-    #jobExit?: AbortController;
+    #jobExit: AbortController | undefined;
     #bound: string | undefined;
     // What had the focus before it came to a card.
     #back: HTMLElement | null = null;
@@ -505,7 +505,7 @@ function register() {
       this.#listen('addEventListener');
       if (this.#value && !this.#bound) this.#bound = this.#show(this.#value);
       else this.#layout();
-      if (!this.#stream) this.#try(() => this.#connect());
+      if (!this.#stream && !this.#jobExit) this.#try(() => this.#connect());
     }
     disconnectedCallback() {
       // To move in the page is to leave it for a moment.
@@ -850,19 +850,34 @@ function register() {
     }
     #disconnect() {
       this.#jobExit?.abort();
+      this.#jobExit = undefined;
       this.#stream?.();
       this.#stream = undefined;
     }
     #connect(keep = false) {
       // What the page gave to receive() before the first connection stays.
-      const again = this.#stream;
+      const again = this.#stream || this.#jobExit;
       this.#disconnect();
       const reset = (keep?: boolean) => {
         this.#seen = frameHistory();
-        for (const [id, { live, url }] of this.#items) if (url && !(keep && live?.done)) this.dismiss(id);
+        let retained = false;
+        for (const [id, { live, url }] of this.#items) {
+          if (!url) continue;
+          if (keep && live?.done) retained = true;
+          else this.dismiss(id);
+        }
+        return retained;
       };
       // Another job does not take the result of the last one away. Another person takes everything.
-      if (again) reset(keep);
+      const retained = again && reset(keep);
+      // A result can outlive src, including when the replacement URL is invalid.
+      if (!this.realtime && (this.src || retained)) {
+        this.#jobExit = new AbortController();
+        watchExit(this.#jobExit.signal, () => {
+          this.#disconnect();
+          reset();
+        });
+      }
       if (!this.src && !this.realtime) return;
       // A bad address is one error, not one more each time that something asks for the stream.
       this.#stream = () => {};
@@ -873,15 +888,7 @@ function register() {
         error: () => this.#emit('error', Error('Live stream disconnected')),
       };
       if (this.realtime) this.#stream = openRealtime(url.href, handlers, this.getAttribute('session-key') || undefined);
-      else {
-        this.#stream = openStream(url, handlers);
-        // A completed job closes its stream but keeps its result until sign-out.
-        this.#jobExit = new AbortController();
-        watchExit(this.#jobExit.signal, () => {
-          this.#disconnect();
-          reset();
-        });
-      }
+      else this.#stream = openStream(url, handlers);
     }
   }
   customElements.define(tag, Host);
