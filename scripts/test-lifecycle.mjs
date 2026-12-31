@@ -287,6 +287,16 @@ try {
     await page.reload();
     await page.locator('aside').getByRole('button', { name: 'Mark unread Report 2%' }).waitFor();
   });
+  await scenario('a leftover logout signal cannot silence the next sign-out in another tab', async (page, tab) => {
+    await page.evaluate(() => localStorage.setItem('sonner-ssr:logout', '1'));
+    const other = await tab();
+    await other.evaluate(() => toast('Private', { duration: Infinity }));
+    const card = other.getByText('Private', { exact: true });
+    await card.waitFor();
+    await page.evaluate(() => disconnectRealtime());
+    await card.waitFor({ state: 'detached' });
+    assert.deepEqual(await other.evaluate(() => [window.exits, toast.getHistory().length]), [1, 0]);
+  });
   await scenario('a transient failure deleting one history key does not interrupt logout', async (page) => {
     const keys = await page.evaluate(() => {
       const original = Storage.prototype.removeItem;

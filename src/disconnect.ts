@@ -67,7 +67,9 @@ export function disconnectRealtime() {
   leave();
   // Storage also reaches a standalone Web Component. Use the channel when storage is unavailable.
   try {
-    localStorage.setItem(logout, '1');
+    // A previous page may have stopped before removing the signal. Writing
+    // the same value again would send no storage event to other tabs.
+    localStorage.setItem(logout, localStorage.getItem(logout) === '1' ? '2' : '1');
     forget(localStorage, logout);
   } catch {
     try {
