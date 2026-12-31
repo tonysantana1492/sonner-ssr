@@ -3,6 +3,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { appendFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import assert from 'node:assert/strict';
 import { agentFlow, agentTemplate } from 'sonner-ssr/agent';
@@ -1772,7 +1773,6 @@ const tests = {
     assert.deepEqual(state, { display: [true, true, false], visibility: [true, true, false] });
   },
   async 'a stack opened with a tap stays open when a dialog closes'() {
-    if (name === 'firefox') return;
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
     const phone = await context.newPage();
     await phone.goto(origin);
@@ -2038,7 +2038,6 @@ const tests = {
     assert.deepEqual(seen, [1, 0, 1, 1, 0, 1]);
   },
   async 'a tap on a button never reaches the page below'() {
-    if (name === 'firefox') return;
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 380, height: 700 } });
     const phone = await context.newPage();
     for (const web of [false, true]) {
@@ -2167,7 +2166,6 @@ const tests = {
     assert.deepEqual(out, [2, 0, 0]);
   },
   async 'a touch screen shows the close button'(page) {
-    if (name === 'firefox') return;
     const look = (target) =>
       target.evaluate(async () => {
         render(h(Toaster, { closeButton: true }));
@@ -3111,9 +3109,8 @@ const tests = {
     ]);
   },
   async 'an icon of one color is visible in high contrast'(page) {
-    // Safari does not have this mode.
-    if (name === 'webkit') return;
     await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+    assert.ok(await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
     const colors = await page.evaluate(async () => {
       render(h(Toaster, { theme: 'light' }));
       const web = document.createElement('sonner-notifications');
@@ -3125,16 +3122,24 @@ const tests = {
       showCard(doc);
       web.show(doc);
       await sleep(100);
-      const canvas = document.createElement('i');
-      canvas.style.background = 'CanvasText';
-      canvas.style.forcedColorAdjust = 'none';
-      document.body.append(canvas);
-      return [canvas, document.querySelector('span.json-icon'), web.shadowRoot.querySelector('span.json-icon')].map(
-        (el) => getComputedStyle(el).backgroundColor,
-      );
+      // The shadow host can use a different color scheme from the document.
+      return [document, web.shadowRoot].map((root) => {
+        const icon = root.querySelector('span.json-icon');
+        const ink = document.createElement('i');
+        ink.style.background = 'CanvasText';
+        ink.style.forcedColorAdjust = 'none';
+        icon.after(ink);
+        return [
+          getComputedStyle(icon).backgroundColor,
+          getComputedStyle(ink).backgroundColor,
+          getComputedStyle(icon.closest('.demo-toast')).backgroundColor,
+        ];
+      });
     });
-    assert.equal(colors[1], colors[0]);
-    assert.equal(colors[2], colors[0]);
+    for (const [icon, ink, surface] of colors) {
+      assert.equal(icon, ink);
+      assert.notEqual(icon, surface);
+    }
   },
   async 'Escape on the button of a toast leaves the dialog open'(page) {
     await page.evaluate(async () => {
@@ -3213,13 +3218,9 @@ const tests = {
     assert.equal(count, 2);
   },
   async 'a card taller than the screen scrolls by touch, in React and in the Web Component'(page) {
+    if (!hasCDP) return skip('CDP touch input');
     await page.setViewportSize({ width: 667, height: 375 });
-    const client = await page
-      .context()
-      .newCDPSession(page)
-      .catch(() => undefined);
-    // Only Chromium can send the touch of a finger.
-    if (!client) return;
+    const client = await page.context().newCDPSession(page);
     await client.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     const text = 'A long sentence that explains the change to the person who has to approve it. '.repeat(5);
     for (const web of [false, true]) {
@@ -4215,7 +4216,7 @@ const tests = {
     assert.deepEqual(left, [1, 0]);
   },
   async 'a card without gestures stays when a finger drags it'(page) {
-    if (name !== 'chromium') return;
+    if (!hasCDP) return skip('CDP touch input');
     const touch = await page.context().newCDPSession(page);
     await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     for (const kind of ['react', 'web'])
@@ -4290,36 +4291,54 @@ const tests = {
     }
   },
   async [dragCase](page) {
+    // Leave enough time for entrance on a busy runner. Drag for longer than the full lifetime.
+    const duration = 3500;
     for (const kind of ['react', 'web']) {
-      const box = await page.evaluate(async (kind) => {
-        const doc = card('Order', { behavior: { duration: 900 }, expanded: [{ kind: 'text', text: 'More' }] });
+      await page.mouse.move(5, 5);
+      await page.evaluate(async ({ kind, duration }) => {
+        const doc = card('Order', { behavior: { duration }, expanded: [{ kind: 'text', text: 'More' }] });
         window.scope = document;
         if (kind === 'web') {
           const element = host();
           window.scope = element.shadowRoot;
           element.show(doc);
         } else {
-          render(h(GlassToaster));
-          await sleep(50);
+          await new Promise((ready) => render(h(AfterMount, { ready }, h(GlassToaster))));
           showCard(doc);
         }
         await until(() => scope.querySelector('.qa-toggle'));
-        await sleep(500);
-        const { x, y } = scope.querySelector('.json-body').getBoundingClientRect();
-        return { x: x + 10, y: y + 8 };
-      }, kind);
-      await page.mouse.move(box.x, box.y);
+        window.pressedTitle = false;
+        scope.querySelector('.json-block-title').addEventListener(
+          'pointerdown',
+          () => {
+            window.pressedTitle = true;
+          },
+          { capture: true, once: true },
+        );
+      }, { kind, duration });
+      const title = page.locator('.json-block-title');
+      // WebKit can report a stable rectangle before the entry animation starts moving the card.
+      await title.evaluate(async (el) => {
+        const panel = el.closest('[data-sonner-toast]');
+        await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+      });
+      await title.hover({ timeout: duration });
+      const rect = await title.boundingBox();
+      assert.ok(rect, kind);
+      const box = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
       await page.mouse.down();
+      // Start moving immediately so the gesture cannot turn into a long press.
       for (let step = 1; step <= 10; step++) {
         await page.mouse.move(box.x + 9 + step * 3, box.y);
-        await page.waitForTimeout(70);
+        await page.waitForTimeout(duration / 10 + 10);
       }
       const open = () => page.evaluate(() => scope.querySelector('.qa-toggle')?.ariaExpanded);
       const during = await open();
       await page.mouse.up();
       await page.mouse.move(5, 5);
+      assert.ok(await page.evaluate(() => window.pressedTitle), kind + ' missed the title');
       assert.equal(during, 'false', kind);
-      await page.waitForTimeout(2000);
+      await title.waitFor({ state: 'detached', timeout: duration + 2500 });
       assert.equal(await page.evaluate(() => cards(scope).length), 0, kind);
     }
   },
@@ -4341,7 +4360,6 @@ const tests = {
     assert.deepEqual(states, ['true', 'false']);
   },
   async 'touch screens show the close button of the Web Component'() {
-    if (name !== 'chromium') return;
     const phone = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 700 } });
     const screen = await phone.newPage();
     await screen.goto(origin);
@@ -4959,7 +4977,7 @@ const tests = {
     });
     assert.deepEqual(places, ['headlessui-dialog-panel-1', 'mine', 'mine', 'dialog']);
   },
-  async 'a solid button can be read when it worked, with the icon above and in high contrast'(page) {
+  async 'a solid button can be read when it worked, with the icon above'(page) {
     const luminance = (color) => {
       const values = color.match(/[\d.]+/g).map(Number);
       const [r, g, b] = values.slice(0, 3).map((part) => (color.startsWith('rgb') ? part / 255 : part) ** 2.2);
@@ -5012,7 +5030,8 @@ const tests = {
         assert.ok(contrast(look.icon, look.card) >= 2.5, about);
       }
     }
-    if (name === 'webkit') return;
+  },
+  async 'a solid button has a border in high contrast'(page) {
     await page.emulateMedia({ forcedColors: 'active' });
     const border = await page.evaluate(async () => {
       render(h(Toaster));
@@ -5070,7 +5089,7 @@ const tests = {
     );
   },
   async 'a finger closes a card of the Web Component as in React'() {
-    if (!touchable) return;
+    if (!hasCDP) return skip('CDP touch input');
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 700 } });
     const phone = await context.newPage();
     try {
@@ -5163,13 +5182,20 @@ window.draw = (...list) => root.render(h(StrictMode, null, list.map((props, i) =
 };
 const name = process.env.BROWSER ?? 'chromium';
 const browser = await { chromium, firefox, webkit }[name].launch();
-let failed = 0;
+const skip = (reason) => ({ skipped: reason });
+let passed = 0,
+  skipped = 0,
+  failed = 0;
 const only = process.argv.slice(2);
-// Only Chromium lets a test move a finger.
-const touchable = name === 'chromium';
+// Dragging a finger requires CDP. Taps work on all three engines.
+const hasCDP = name === 'chromium';
 const queue = Object.entries(tests).filter(([title]) => !only.length || only.some((part) => title.includes(part)));
 try {
-  for (const part of only) assert.ok(queue.some(([title]) => title.includes(part)), 'No test matches ' + part);
+  for (const part of only)
+    assert.ok(
+      queue.some(([title]) => title.includes(part)),
+      'No test matches ' + part,
+    );
   const runCases = async (cases) => {
     for (let next = cases.shift(); next; next = cases.shift()) {
       const [title, run] = next;
@@ -5180,9 +5206,15 @@ try {
       try {
         await page.goto(origin);
         await page.evaluate(outputFiles[0].text);
-        await run(page);
+        const result = await run(page);
         assert.deepEqual(errors, []);
-        console.log('✔', title);
+        if (result?.skipped) {
+          skipped++;
+          console.log('SKIP', title, '(' + name + ' · ' + result.skipped + ')');
+        } else {
+          passed++;
+          console.log('✔', title);
+        }
       } catch (error) {
         failed++;
         console.error('✖', title, '\n', error.message, errors);
@@ -5203,5 +5235,12 @@ try {
   server.closeAllConnections();
   server.close();
 }
+const summary = name + ' regressions · ' + passed + ' passed, ' + skipped + ' skipped, ' + failed + ' failed';
+console.log(summary);
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n\n');
 assert.equal(failed, 0, failed + ' regressions');
-console.log(name + ': all regressions stay fixed');
+if (!only.length) {
+  assert.equal(passed + skipped, Object.keys(tests).length);
+  // Every case currently has a Chromium path, including those unavailable in the other engines.
+  if (name === 'chromium') assert.equal(skipped, 0);
+}

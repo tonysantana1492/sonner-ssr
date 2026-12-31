@@ -1,5 +1,5 @@
 import { progressTick, stale } from './history.js';
-import { keptInbox, keptRows, watchLogout } from './disconnect.js';
+import { forget as removeStored, keptInbox, keptRows, watchLogout } from './disconnect.js';
 import { checkInbox, defaultInbox, type InboxSettings } from './agent.js';
 import { parseFrame } from './flow.js';
 import { notificationTitle } from './json.js';
@@ -32,14 +32,18 @@ export function notifyInbox(item: Notice, scope: string) {
 // write the same value, even when the browser delays cross-process storage events.
 const prefixFor = (scope: string) => keptRows + JSON.stringify(scope) + ':';
 export function clearInbox(scope: string) {
+  let error: unknown;
   try {
-    localStorage.removeItem(keptInbox + scope);
     const prefix = prefixFor(scope);
-    for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
-  } catch {
-    // Without storage there is nothing to remove. Signing out goes on.
+    error = removeStored(localStorage, keptInbox + scope);
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix)) error = removeStored(localStorage, key) ?? error;
+    }
+  } catch (cause) {
+    error = cause;
   }
   window.dispatchEvent(new CustomEvent('sonner-ssr:clear', { detail: scope }));
+  if (error) window.dispatchEvent(new CustomEvent('sonner-ssr:clear-error', { detail: { scope, error } }));
 }
 function valid(x: InboxItem) {
   return (
@@ -428,6 +432,12 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   }
   listen('sonner-ssr:clear', (s) => {
     if (s === scope) forget();
+  });
+  listen<{ scope: string; error: unknown }>('sonner-ssr:clear-error', (d) => {
+    if (d.scope !== scope || !config.persist) return;
+    // A row that could not be removed must still be visible after Clear, just as on reload.
+    load();
+    onError?.(d.error);
   });
   // Also what is stored, which would return with the next page.
   const unwatch = watchLogout(() => {

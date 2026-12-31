@@ -30,10 +30,17 @@ export function outline(event: Flash, card?: NotificationJSON): Flash {
   }
 }
 function show(event: Flash, { translate, durations }: ReceiveOptions, card?: NotificationJSON, cards?: Cards) {
+  const session = logoutVersion;
   const { id, type, toasterId, title, description } = cards ? event : outline(event, card);
-  const localize = (text: string) => translate?.(text, event.metadata) ?? text;
-  const message = { type, title: localize(title), ...(description && { description: localize(description) }) };
-  if (!cards?.receiveCard(event, message, durations, card))
+  const localize = (text: string) =>
+    (session === logoutVersion ? translate?.(text, event.metadata) : undefined) ?? text;
+  // Translation is application code. It can sign out before the next field or before publication.
+  const message = {
+    type,
+    title: localize(title),
+    description: description && localize(description),
+  };
+  if (session === logoutVersion && !cards?.receiveCard(event, message, durations, card))
     send(type)(message.title, {
       id,
       toasterId,
@@ -47,8 +54,7 @@ const isRich = (event: Flash, card?: NotificationJSON) =>
 /** Show a message of the server, plain or with a document, in the order of arrival. */
 export function deliver(event: Flash, options: ReceiveOptions = {}, card?: NotificationJSON) {
   const rich = isRich(event, card);
-  const cards = loadedCards();
-  if (!waiting && (!rich || cards)) return show(event, options, card, rich ? cards : undefined);
+  if (!waiting && (!rich || loadedCards)) return show(event, options, card, rich ? loadedCards : undefined);
   const code = rich ? loadCards().catch(() => undefined) : undefined;
   const session = logoutVersion;
   const turn = Promise.all([code, waiting])

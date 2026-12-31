@@ -1,9 +1,32 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { showCard } from './cards.js';
-import { notificationTitle, type NotificationJSON } from './json.js';
+import { view } from './json-view.js';
+import { Body, asFlash, showCard, type Simulate } from './cards.js';
+import { notificationTitle, parseNotification, type NotificationJSON } from './json.js';
 import { parseFrame, walk } from './flow.js';
 import { toast } from './renderer.js';
+
+export function NotificationPreview({ notification, simulate }: { notification: unknown; simulate?: Simulate }) {
+  const doc = parseNotification(notification),
+    v = view(doc);
+  return (
+    <div
+      {...v}
+      className={'style-preview ' + v.className}
+      data-position={doc.appearance?.position}
+      data-type={doc.type}
+    >
+      <Body
+        key={Number(!!doc.expanded && !!doc.behavior?.startExpanded)}
+        doc={doc}
+        event={asFlash(doc)}
+        preview
+        simulate={simulate}
+      />
+    </div>
+  );
+}
+
 export function inspectNotification(doc: NotificationJSON) {
   const warnings: string[] = [];
   let title = false;

@@ -23,6 +23,8 @@ const settings = location.search === '?burst' ? {title:'Inbox',persist:true,limi
 window.delivered = [];
 window.changes = [];
 window.exits = 0;
+window.translations = [];
+const signOutAt = new URLSearchParams(location.search).get('translate');
 addEventListener('sonner-ssr:logout',()=>window.exits++);
 window.errors = [];
 addEventListener('sonner-ssr:delivered', e => delivered.push(e.detail.id));
@@ -30,7 +32,14 @@ function App() {
   const [flash, send] = useState(null);
   const [url, change] = useState(['?live','?bare'].includes(location.search) ? '/first' : '');
   const [scope, switchTo] = useState('team');
-  useFlash(flash, location.search==='?logout'?{onEvent(){
+  useFlash(flash, signOutAt ? {
+    translate(text) {
+      translations.push(text);
+      if (signOutAt === text) disconnectRealtime();
+      return text;
+    },
+    onEvent: (_, status) => changes.push(status),
+  } : location.search==='?logout'?{onEvent(){
     disconnectRealtime();
     window.signedOut=true;
   }}:location.search==='?group'?{dedupeMs:60000,onEvent:(_,status)=>changes.push(status)}:{});
@@ -43,11 +52,12 @@ function App() {
   }, [scope]);
   useEffect(() => {
     Object.assign(window, { toast, disconnectRealtime, createQueue, notifyInbox, clearInbox,
+      privateFlash:()=>send(createFlash('info','title',{id:'private',description:'description'})),
       notice:id=>send(createFlash('info','Completed',{id,duration:60000})),
       login: () => change('/second'), stopLive: () => change(''), switchTo,
       flash: id => send(createFlash('info', 'Record ' + id, {id, duration:Infinity})) });
   }, []);
-  return <>{location.search!=='?bare'&&<NotificationCenter storageKey={scope}/>}<Toaster key={scope} appearance={location.search==='?rich'?{preset:'glass'}:undefined} closeButton realtime={url && {url}}/></>;
+  return <>{location.search!=='?bare'&&<NotificationCenter storageKey={scope}/>}<Toaster duration={location.search==='?text'?1000:undefined} key={scope} appearance={location.search==='?rich'?{preset:'glass'}:undefined} closeButton realtime={url && {url}}/></>;
 }
 if(['?standalone','?job'].includes(location.search)){
   window.loadWeb().then(()=>{
@@ -177,6 +187,164 @@ async function scenario(name, run) {
   }
 }
 try {
+  for (const field of ['title', 'description']) {
+    await scenario('logout while translating the ' + field + ' stops delivery', async (page) => {
+      await page.goto(origin + '/?translate=' + field);
+      await page.waitForFunction(() => !!window.privateFlash);
+      await page.evaluate(() => privateFlash());
+      await page.waitForFunction(() => exits === 1);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(
+        await page.evaluate(() => [translations, toast.getHistory(), toast.getToasts(), changes, delivered]),
+        [field === 'title' ? ['title'] : ['title', 'description'], [], [], [], []],
+      );
+      assert.equal(await page.locator('li[data-toast-id], aside article, .ssr-center > button').count(), 0);
+      await page.evaluate(() => toast.success('Signed in', { id: 'private', duration: Infinity }));
+      await page.locator('[data-toast-id=private]').getByText('Signed in').waitFor();
+    });
+  }
+  await scenario('a loading observer can abort synchronously without closing the next owner', async (page) => {
+    const result = await page.evaluate(async () => {
+      const stopped = [];
+      for (const replace of [false, true]) {
+        const controller = new AbortController();
+        const off = toast.subscribe((type, id) => {
+          if (type !== 'loading' || id !== 'save') return;
+          if (replace) toast.success('New owner', { id, duration: Infinity });
+          controller.abort();
+        });
+        try {
+          await toast.promise(Promise.resolve(1), {
+            id: 'save',
+            loading: 'Saving',
+            success: 'Old result',
+            signal: controller.signal,
+          });
+          stopped.push(toast.getToasts().map((t) => t.title));
+        } finally {
+          off();
+        }
+      }
+      return stopped;
+    });
+    assert.deepEqual(result, [[], ['New owner']]);
+    await page.locator('[data-toast-id=save]').getByText('New owner').waitFor();
+    assert.equal(await page.locator('[data-type=loading]').count(), 0);
+  });
+  for (const persistent of [false, true]) {
+    await scenario(
+      'clearInbox isolates ' + (persistent ? 'persistent' : 'transient') + ' row deletion errors',
+      async (page) => {
+        await page.evaluate((persistent) => {
+          for (let i = 0; i < 3; i++) notifyInbox({ id: 'row' + i, title: 'Row ' + i }, 'team');
+          localStorage.setItem('sonner-ssr:inbox-row:"team2":other', 'keep');
+          const prefix = 'sonner-ssr:inbox-row:"team":';
+          const target = Object.keys(localStorage).find((key) => key.startsWith(prefix));
+          if (!target) throw Error('Missing row fixture');
+          window.attempts = 0;
+          const remove = Storage.prototype.removeItem;
+          Storage.prototype.removeItem = function (key) {
+            if (key === target && (++attempts === 1 || persistent)) throw Error('Busy');
+            return remove.call(this, key);
+          };
+          try {
+            clearInbox('team');
+          } finally {
+            Storage.prototype.removeItem = remove;
+          }
+        }, persistent);
+        assert.deepEqual(
+          await page.evaluate(() => [attempts, errors, localStorage.getItem('sonner-ssr:inbox-row:"team2":other')]),
+          [2, persistent ? ['Error'] : [], 'keep'],
+        );
+        const left = persistent ? 1 : 0;
+        assert.equal(await page.locator('aside article').count(), left);
+        await page.reload();
+        await page.waitForFunction(() => !!window.flash);
+        assert.equal(await page.locator('aside article').count(), left);
+      },
+    );
+  }
+  await scenario('a missing card module still rejects invalid short messages', async (page) => {
+    await page.route(origin + cards, (route) => route.abort());
+    const rejected = await page.evaluate(async () => {
+      const invalid = [{ type: 'unknown' }, { title: ' ' }, { behavior: { duration: -1 } }];
+      return Promise.all(
+        invalid.map((bad, i) =>
+          toast.send({ type: 'info', id: 'invalid' + i, title: 'Notice', ...bad }).then(
+            () => false,
+            (e) => e instanceof TypeError,
+          ),
+        ),
+      );
+    });
+    assert.deepEqual(rejected, [true, true, true]);
+    assert.deepEqual(await page.evaluate(() => [toast.getHistory(), delivered]), [[], []]);
+    assert.equal(await page.locator('[data-toast-id]').count(), 0);
+  });
+  await scenario('plain fallback keeps sticky, duration and onClose without recording a card', async (page) => {
+    await page.goto(origin + '/?text');
+    await page.waitForFunction(() => !!window.flash);
+    await page.route(origin + cards, (route) => route.abort());
+    await page.evaluate(async () => {
+      window.closedIds = [];
+      const show = (id, behavior) =>
+        toast.send({ type: 'info', title: id, id, behavior }, { onClose: () => closedIds.push(id) });
+      await Promise.all([
+        show('brief', { duration: 300 }),
+        show('long', { duration: 60000 }),
+        show('sticky', { sticky: true }),
+      ]);
+    });
+    const sticky = page.locator('[data-toast-id=sticky]');
+    await sticky.waitFor();
+    await page.locator('[data-toast-id=brief]').waitFor({ state: 'detached' });
+    // Outlast the Toaster default, including when the short message expires first.
+    await page.waitForTimeout(1400);
+    assert.equal(await sticky.isVisible(), true);
+    assert.equal(await page.locator('[data-toast-id=long]').isVisible(), true);
+    await page.evaluate(() => toast.dismiss('long'));
+    await page.locator('[data-toast-id=long]').waitFor({ state: 'detached' });
+    await sticky.hover();
+    await sticky.locator('[data-close-button]').click();
+    await page.locator('[data-toast-id]').first().waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => [closedIds, delivered]), [['long', 'sticky'], []]);
+    assert.equal(await page.locator('.ssr-center > button,aside article').count(), 0);
+  });
+  for (const action of ['logout', 'replace', 'dismiss', 'fail']) {
+    await scenario('a pending fallback respects ' + action, async (page) => {
+      await page.route(origin + cards, (route) => route.abort());
+      const text = [...assets.keys()].find((path) => path.startsWith('/card-text-'));
+      assert.ok(text);
+      const requested = page.waitForRequest(origin + text);
+      const gate = Promise.withResolvers();
+      await page.route(origin + text, async (route) => {
+        await gate.promise;
+        if (action === 'fail') await route.abort();
+        else await route.continue();
+      });
+      await page.evaluate(() => {
+        window.pending = toast.send({ id: 'save', type: 'success', title: 'Private' }).then(
+          () => 'done',
+          () => 'failed',
+        );
+      });
+      await requested;
+      await page.evaluate((action) => {
+        if (action === 'logout') disconnectRealtime();
+        if (action === 'replace') toast.success('New', { id: 'save', duration: Infinity });
+        if (action === 'dismiss') toast.dismiss('save');
+      }, action);
+      gate.resolve();
+      const state = await page.evaluate(async () => [
+        await window.pending,
+        toast.getToasts().map((t) => t.title),
+        delivered,
+      ]);
+      assert.deepEqual(state, [action === 'fail' ? 'failed' : 'done', action === 'replace' ? ['New'] : [], []]);
+    });
+  }
+
   for (const change of ['remove src', 'invalid src', 'change account', 'another tab', 'local replacement']) {
     await scenario('a completed job respects sign-out after losing its source: ' + change, async (page, tab) => {
       await page.evaluate(async () => {

@@ -1,6 +1,6 @@
 'use client';
 import { logoutVersion } from './disconnect.js';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readFlashCookies } from './cookies.js';
 import { isFlash, type Adapter, type Flash } from './core.js';
 import { loadCards } from './card-loader.js';
@@ -45,6 +45,7 @@ export function createInbox() {
       dedupeMs && JSON.stringify([event.toasterId, event.type, event.title, event.description, event.metadata]);
     const duplicate = !!fingerprint && seen.has(fingerprint);
     if (!duplicate) adapter(event);
+    if (session !== logoutVersion) return;
     // A coalesced event still needs an identity so re-renders cannot resurrect it.
     seen.set(token, expiry);
     if (fingerprint && !duplicate) seen.set(fingerprint, now + dedupeMs);
@@ -61,24 +62,29 @@ export interface FlashSettings extends ReceiveOptions {
 type Cards = Record<string, NotificationJSON>;
 /** The inbox of a mounted receiver, with what it does by default. */
 function useInbox() {
-  const inbox = useRef<ReturnType<typeof createInbox> | null>(null);
+  const [inbox] = useState(createInbox);
   return (
     event: Flash,
-    { adapter, onEvent, durations, translate }: FlashSettings,
+    settings: FlashSettings,
     dedupeMs: ReceiverProps['dedupeMs'],
     documents: Cards = {},
     ...identity: [token: string, verifiedAt: number]
   ) => {
-    inbox.current ??= createInbox();
     const card = Object.hasOwn(documents, event.id) ? documents[event.id] : undefined;
+    const session = logoutVersion;
     const show = (event: Flash) => {
-      const session = logoutVersion;
-      deliver(event, { durations, translate }, card);
+      deliver(event, settings, card);
       // The history may mount in the same commit, after this receiver. By then it listens.
       queueMicrotask(() => session === logoutVersion && emit('delivered', outline(event, card)));
     };
     const ms = typeof dedupeMs === 'function' ? dedupeMs(event) : (dedupeMs ?? (wantsGrouping(event, card) ? 800 : 0));
-    inbox.current(event, adapter ?? show, { dedupeMs: ms, ...(onEvent && { onEvent }) }, ...identity);
+    if (session === logoutVersion)
+      inbox(
+        event,
+        settings.adapter ?? show,
+        { dedupeMs: ms, ...(settings.onEvent && { onEvent: settings.onEvent }) },
+        ...identity,
+      );
   };
 }
 /** Show the message that a form action returned. */
@@ -114,7 +120,7 @@ export function useReceiver({ deliveries, documents, secure = true, dedupeMs, ..
   useEffect(() => {
     if (secure && window.isSecureContext === false && !explained) {
       explained = true;
-      console.warn('sonner-ssr: the messages of the server need HTTPS. Over HTTP a browser refuses their cookies.');
+      console.warn('sonner-ssr: secure cookies need HTTPS.');
     }
     // The page uses templates, so a card may come at any moment. Its code is ready before.
     if (documents) loadCards().catch(() => {});

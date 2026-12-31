@@ -5,7 +5,7 @@ import { Felt, inUse, Reading } from './renderer.js';
 import { findToast } from './toast-store.js';
 import { say as inWords } from './labels.js';
 import { onScrollbar } from './scrollbar.js';
-import { paths, safeUrl, execute, ink, shapes, tall } from './primitives.mjs';
+import { paths, execute, ink, shapes, tall } from './primitives.mjs';
 export const actionIcon = (key) =>
   h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: paths[key] }));
 export function statusIcon(type) {
@@ -55,7 +55,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
   // An update gets its own reading time, even inside the same state.
   const time = event.duration ?? 4000;
   if (memory.shown?.event !== event) memory.shown = { event, left: time, count: (memory.shown?.count ?? 0) + 1 };
-  const fold = (quick.layout ?? 'expandable') === 'expandable',
+  const fold = quick.layout === 'expandable',
     paused =
       away || holding || hover || focus || busy || reading || details || (fold && expanded && quick.pause !== false);
   useEffect(() => {
@@ -85,7 +85,6 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       };
     memory.look = check;
     if (felt) felt.look = check;
-    if (!memory.render && !preview && quick.vibrate) navigator.vibrate?.(25);
     memory.render = render;
     render(memory.view);
     const bar = root.current?.querySelector('.qa-progress');
@@ -172,7 +171,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       say({ busy: false });
     }
   }
-  const buttons = (items, layout = quick.layout, labels = quick.labels) =>
+  const buttons = (items, layout = quick.layout, labels) =>
     h(
       'div',
       { className: 'qa-buttons qa-' + layout },
@@ -198,19 +197,18 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
             },
             onClick: () => void run(a),
           },
-          a.icon !== 'none' && h('span', { 'aria-hidden': true }, renderIcon?.(a.icon) ?? actionIcon(a.icon || a.type)),
+          a.icon !== 'none' && h('span', { 'aria-hidden': true }, renderIcon(a.icon) ?? actionIcon(a.icon || a.type)),
           // Without an icon there is nothing else to see.
           (labels !== false || a.icon === 'none') && a.label,
         ),
       ),
     );
-  const image = safeUrl(quick.image);
-  const more = renderExpanded ? renderExpanded(buttons) : !renderBody && !!quick.actions.length && buttons(quick.actions);
+  const more = renderExpanded(buttons);
   return h(
     'div',
     {
       ref: root,
-      className: 'qa-card qa-' + (quick.layout ?? 'expandable') + (quick.gestures ? ' qa-touch' : '') + (long ? ' qa-long' : ''),
+      className: 'qa-card qa-' + quick.layout + (quick.gestures ? ' qa-touch' : '') + (long ? ' qa-long' : ''),
       onPointerDown: begin,
       onPointerMove: move,
       onPointerUp: finish,
@@ -246,16 +244,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
           if (fold && !used && !dragged && !e.target.closest('button,details')) setExpanded(!expanded);
         },
       },
-      image &&
-        h('img', { src: image, alt: '', referrerPolicy: 'no-referrer', className: quick.avatar ? 'qa-avatar' : '' }),
-      renderBody
-        ? renderBody(buttons)
-        : h(
-            'div',
-            { className: 'qa-text' },
-            h('strong', null, event.title),
-            event.description && h('small', null, event.description),
-          ),
+      renderBody(buttons),
       fold &&
         h(
           'button',

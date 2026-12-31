@@ -38,7 +38,7 @@ import { createPortal } from 'react-dom';
 import { adopt } from './adopt.js';
 import css from './renderer-css.js';
 // Do not import client.ts here. The receiver would reach the first download of every application.
-import { loadCards, setDefaults, type Appearance } from './card-loader.js';
+import { loadCards, withinLimit, setDefaults, type Appearance } from './card-loader.js';
 import { failed } from './outcome.js';
 import type { MessageInput, NotificationJSON } from './json.js';
 import type { RealtimeOption } from './realtime-stream.js';
@@ -251,8 +251,14 @@ function promise<T>(
   runs.set(id, release);
   signal?.addEventListener('abort', release);
   if (loading != null) {
-    send('loading')(loading, { ...opts, id, description: typeof description === 'function' ? undefined : description });
-    spinner = findToast(id);
+    // A subscriber can abort or replace this operation synchronously during publication.
+    send('loading', (item) => {
+      spinner = item;
+    })(loading, {
+      ...opts,
+      id,
+      description: typeof description === 'function' ? undefined : description,
+    });
   }
   if (signal?.aborted) release(true);
   async function finish<V>(kind: 'success' | 'error', message: Message<V>, value: V) {
@@ -314,16 +320,21 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
     // Reserve the ID before loading the first card. A late promise must not cancel this request.
     const turn = { spinner: inherit(id) };
     pending.set(id, turn);
-    const cards = await loadCards().catch((error) => ({
-      sendCard() {
-        if ('title' in card) return send(card.type)(card.title, { id, description: card.description });
-        throw error;
-      },
-    }));
+    // Recheck ownership on both outcomes. A failed download can outlive a dismissal or a new login.
+    const cards = await loadCards()
+      .catch((error) => {
+        if (!('title' in card)) throw error;
+        return withinLimit(import('./card-text.js'));
+      })
+      .catch((error) => ({
+        sendCard() {
+          throw error;
+        },
+      }));
     if (pending.get(id) !== turn) return id;
     pending.delete(id);
     try {
-      return cards.sendCard(card, options);
+      return cards.sendCard(card, options, id, send);
     } catch (error) {
       if (turn.spinner) expire(turn.spinner);
       throw error;
@@ -527,8 +538,6 @@ function Notice({
     const { felt, version } = item;
     if (felt.time?.version !== version || felt.time.ms !== ms) felt.time = { version, ms, left: ms };
     const time = felt.time;
-    for (const a of (node.getAnimations?.({ subtree: true }) ?? []) as Running[])
-      if (a.animationName === 'demo-progress') a.currentTime = ms - time.left;
     let start = 0,
       timer: number | undefined;
     function stop() {
