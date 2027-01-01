@@ -12,6 +12,7 @@ import {
 import { sendCard as sendText } from './card-text.js';
 import { named, send as publish } from './toast-store.js';
 import { cancelledQueue, keptQueue, queueClaims, watchLogout } from './disconnect.js';
+import { deliveryReceipts } from './queue-receipts.js';
 import { counters } from './queue-counters.js';
 import { uid } from './uid.js';
 import type { payload } from './channels.js';
@@ -318,7 +319,21 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     return task;
   }
   async function drain(urgent: boolean, only: Entry | undefined, manual: boolean, nested: boolean) {
-    if (disposed || !navigator.onLine) return;
+    if (disposed || !navigator.onLine || !pending.size) return;
+    const ledger = navigator.locks ? deliveryReceipts(key) : undefined;
+    try {
+      await deliverPending(urgent, only, manual, nested, ledger?.access);
+    } finally {
+      ledger?.close();
+    }
+  }
+  async function deliverPending(
+    urgent: boolean,
+    only: Entry | undefined,
+    manual: boolean,
+    nested: boolean,
+    receipts?: ReturnType<typeof deliveryReceipts>['access'],
+  ) {
     if (parts) {
       try {
         parts.merge(pending);
@@ -339,7 +354,6 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       const send = async () => {
         if (disposed || showing.has(entry) || pending.get(id) !== entry || (!manual && waiting(entry))) return;
         if (manual) cancel(entry);
-        const now = Date.now();
         // The message is part of the digest. Two different ones in a row are both news.
         const message = JSON.stringify([id, entry.doc]);
         // Only short-lived digests and timestamps are shared between tabs.
@@ -373,6 +387,13 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           return false;
         };
         if (superseded()) return remove(id, entry);
+        if (hash && receipts) {
+          const committed = await receipts();
+          if (disposed || pending.get(id) !== entry || paused()) return;
+          if (superseded()) return remove(id, entry);
+          if (committed) claims = { ...claims, ...committed };
+        }
+        const now = Date.now();
         // Compare the enqueue time so a background tab cannot replay an already delivered message.
         const at = claims[token];
         // Sent again by this same tab, an urgent one is another event, such as a second failed payment.
@@ -445,6 +466,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         if (hash)
           try {
             localStorage.setItem(key, JSON.stringify(claims));
+            await receipts?.(claims);
           } catch {}
       };
       try {

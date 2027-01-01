@@ -116,29 +116,94 @@ for (const count of [2, 4, 6]) {
       ];
     }, count);
   });
-  test('parallel flush ' + count, [1, 0], async (p, tab) => {
+  // Reuse the same pages so each engine exercises its storage snapshots and
+  // its release of the delivery lock over consecutive, distinct revisions.
+  const messages = Array.from({ length: 20 }, (_, i) => 'Delivery ' + i);
+  test('parallel flush ' + count, [messages, 0], async (p, tab) => {
     const pages = [p, ...(await Promise.all(Array.from({ length: count - 1 }, tab)))];
-    await p.evaluate(() => {
-      const q = createQueue(opts);
-      q.send(short('x', 'One'));
-      q.dispose();
-    });
-    await Promise.all(
-      pages.map((pg) =>
-        pg.evaluate(() => {
-          window.q = createQueue({ ...opts, deliver: (d) => log.push(d.content[0].text) });
-        }),
-      ),
-    );
-    const results = await Promise.all(
-      pages.map((pg) =>
-        pg.evaluate(async () => {
-          await q.flush();
-          q.dispose();
-          return log;
-        }),
-      ),
-    );
-    return [results.flat().length, await p.evaluate(() => pending())];
+    const deliveries = [];
+    for (const title of messages) {
+      await p.evaluate((title) => {
+        const q = createQueue(opts);
+        q.send(short('x', title));
+        q.dispose();
+      }, title);
+      await Promise.all(
+        pages.map((pg) =>
+          pg.evaluate(() => {
+            window.q = createQueue({ ...opts, deliver: (d) => log.push(d.content[0].text) });
+          }),
+        ),
+      );
+      const results = await Promise.all(
+        pages.map((pg) =>
+          pg.evaluate(async () => {
+            await q.flush();
+            q.dispose();
+            return log.splice(0);
+          }),
+        ),
+      );
+      deliveries.push(...results.flat());
+    }
+    return [deliveries, await p.evaluate(() => pending())];
   });
+}
+
+// Two recipients of the same push can also be using in-memory queues.
+for (const persist of [false, true]) {
+  test(
+    'parallel push ' + persist,
+    Array.from({ length: 12 }, (_, i) => 'Push ' + i),
+    async (p, tab) => {
+      const pages = [p, await tab()];
+      await Promise.all(
+        pages.map((page) =>
+          page.evaluate((persist) => {
+            window.q = createQueue({ ...opts, persist, deliver: (d) => log.push(d.content.at(-1).text) });
+          }, persist),
+        ),
+      );
+      const result = [];
+      for (let i = 0; i < 12; i++) {
+        await Promise.all(pages.map((page) => page.evaluate((i) => q.send(short('id', 'Push ' + i)), i)));
+        const delivered = await Promise.all(
+          pages.map((page) =>
+            page.evaluate(async () => {
+              await q.flush();
+              return log.splice(0);
+            }),
+          ),
+        );
+        result.push(...delivered.flat());
+      }
+      await Promise.all(pages.map((page) => page.evaluate(() => q.dispose())));
+      return result;
+    },
+  );
+}
+
+for (const blocked of [true, false]) {
+  test('session-receipts-' + blocked, ['One', 'One'], (p) =>
+    p.evaluate(async (blocked) => {
+      if (blocked)
+        Object.defineProperty(window, 'indexedDB', {
+          get() {
+            throw Error('denied');
+          },
+        });
+      const make = () => createQueue({ ...opts, deliver: (d) => log.push(d.content[0].text) });
+      const send = async () => {
+        const queue = make();
+        queue.send(short('x', 'One'));
+        await queue.flush();
+        queue.dispose();
+      };
+      await send();
+      await send();
+      disconnectRealtime();
+      await send();
+      return log;
+    }, blocked),
+  );
 }

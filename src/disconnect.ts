@@ -71,6 +71,9 @@ export function watchLogout(clear: () => void) {
  */
 export function disconnectRealtime() {
   leave();
+  try {
+    indexedDB.deleteDatabase(queueClaims);
+  } catch {}
   // Storage also reaches a standalone Web Component. Use the channel when storage is unavailable.
   try {
     // A previous page may have stopped before removing the signal. Writing
