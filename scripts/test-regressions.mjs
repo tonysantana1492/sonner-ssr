@@ -190,6 +190,7 @@ const buttonFocusCase =
 const dragCase = 'a slow drag does not open a card';
 const hoverCase = 'reading one card holds the whole stack';
 const holdCase = 'keyboard focus or a finger on one card holds its neighbors';
+const flickCase = 'a flick or a short drag towards the edge closes a toast, with a finger or a mouse';
 const tests = {
   async 'a pressed button dims inside its own shape, without the square of the browser'(page) {
     const look = (el) => {
@@ -2304,15 +2305,17 @@ const tests = {
       wide: [480, 24],
     });
   },
-  async 'a flick or a short drag towards the edge closes a toast, with a finger or a mouse'(page) {
+  async [flickCase](page) {
+    await page.bringToFront();
     const drag = async (position, x, y, wait = 0) => {
       await page.evaluate(async (position) => {
-        render(h(Toaster, { position }));
-        await sleep(50);
+        await new Promise((ready) => render(h(AfterMount, { ready }, h(Toaster, { position }))));
         toast('Drag me', { duration: Infinity });
-        await sleep(600);
       }, position);
-      const box = await page.locator('[data-sonner-toast]').boundingBox();
+      const target = page.locator('[data-sonner-toast]');
+      // Wait for a stable hit target before timing the real mouse gesture.
+      await target.hover({ trial: true });
+      const box = await target.boundingBox();
       await page.mouse.move(box.x + 120, box.y + box.height / 2);
       await page.mouse.down();
       // A flick needs just one move. Avoid an extra browser round trip while the pointer is down.
@@ -2322,6 +2325,8 @@ const tests = {
         if (wait) await page.waitForTimeout(wait);
       }
       await page.mouse.up();
+      // The store changes on pointerup. React may commit the inert flag one frame later.
+      await page.waitForFunction(() => cards().length === toast.getToasts().length);
       const left = await page.evaluate(() => cards().length);
       await page.evaluate(() => toast.dismiss());
       await page.reload();
@@ -5245,7 +5250,7 @@ try {
   };
   // Other contexts can steal focus or delay pointer input past a short toast expiry in Firefox.
   if (name === 'firefox') {
-    for (const test of [focusCase, buttonFocusCase, dragCase, hoverCase, holdCase]) {
+    for (const test of [focusCase, buttonFocusCase, dragCase, hoverCase, holdCase, flickCase]) {
       const focus = queue.findIndex(([title]) => title === test);
       if (focus >= 0) await runCases(queue.splice(focus, 1));
     }
