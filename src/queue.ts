@@ -18,7 +18,7 @@ import type { payload } from './channels.js';
 /** A channel of createNotifier that only adds the message to the history of the page. */
 export const inboxChannel = ({ notification, title, body }: ReturnType<typeof payload>) =>
   emit('delivered', createFlash(notification.type, title, body ? { description: body } : {}));
-type Entry = { queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
+type Entry = { startedAt: number; queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
 export interface QueueSettings {
   /** Keeps apart the messages of each account. Tabs with the same scope show a message once. */
   scope: string;
@@ -79,6 +79,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
   const key = queueClaims + scope;
+  let wakeAt = 0;
   let timer: number | undefined,
     disposed = false;
   let claims: Record<string, number> = {};
@@ -218,7 +219,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     for (const error of errors) onError?.(error);
   }
   function decode(raw: string, marker: string | null): Entry {
-    const { doc, queuedAt, count, critical, revision } = JSON.parse(raw);
+    const { doc, queuedAt, startedAt, count, critical, revision } = JSON.parse(raw);
     if (
       (marker && marker === (revision ?? String(queuedAt))) ||
       !Number.isSafeInteger(queuedAt) ||
@@ -229,7 +230,13 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       typeof critical !== 'boolean'
     )
       throw TypeError('Invalid or expired entry');
-    return { queuedAt, count, critical, doc: parseNotification(doc) };
+    return {
+      startedAt: Number.isSafeInteger(startedAt) && startedAt <= queuedAt ? startedAt : queuedAt,
+      queuedAt,
+      count,
+      critical,
+      doc: parseNotification(doc),
+    };
   }
   function recover(id: string, raw: string, marker: string | null) {
     try {
@@ -243,8 +250,11 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   // window queues its next message. Never inherit an obsolete count or priority.
   function groupBeforeSend(id: string, entry?: Entry) {
     const before = storedEntries.get(id);
-    if (!before) return entry;
+    // A peer can create the group after our initial scan. Keep a local-only
+    // entry if persistence failed, even when the storage still has an older copy.
+    if (!persist || (!before && entry) || unread?.has(prefix + id)) return entry;
     try {
+      if (!before && !(prefix + id in localStorage)) return;
       const raw = localStorage.getItem(prefix + id);
       if (!raw) return;
       const marker = localStorage.getItem(cancelled + id);
@@ -257,12 +267,20 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     }
   }
   if (persist) restore();
-  function schedule() {
-    if (timer === undefined && !disposed)
-      timer = window.setTimeout(() => {
+  function wake(deadline: number) {
+    if (disposed || (timer !== undefined && wakeAt <= deadline)) return;
+    clearTimeout(timer);
+    wakeAt = deadline;
+    timer = window.setTimeout(
+      () => {
         timer = undefined;
         void run();
-      }, delay);
+      },
+      Math.max(0, deadline - Date.now()),
+    );
+  }
+  function schedule() {
+    wake(Date.now() + delay);
   }
   // An explicit flush may also retry exhausted entries.
   const flush = () => {
@@ -287,6 +305,11 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       if ((only && only !== entry) || showing.has(entry) || (!manual && waiting(entry))) continue;
       // The others keep waiting for the rest of their group.
       if (!entry.critical && (urgent || deferred())) continue;
+      // A wake-up for another group must not shorten this group's first window.
+      if (!entry.critical && !manual && !only && entry.startedAt + delay > Date.now()) {
+        wake(entry.startedAt + delay);
+        continue;
+      }
       const send = async () => {
         if (disposed || showing.has(entry) || pending.get(id) !== entry || (!manual && waiting(entry))) return;
         if (manual) cancel(entry);
@@ -446,10 +469,15 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       const previous = pending.get(id);
       const existing = groupBeforeSend(id, previous);
       if (current !== generation) return;
+      const queuedAt = Date.now();
+      const groupEntry = existing && !showing.has(existing) ? existing : undefined;
+      // Two already-open tabs may receive the very same push independently.
+      const duplicate = !previous && groupEntry && JSON.stringify(groupEntry.doc) === JSON.stringify(doc);
       const entry = {
-        queuedAt: Date.now(),
+        startedAt: groupEntry?.startedAt ?? queuedAt,
+        queuedAt,
         doc,
-        count: existing && !showing.has(existing) ? existing.count + 1 : 1,
+        count: groupEntry ? groupEntry.count + (duplicate ? 0 : 1) : 1,
         critical: critical || !!existing?.critical,
       };
       if (previous) cancel(previous);
@@ -460,7 +488,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       }
       trim();
       if (critical) return run(true, entry);
-      schedule();
+      wake(entry.startedAt + delay);
     },
     flush,
     clear,
