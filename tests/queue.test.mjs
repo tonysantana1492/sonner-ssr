@@ -406,3 +406,35 @@ test('parallel counters cannot cross a group or session boundary', async (t) => 
     false,
   );
 });
+
+test('a replacement does not inherit urgency or counts from a cancelled revision', async (t) => {
+  const { create, localStorage: store, navigator, document } = page(t);
+  const shown = [];
+  const options = {
+    scope: 'cancel',
+    persist: true,
+    delay: 60000,
+    deliver: (doc) => shown.push(words(doc)),
+  };
+  const first = create(options);
+  const second = create(options);
+  navigator.onLine = false;
+  await first.send(card('Urgent'), { group: 'one', critical: true });
+  globalThis.localStorage = new Proxy(store, {
+    get(target, key) {
+      if (key === 'getItem') throw Error('read interrupted');
+      return target[key];
+    },
+  });
+  first.clear();
+  globalThis.localStorage = store;
+  second.send(card('Ordinary'), { group: 'one' });
+  navigator.onLine = true;
+  document.hidden = true;
+  await second.flush();
+  assert.deepEqual(shown, []);
+  document.hidden = false;
+  await second.flush();
+  assert.deepEqual(shown, ['Ordinary']);
+  assert.equal(Object.keys(store).some((key) => key.startsWith('sonner-ssr:counter:')), false);
+});

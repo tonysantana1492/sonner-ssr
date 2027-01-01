@@ -271,7 +271,12 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       const raw = localStorage.getItem(prefix + id);
       if (!raw) return;
       const marker = localStorage.getItem(cancelled + id);
-      if (marker === revision(raw)) return;
+      if (marker === revision(raw)) {
+        // A failed removal left the cancelled row and its counters behind.
+        // Retire those contributions before a replacement starts at one.
+        parts?.clear(id);
+        return;
+      }
       if (raw === before) return entry;
       return decode(raw, marker);
     } catch (error) {
