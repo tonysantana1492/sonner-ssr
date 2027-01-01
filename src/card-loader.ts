@@ -15,16 +15,13 @@ export function withinLimit<T>(request: Promise<T>): Promise<T> {
 }
 /** One shared import. A failure is forgotten, so the next card tries again. */
 export function loadCards(): Promise<Cards> {
-  loading ??= withinLimit(
-    import('./cards.js').then((cards) => {
-      loadedCards = cards;
-      return cards;
-    }),
-  ).catch((error) => {
-    loading = undefined;
-    emit('diagnostic', 'Card code did not load');
-    throw error;
-  });
+  loading ??= withinLimit(import('./cards.js'))
+    .then((cards) => (loadedCards = cards))
+    .catch((error) => {
+      loading = undefined;
+      emit('diagnostic', 'Card code did not load');
+      throw error;
+    });
   return loading;
 }
 export type Appearance = NonNullable<NotificationJSON['appearance']>;

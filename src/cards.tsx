@@ -230,7 +230,10 @@ function place({ position, mobile, theme, limit }: Appearance) {
   };
 }
 export function showCard(input: unknown, options: CardOptions = {}) {
-  let doc = composeNotification(input);
+  return renderCard(composeNotification(input), options);
+}
+function renderCard(doc: NotificationJSON, options: CardOptions) {
+  const behavior = doc.behavior;
   const base = options.event ?? asFlash(doc),
     defaults = defaultsFor(base.toasterId) ?? {},
     appearance = doc.appearance ?? defaults.appearance;
@@ -240,7 +243,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
   const event = {
       ...base,
       duration:
-        doc.behavior?.duration ??
+        behavior?.duration ??
         base.duration ??
         // As in the renderer, 0 is the same as nothing.
         (options.durations?.[doc.type] ||
@@ -250,7 +253,7 @@ export function showCard(input: unknown, options: CardOptions = {}) {
           4000),
     },
     // An update keeps the focus and the open section, unless it asks for another start.
-    instance = options.instanceKey ?? event.id + ':' + !!doc.behavior?.startExpanded;
+    instance = options.instanceKey ?? event.id + ':' + !!behavior?.startExpanded;
   let expired = false;
   return send(themed && options.running && doc.type === 'info' ? 'loading' : doc.type)(
     <Carry
@@ -274,14 +277,14 @@ export function showCard(input: unknown, options: CardOptions = {}) {
       // A card that brings its design keeps it, also where the Toaster leaves the design of toasts to the page.
       ...(themed ? { className: 'ssr-themed' } : { ...view(doc), unstyled: false }),
       id: event.id,
-      ...(event.toasterId && { toasterId: event.toasterId }),
+      toasterId: event.toasterId,
       replace: true,
-      card: doc.behavior?.gestures === false ? 'still' : true,
+      card: behavior?.gestures === false ? 'still' : true,
       hapticKey: notificationTitle(doc),
-      ...(doc.behavior?.vibrate !== undefined && { haptics: doc.behavior.vibrate }),
+      haptics: behavior?.vibrate,
       onDismiss: () => expired || options.onClose?.(),
-      ...(doc.behavior?.closeButton !== undefined && { closeButton: doc.behavior.closeButton }),
-      ...(!(themed && !pictured(doc.content)) && { icon: null }),
+      closeButton: behavior?.closeButton,
+      icon: themed && !pictured(doc.content) ? undefined : null,
       duration: Infinity,
       ...(appearance && { place: () => place(appearance) }),
     },
@@ -299,13 +302,13 @@ export function receiveCard(event: Flash, message: MessageInput, durations?: Dur
     console.warn('Sonner SSR:', error);
   }
 }
+export { composeNotification };
 /** What toast.send does. The history of the page learns about the card. */
-export function sendCard(input: unknown, options?: Pick<CardOptions, 'onClose'>) {
-  const doc = composeNotification(input);
+export function sendCard(doc: NotificationJSON, options?: Pick<CardOptions, 'onClose'>) {
   const event = asFlash(doc);
   // A synchronous toast subscriber may sign out while showCard publishes.
   const session = logoutVersion;
-  const id = showCard(doc, { ...options, event });
+  const id = renderCard(doc, { ...options, event });
   if (session === logoutVersion) emit('delivered', event);
   return id;
 }

@@ -48,6 +48,8 @@ toast('Message deleted', {
 
 Both buttons close the toast. Call `event.preventDefault()` in `onClick` to leave it open.
 
+A call to `toast.send` validates its own message even when another call replaces or dismisses the same ID while the card module loads. A malformed message rejects its promise. A valid superseded message resolves without overwriting the newer toast. This also applies to the plain text fallback for short messages.
+
 ### Follow a promise
 
 ```tsx

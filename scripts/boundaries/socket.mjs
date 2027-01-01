@@ -1,4 +1,4 @@
-import { test } from './browser.mjs';
+import { test, intercept } from './browser.mjs';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
 const require = createRequire(import.meta.url);
@@ -183,3 +183,46 @@ export function closeSockets() {
   for (const s of server.clients) s.terminate();
   server.close();
 }
+
+// A history resize must preserve a card still loading from a real socket.
+for (const q of ['?ram', '?persist'])
+  for (const mode of ['shrink', 'grow', 'unchanged', 'logout']) {
+    const target = mode === 'logout' ? [] : ['Finished'];
+    test(
+      'socket-center-' + mode + q,
+      [target, target],
+      async (p) => {
+        const conn = once(server, 'connection');
+        await p.evaluate(async (url) => {
+          const { connectSocket } = await live();
+          window.ws = new WebSocket(url);
+          window.stop = connectSocket(ws, { onError: (e) => log.push(e.message) });
+        }, url);
+        const [socket] = await conn;
+        const g = await intercept(p);
+        socket.send(
+          JSON.stringify({
+            id: 'pay',
+            seq: 3,
+            sentAt: 300,
+            state: 'done',
+            done: true,
+            notification: { version: 1, type: 'info', content: [{ kind: 'title', text: 'Finished' }] },
+          }),
+        );
+        await g.requested;
+        if (mode === 'shrink' || mode === 'grow') await p.evaluate((n) => resize(n), mode === 'grow' ? 80 : 2);
+        if (mode === 'logout') await p.evaluate(() => disconnectRealtime());
+        await p.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(1)))),
+        );
+        const res = p.waitForResponse((r) => r.url().includes('/cards-'));
+        g.done(true);
+        await (await res).finished();
+        if (mode !== 'logout') await p.waitForFunction(() => historyRows().length === 1);
+        else await p.waitForTimeout(200);
+        return p.evaluate(() => [rows(), historyRows().map((t) => t.replace(/^● /, ''))]);
+      },
+      q,
+    );
+  }

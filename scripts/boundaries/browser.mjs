@@ -40,7 +40,7 @@ function App(){
  const [limit,resize]=useState(40);
 
  useEffect(()=>{
-   const stop=mountInbox(document.querySelector('aside'),undefined,{scope:'project',onOpen:item=>log.push(item.title),onError:e=>log.push(e.message)});
+   const stop=mountInbox(document.querySelector('aside'),undefined,{scope:'project',onOpen:item=>log.push(item.title),onError:e=>window.onInboxError?window.onInboxError(e):log.push(e.message)});
    Object.assign(window,{toast,createQueue,disconnectRealtime,clearInbox,notifyInbox,note,short,rich,rows,historyRows,storeRows,pending,plain,opts,pause,gate,resize,ready:true});
    return stop;
  },[]);
@@ -94,6 +94,18 @@ export async function intercept(p) {
     else await r.abort();
   });
   return { requested, done };
+}
+export async function peer(p) {
+  const [other] = await Promise.all([
+    p.waitForEvent('popup'),
+    p.evaluate(() => {
+      window.other = open('/', '_blank');
+    }),
+  ]);
+  await other.waitForFunction(() => window.ready);
+  await p.waitForFunction(() => other.ready);
+  await p.bringToFront();
+  return other;
 }
 export async function iframe(p) {
   await p.evaluate(() => {

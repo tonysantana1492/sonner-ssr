@@ -74,17 +74,22 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
     set([]);
   }, [pending]);
   const key = storageKey ? kept + storageKey : null;
+  // Resizing a view must not cancel a pending import or replay a saved snapshot.
+  const capacity = useRef(max);
+  useLayoutEffect(() => {
+    capacity.current = max;
+    set((list) => (list.length > max ? list.slice(0, max) : list));
+  }, [max]);
   useEffect(() => {
     if (key)
       try {
         const saved = JSON.parse(sessionStorage.getItem(key) ?? '[]');
         if (Array.isArray(saved))
-          set(saved.filter((x) => typeof x?.read === 'boolean' && listable(x.event)).slice(0, max));
+          set(saved.filter((x) => typeof x?.read === 'boolean' && listable(x.event)).slice(0, capacity.current));
       } catch {}
-    else set((entries) => (entries.length > max ? entries.slice(0, max) : entries));
     readySet(true);
     function add(event: Flash, frame?: Partial<Entry>) {
-      if (listable(event)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));
+      if (listable(event)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, capacity.current));
     }
     // A removal or a new local delivery can arrive before asFlash is available.
     const deliver = (e: Event) => {
@@ -126,7 +131,7 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
       window.removeEventListener('sonner-ssr:delivered', deliver);
       window.removeEventListener('sonner-ssr:frame', receive);
     };
-  }, [key, max, clear, pending]);
+  }, [key, clear, pending]);
   useEffect(() => {
     if (key && ready)
       try {

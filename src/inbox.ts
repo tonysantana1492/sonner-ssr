@@ -322,6 +322,21 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   function mark(id: string, read: boolean) {
     change((list) => list.map((i) => (i.id === id ? { ...i, read } : i)));
   }
+  // Another view can finish and close before its storage event. Check the
+  // persisted row for both replacements and removals. An error handler can
+  // synchronously clear the inbox, unmount it or sign out during this read.
+  let generation = 0;
+  function reconcile(id: string) {
+    if (!config.persist) return true;
+    const current = generation;
+    const name = key(id);
+    try {
+      if (localStorage.getItem(name) !== (stored.get(id) ?? null)) load(true, new Set([name]));
+    } catch (error) {
+      onError?.(error);
+    }
+    return current === generation && !controller.signal.aborted;
+  }
   function add(x: Notice, event: Event) {
     const entry = {
       id: x.id,
@@ -336,8 +351,9 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       ...(x.sentAt !== undefined && { sentAt: x.sentAt }),
       read: false,
     };
-    const old = items.find((i) => i.id === entry.id);
     if (!valid(entry)) return;
+    if (entry.seq > 0 && !reconcile(entry.id)) return;
+    const old = items.find((i) => i.id === entry.id);
     const first = !heard.has(entry.id);
     if (old && entry.seq > 0 && stale(old, entry.seq, entry.sentAt)) {
       // Only an exact replay confirms that a restored task is still active.
@@ -424,6 +440,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
         event,
       );
     else {
+      if (!reconcile(f.id)) return;
       const old = items.find((item) => item.id === f.id);
       if (!old?.seq || stale(old, f.seq, f.sentAt)) return;
       items = items.filter((i) => i.id !== f.id);
@@ -447,6 +464,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     }
   }
   function forget() {
+    generation++;
     cancelBatch();
     positions.clear();
     clearTimeout(timer);

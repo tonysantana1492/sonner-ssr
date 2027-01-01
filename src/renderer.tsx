@@ -324,23 +324,21 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
     // Reserve the ID before loading the first card. A late promise must not cancel this request.
     const turn = { spinner: inherit(id) };
     pending.set(id, turn);
-    // Recheck ownership on both outcomes. A failed download can outlive a dismissal or a new login.
-    const cards = await loadCards()
-      .catch((error) => {
+    try {
+      const cards = await loadCards().catch((error) => {
         if (!('title' in card)) throw error;
         return withinLimit(import('./card-text.js'));
-      })
-      .catch((error) => ({
-        sendCard() {
-          throw error;
-        },
-      }));
-    if (pending.get(id) !== turn) return id;
-    pending.delete(id);
-    try {
-      return cards.sendCard(card, options, id, send);
+      });
+      // The promise reports validation errors even if the ID changed hands.
+      const doc = cards.composeNotification(card);
+      if (pending.get(id) !== turn) return id;
+      pending.delete(id);
+      return cards.sendCard(doc, options, id, send);
     } catch (error) {
-      if (turn.spinner) expire(turn.spinner);
+      if (pending.get(id) === turn) {
+        pending.delete(id);
+        if (turn.spinner) expire(turn.spinner);
+      }
       throw error;
     }
   },
