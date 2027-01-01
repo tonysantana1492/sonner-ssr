@@ -325,10 +325,9 @@ export const toast = /* @__PURE__ */ Object.assign(/* @__PURE__ */ send('message
     const turn = { spinner: inherit(id) };
     pending.set(id, turn);
     try {
-      const cards = await loadCards().catch((error) => {
-        if (!('title' in card)) throw error;
-        return withinLimit(import('./card-text.js'));
-      });
+      const cards = await ('title' in card
+        ? loadCards().catch(() => withinLimit(import('./card-text.js')))
+        : loadCards());
       // The promise reports validation errors even if the ID changed hands.
       const doc = cards.composeNotification(card);
       if (pending.get(id) !== turn) return id;
@@ -959,8 +958,10 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
               item.felt.quiet = item.felt.said;
               if (item.felt.card) item.felt.card.shown = undefined;
             }
-          // Following a dialog mounts every card again. Its entrance goes on from where it was.
-          const now = performance.now();
+          // CSS starts transitions on the document timeline. A busy frame can
+          // leave that clock behind performance.now() until the next paint.
+          // Use the same clock before and after a dialog remount.
+          const now = Number(document.timeline.currentTime);
           drawn.forEach((item, i) => {
             item.felt.shown ??= now;
             if (visible.includes(item)) item.felt.said = item.version;

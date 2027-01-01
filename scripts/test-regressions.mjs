@@ -179,7 +179,10 @@ const server = createServer((req, res) => {
   };
   res.write('retry: 100\n');
   res.write('data: ' + JSON.stringify({ id: 'j', seq: n, state: 'a', sentAt: 1, done: false, notification }) + '\n\n');
-  if (n === 1) res.end();
+  if (n === 1) {
+    if (req.url === '/job/react' || req.url === '/job/web') server.once('drop-streams', () => res.end());
+    else res.end();
+  }
 }).listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port + '/';
@@ -1367,14 +1370,24 @@ const tests = {
     assert.deepEqual(text, ['retry']);
   },
   async 'a stream survives a 502'(page) {
-    const values = await page.evaluate(async () => {
+    await page.evaluate(() => {
       render(h('div', null, h(GlassToaster), h(LiveNotifications, { url: '/job/react' })));
       const el = host();
       el.src = '/job/web';
-      await sleep(3000);
-      return [document, el.shadowRoot].map((root) => root.querySelector('progress')?.value);
+      window.progressValues = () => [document, el.shadowRoot].map((root) => root.querySelector('progress')?.value);
     });
-    assert.deepEqual(values, [90, 90]);
+    // Drop both connections only after the first event reached both views.
+    const expectProgress = async (value) => {
+      const values = await page.evaluate(async (target) => {
+        await until(() => progressValues().every((v) => v === target), 10000);
+        return progressValues();
+      }, value);
+      assert.deepEqual(values, [value, value]);
+    };
+    await expectProgress(38);
+    server.emit('drop-streams');
+    await expectProgress(90);
+    assert.deepEqual([requests.get('/job/react'), requests.get('/job/web')], [3, 3]);
   },
   async 'the queue delivers different messages of one group and protects critical ones'(page) {
     const got = await page.evaluate(async () => {
@@ -1453,20 +1466,23 @@ const tests = {
   },
   async 'page changes do not search the whole document, and dialogs still take the toasts'(page) {
     const state = await page.evaluate(async () => {
-      render(h(GlassToaster));
-      await sleep(100);
       let searches = 0;
       const query = Document.prototype.querySelectorAll;
       Document.prototype.querySelectorAll = function (s) {
         if (s.includes('dialog')) searches++;
         return query.call(this, s);
       };
+      render(h(GlassToaster));
+      // The initial scan is required. Measure unrelated changes only after mount.
+      if (!(await until(() => searches && document.querySelector('ol')))) throw Error('Missing initial scan');
+      searches = 0;
       for (let i = 0; i < 200; i++) {
         document.querySelector('#x').append(document.createElement('i'));
         await null;
         await null;
       }
-      await sleep(50);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
       const idle = searches;
       const inside = () => !!document.querySelector('ol')?.closest('[role=dialog],dialog');
       const outside = () => !!document.querySelector('ol') && !inside();
@@ -1532,15 +1548,19 @@ const tests = {
         await until(() => document.querySelector('ol')?.closest('[role=dialog]'));
         toast.success('First', { id: 'first', duration: Infinity });
         toast.success('Second', { id: 'second', duration: Infinity });
+        // Start the entrance clock after both nodes mount. A delayed first paint
+        // must never consume the whole pre-close sample window.
+        await until(() => cards().length === 2);
         const frames = [];
         const fades = new WeakMap();
         let boundary = 0;
         const start = performance.now();
-        let closed = false;
-        while (performance.now() - start < wait + 600) {
+        let closedAt;
+        while (closedAt === undefined || performance.now() - closedAt < 600 || frames.length < boundary + 2) {
           await new Promise(requestAnimationFrame);
-          if (!closed && performance.now() - start > wait) {
-            closed = true;
+          if (performance.now() - start > wait + 5000) throw Error('Dialog animation did not finish');
+          if (closedAt === undefined && frames.length >= 2 && performance.now() - start > wait) {
+            closedAt = performance.now();
             boundary = frames.length;
             if (update) toast.success('Sent', { id: 'second', duration: Infinity });
             box.remove();
@@ -1553,25 +1573,32 @@ const tests = {
               if (last && (fade !== last.fade || fade.currentTime < last.time)) throw Error('Entrance restarted');
               fades.set(el, { fade, time: fade.currentTime });
             }
-            return [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top];
+            // WebKit can return a cached style while a finished transition is
+            // still attached, even on a plain div. Check the settled style below.
+            const expired = webkit && fade?.playState === 'finished' && fade.effect.getComputedTiming().progress === null;
+            return [Number(getComputedStyle(el).opacity), el.getBoundingClientRect().top, expired, !!fade];
           });
           if (now.length) frames.push(now);
         }
-        const moved = !cards()[0].closest('[role=dialog]');
+        const moved = cards().length === 2 && cards().every((el) => !el.closest('[role=dialog]'));
         toast.dismiss();
         await until(() => !document.querySelector('[data-sonner-toast]'));
         unmount();
         if (!boundary || frames.length < boundary + 2) throw Error('Missing frames around the dialog change');
-        // WebKit can briefly report the initial style at the end of an uninterrupted transition, even
-        // in plain HTML. For a settled WebKit entrance, compare the last frame before closing with the
-        // first two after closing and every pair thereafter. The timeline check covers the whole run.
-        const startAt = webkit && wait === 600 ? boundary : 1;
         const behind = (now, was) => now[0] < was[0] - 0.01 || now[1] < was[1] - 1;
-        const at = frames.findIndex(
-          (frame, i) =>
-            i > startAt && frame.some((card, n) => [card, frames[i - 1][n]].every((x) => behind(x, frames[i - 2][n]))),
-        );
-        if (at >= 0) throw Error(JSON.stringify({ wait, expand, update, at, frames: frames.slice(at - 2, at + 3) }));
+        for (const n of [0, 1]) {
+          const samples = frames.map((frame) => frame[n]);
+          if (samples.some((sample) => !sample)) throw Error('A toast disappeared during the move');
+          // A completed fade must detach, with both last samples fully visible.
+          // Check the whole entrance including the time before a settled move.
+          if (samples.slice(-2).some(([opacity, , , fading]) => opacity !== 1 || fading))
+            throw Error('Entrance never settled');
+          const paints = samples.filter(([, , expired]) => !expired);
+          const at = paints.findIndex(
+            (card, i) => i > 1 && [card, paints[i - 1]].every((x) => behind(x, paints[i - 2])),
+          );
+          if (at >= 0) throw Error(JSON.stringify({ wait, expand, update, n, at, frames: paints.slice(at - 2, at + 3) }));
+        }
         return moved;
       };
       return [await run(150), await run(600), await run(600, true), await run(600, true, true)];
