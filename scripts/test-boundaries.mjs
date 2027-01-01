@@ -3,6 +3,7 @@ import { run } from './boundaries/browser.mjs';
 import './boundaries/delivery.mjs';
 import './boundaries/windows.mjs';
 import './boundaries/revisions.mjs';
+import './boundaries/group-windows.mjs';
 import './boundaries/agents.mjs';
 import './boundaries/gestures.mjs';
 import './boundaries/options.mjs';
