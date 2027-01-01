@@ -188,6 +188,8 @@ const focusCase = 'the hotkey holds the toasts until focus leaves them';
 const buttonFocusCase =
   'the focus or a press can go from one button to another of a toast that newer ones would push out';
 const dragCase = 'a slow drag does not open a card';
+const hoverCase = 'reading one card holds the whole stack';
+const holdCase = 'keyboard focus or a finger on one card holds its neighbors';
 const tests = {
   async 'a pressed button dims inside its own shape, without the square of the browser'(page) {
     const look = (el) => {
@@ -1251,20 +1253,21 @@ const tests = {
       [0, 0],
     ]);
   },
-  async 'reading one card holds the whole stack'(page) {
-    await page.evaluate(async () => {
-      render(h(GlassToaster));
+  async [hoverCase](page) {
+    await page.bringToFront();
+    const duration = 3000;
+    await page.evaluate(async (duration) => {
+      await new Promise((ready) => render(h(AfterMount, { ready }, h(GlassToaster))));
       window.el = host();
-      await sleep(50);
       for (const text of ['one', 'two', 'three']) {
-        toast(text, { duration: 1500 });
-        el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
+        toast(text, { duration });
+        el.show(card(text, { behavior: { duration }, appearance: { position: 'top-left' } }));
       }
-      showCard(card('json', { behavior: { duration: 1500 }, appearance: { position: 'bottom-right', limit: 4 } }));
-      await sleep(600);
-    });
-    // A hover waits for frames, and WebKit can stop painting for seconds on a busy machine while the time runs out.
+      showCard(card('json', { behavior: { duration }, appearance: { position: 'bottom-right', limit: 4 } }));
+    }, duration);
+    // Wait for the actual stack before taking coordinates. The two surfaces can mount in different frames.
     const point = async (web) => {
+      await page.waitForFunction((web) => cards(web ? el.shadowRoot : document).length === 3, web);
       const at = await page.evaluate((web) => {
         const root = web ? el.shadowRoot : document;
         for (const a of root.getAnimations()) a.finish();
@@ -1272,22 +1275,25 @@ const tests = {
         return [left + width / 2, top + height / 2];
       }, web);
       await page.mouse.move(...at);
+      await page.waitForFunction((web) => cards(web ? el.shadowRoot : document).some((c) => c.matches(':hover')), web);
     };
     const count = () => page.evaluate(() => [cards().length, cards(el.shadowRoot).length]);
     await point(false);
-    await page.waitForTimeout(2200);
+    // Wait beyond the lifetime of every visible toast, including the unhovered control.
+    await page.waitForTimeout(duration + 700);
+    await page.waitForFunction(() => !cards(el.shadowRoot).length);
     assert.deepEqual(await count(), [3, 0]);
-    await page.evaluate(async () => {
+    await page.evaluate((duration) => {
       for (const text of ['one', 'two', 'three'])
-        el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
-      await sleep(600);
-    });
+        el.show(card(text, { behavior: { duration }, appearance: { position: 'top-left' } }));
+    }, duration);
     await point(true);
-    // The fourth React card waited behind the limit, so it starts its time later.
-    await page.waitForTimeout(3800);
+    await page.waitForTimeout(duration + 700);
+    // The fourth React card starts its timer only when the first slot opens.
+    await page.waitForFunction(() => !cards().length);
     assert.deepEqual(await count(), [0, 3]);
     await page.mouse.move(500, 400);
-    await page.waitForTimeout(1900);
+    await page.waitForFunction(() => !cards(el.shadowRoot).length);
     assert.deepEqual(await count(), [0, 0]);
   },
   async 'closing a focused card does not hold the others'(page) {
@@ -2143,19 +2149,23 @@ const tests = {
   },
   async [focusCase](page) {
     await page.bringToFront();
+    // The keyboard listener is installed in a passive effect after the live region appears.
+    const duration = 3000;
     await page.evaluate(async () => {
-      render(h(Toaster));
-      if (!(await until(() => document.hasFocus() && document.querySelector('.ssr-live')))) throw Error('No focus');
-      toast('Plain', { duration: 2000 });
-      showCard(card('Card', { behavior: { duration: 2000 } }));
-      await until(() => cards().length === 2);
+      await new Promise((ready) => render(h(AfterMount, { ready }, h(Toaster))));
     });
+    await page.waitForFunction(() => document.hasFocus() && document.querySelector('.ssr-live'));
+    await page.evaluate((duration) => {
+      toast('Plain', { duration });
+      showCard(card('Card', { behavior: { duration } }));
+    }, duration);
+    await page.waitForFunction(() => document.hasFocus() && cards().length === 2);
     await page.keyboard.press('Alt+t');
     await page.waitForFunction(() => document.activeElement?.matches('.ssr-live > ol:focus-visible'), null, {
-      timeout: 1500,
+      timeout: 5000,
     });
     // Hold the stack longer than both durations, then let the browser report the expiry.
-    await page.waitForTimeout(2600);
+    await page.waitForTimeout(duration + 600);
     const count = () => page.evaluate(() => cards().length);
     const out = [await count()];
     await page.evaluate(() => document.activeElement.blur());
@@ -3702,7 +3712,8 @@ const tests = {
     });
     assert.equal(left, 0);
   },
-  async 'keyboard focus or a finger on one card holds its neighbors'(page) {
+  async [holdCase](page) {
+    await page.bringToFront();
     const left = [];
     for (const kind of ['react', 'web'])
       for (const use of ['focus', 'finger']) {
@@ -3713,13 +3724,19 @@ const tests = {
               const main = document.body.appendChild(document.createElement('main'));
               document.querySelector('main').replaceWith(main);
               const element = kind === 'web' ? host() : undefined;
-              const leave = element ? undefined : mount(h(Toaster, { expand: true }));
-              await sleep(50);
+              let leave;
+              if (!element)
+                await new Promise((ready) => {
+                  leave = mount(h(AfterMount, { ready }, h(Toaster, { expand: true })));
+                });
               const show = element ? (doc) => element.show(doc) : showCard;
               const root = element?.shadowRoot ?? document;
               const button = { kind: 'actions', items: [{ type: 'custom', label: 'Go', value: 'x', close: false }] };
-              for (const id of ['a', 'b', 'c']) show(card(id, { id, behavior: { duration: 700 } }, [button]));
-              await until(() => cards(root).length === 3);
+              const duration = 1500;
+              for (const id of ['a', 'b', 'c']) show(card(id, { id, behavior: { duration } }, [button]));
+              if (!(await until(() => cards(root).length === 3))) throw Error('Stack did not mount');
+              // Send the touch after paint, when React has attached the stack listeners.
+              await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
               const key = root.querySelector('.qa-buttons button');
               const finger = (type) =>
                 root.querySelector('.json-body').dispatchEvent(
@@ -3733,11 +3750,11 @@ const tests = {
                 );
               if (use === 'focus') key.focus({ focusVisible: true });
               else finger('pointerdown');
-              await sleep(1100);
+              await sleep(duration + 400);
               const during = cards(root).length;
               if (use === 'focus') key.blur();
               else finger('pointerup');
-              await sleep(1300);
+              await until(() => !cards(root).length);
               const after = cards(root).length;
               leave?.();
               return [during, after];
@@ -5228,7 +5245,7 @@ try {
   };
   // Other contexts can steal focus or delay pointer input past a short toast expiry in Firefox.
   if (name === 'firefox') {
-    for (const test of [focusCase, buttonFocusCase, dragCase]) {
+    for (const test of [focusCase, buttonFocusCase, dragCase, hoverCase, holdCase]) {
       const focus = queue.findIndex(([title]) => title === test);
       if (focus >= 0) await runCases(queue.splice(focus, 1));
     }
