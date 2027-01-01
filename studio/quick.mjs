@@ -112,11 +112,11 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
   useEffect(() => () => clearTimeout(gesture.current.timer), []);
   function begin(e) {
     if (!e.isPrimary || e.button > 0) return;
-    gesture.current = { startX: e.clientX, startY: e.clientY };
+    const g = (gesture.current = { x: e.clientX, y: e.clientY });
     if (!quick.gestures || e.target.closest('button') || onScrollbar(e.target, e.nativeEvent.offsetX)) return;
     // A synthetic pointer has no active browser pointer ID to capture.
     if (e.isTrusted) e.target.setPointerCapture?.(e.pointerId);
-    const g = (gesture.current = { x: e.clientX, y: e.clientY });
+    g.down = true;
     if (fold)
       g.timer = setTimeout(() => {
         g.used = true;
@@ -126,7 +126,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
   function move(e) {
     const g = gesture.current;
     // A long press and a click stay in their place.
-    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) {
+    if (g.down && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) {
       g.used = true;
       clearTimeout(g.timer);
     }
@@ -135,10 +135,10 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
     const g = gesture.current;
     clearTimeout(g.timer);
     // Another button or finger did not start this one.
-    if (g.x == null || !e.isPrimary || e.button > 0) return;
+    if (!g.down || !e.isPrimary || e.button > 0) return;
     const dx = e.clientX - g.x,
       dy = e.clientY - g.y;
-    g.x = undefined;
+    g.down = false;
     if (Math.abs(dx) > 76 && Math.abs(dx) > Math.abs(dy)) {
       g.used = true;
       if (preview || (e.pointerType === 'mouse' && (felt?.swipe ?? ['left', 'right']).includes(dx < 0 ? 'left' : 'right'))) close();
@@ -193,7 +193,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
               if (e.cancelable) e.preventDefault();
               const g = gesture.current,
                 at = e.changedTouches[0];
-              if (Math.hypot(at.clientX - g.startX, at.clientY - g.startY) < 10) void run(a);
+              if (Math.hypot(at.clientX - g.x, at.clientY - g.y) < 10) void run(a);
             },
             onClick: () => void run(a),
           },
@@ -214,7 +214,7 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       onPointerUp: finish,
       onPointerCancel: () => {
         clearTimeout(gesture.current.timer);
-        gesture.current.x = undefined;
+        gesture.current.down = false;
       },
       onKeyDown: (e) => {
         if (e.key === 'Escape' && expanded) {
@@ -238,10 +238,10 @@ export function Quick({ event, instance, round, quick, close, simulate, preview 
       {
         className: 'qa-summary',
         onClick: (e) => {
-          const { used, startX, startY } = gesture.current;
+          const { used, x, y } = gesture.current;
           // A drag that selects words is not a click. Assistive technology clicks without a pointer, and detail is 0.
-          const dragged = e.detail > 0 && Math.hypot(e.clientX - startX, e.clientY - startY) > 10;
-          if (fold && !used && !dragged && !e.target.closest('button,details')) setExpanded(!expanded);
+          const dragged = e.detail > 0 && (used || Math.hypot(e.clientX - x, e.clientY - y) > 10);
+          if (fold && !dragged && !e.target.closest('button,details')) setExpanded(!expanded);
         },
       },
       renderBody(buttons),

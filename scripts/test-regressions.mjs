@@ -1888,13 +1888,18 @@ const tests = {
     assert.ok(left);
   },
   async 'an address that never answers is reported once and given up'(page) {
-    const errors = await page.evaluate(async () => {
-      let errors = 0;
-      connectLive('/gone', { onError: () => errors++ });
-      await sleep(17500);
-      return errors;
+    // Observe the actual fifth response. Background timers can stretch the four retry delays.
+    const last = page.waitForResponse((r) => r.url() === origin + 'gone' && requests.get('/gone') === 5, {
+      timeout: 45000,
     });
-    assert.deepEqual([errors, requests.get('/gone')], [1, 5]);
+    await page.evaluate(() => {
+      window.outages = 0;
+      connectLive('/gone', { onError: () => window.outages++ });
+    });
+    await last;
+    // A spurious sixth retry would arrive after another 16 seconds.
+    await page.waitForTimeout(17500);
+    assert.deepEqual([await page.evaluate(() => window.outages), requests.get('/gone')], [1, 5]);
   },
   async 'an erased inbox is not written back'(page) {
     const stored = await page.evaluate(() => {
@@ -2970,19 +2975,19 @@ const tests = {
     assert.match(result[4], /^My page.*First$/s);
   },
   async 'a dialog of React that only holds text can change it'(page) {
-    const text = await page.evaluate(async () => {
-      render(h(Talk));
-      await sleep(50);
-      toast('First', { duration: Infinity });
-      await sleep(100);
-      change('two');
-      await sleep(100);
-      const during = cards().length;
-      change('');
-      await sleep(100);
-      return [during, cards().length];
-    });
-    assert.deepEqual(text, [1, 1]);
+    const dialog = page.locator('main [role=dialog]');
+    await page.evaluate(() => render(h(Talk)));
+    await dialog.waitFor();
+    await page.evaluate(() => toast('First', { duration: Infinity }));
+    const waitForToast = () => page.waitForFunction(() => cards().length === 1 && cards()[0].textContent.includes('First'));
+    await waitForToast();
+    await page.evaluate(() => change('two'));
+    await dialog.filter({ hasText: 'two' }).waitFor();
+    await waitForToast();
+    await page.evaluate(() => change(''));
+    await dialog.waitFor({ state: 'detached' });
+    await waitForToast();
+    assert.equal(await page.evaluate(() => cards().length), 1);
   },
   async 'a stack that a tap opened waits until it is closed'(page) {
     const result = await page.evaluate(async () => {
@@ -4507,24 +4512,23 @@ const tests = {
     assert.deepEqual(seen, [true, false, true]);
   },
   async 'a click still opens a card after the mouse went over it'(page) {
-    await page.evaluate(async () => {
-      render(h(GlassToaster));
-      await sleep(50);
+    await page.evaluate(() => render(h(GlassToaster)));
+    await page.locator('[data-sonner-toaster]').first().waitFor({ state: 'attached' });
+    await page.evaluate(() => {
       const more = [{ kind: 'text', text: 'More' }];
       showCard(card('Order', { behavior: { sticky: true }, expanded: more }));
-      await until(() => document.querySelector('.qa-toggle'));
-      await sleep(500);
     });
-    const box = await page.locator('.json-body').first().boundingBox();
-    const open = () => page.evaluate(() => document.querySelector('.qa-toggle').ariaExpanded);
-    await page.mouse.click(box.x + 10, box.y + 8);
-    await page.waitForTimeout(400);
-    assert.equal(await open(), 'true');
+    const body = page.locator('.json-body').first();
+    const expanded = (value) => page.locator('.qa-toggle[aria-expanded="' + value + '"]').waitFor();
+    await expanded(false);
+    // Playwright waits for stable coordinates before the physical click.
+    await body.click({ position: { x: 10, y: 8 } });
+    await expanded(true);
+    const box = await body.boundingBox();
     await page.mouse.move(box.x + 120, box.y + 8, { steps: 4 });
     // Assistive technology clicks without a pointer.
-    await page.evaluate(() => document.querySelector('.json-body').click());
-    await page.waitForTimeout(400);
-    assert.equal(await open(), 'false');
+    await body.evaluate((element) => element.click());
+    await expanded(false);
     // A button that was pressed somewhere else and released here is not a swipe.
     await page.mouse.move(5, 5);
     await page.mouse.down();

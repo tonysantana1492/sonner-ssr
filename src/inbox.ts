@@ -129,9 +129,9 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       details = el('small'),
       now = () => items.find((i) => i.id === id);
     const open = button('', () => {
-      const item = now();
       mark(id, true);
-      if (item) onOpen?.({ ...item, read: true });
+      const item = now();
+      if (item?.read) onOpen?.({ ...item });
     });
     const toggle = button('', () => mark(id, !now()?.read));
     open.append(title, details);
@@ -277,20 +277,20 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
         }
         return item;
       });
-      if (repair) store(true);
+      if (repair) store();
     }
     draw();
   }
   let timer: number | undefined;
   function defer() {
-    if (config.persist) timer ??= window.setTimeout(() => store(true), 1000);
+    if (config.persist) timer ??= window.setTimeout(() => store(), 1000);
   }
   function drop(id: string) {
     if (localStorage.getItem(key(id)) === stored.get(id)) localStorage.removeItem(key(id));
     stored.delete(id);
     positions.delete(id);
   }
-  function store(deferred = false) {
+  function store(incoming?: string) {
     clearTimeout(timer);
     timer = undefined;
     if (!config.persist) return;
@@ -301,8 +301,9 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
         const raw = encode(item);
         const before = stored.get(item.id);
         if (raw === before) continue;
-        // A queued progress write must never undo a clear or a newer remote edit.
-        if (deferred && localStorage.getItem(key(item.id)) !== before) continue;
+        // Only a new delivery may replace a remote revision. A read edit or
+        // a progress flush can run before the other window's storage event.
+        if (item.id !== incoming && localStorage.getItem(key(item.id)) !== (before ?? null)) continue;
         localStorage.setItem(key(item.id), raw);
         stored.set(item.id, raw);
       }
@@ -310,8 +311,8 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       onError?.(e);
     }
   }
-  function save() {
-    store();
+  function save(incoming?: string) {
+    store(incoming);
     draw();
   }
   // Another Inbox of this account on the page does the same with its own list.
@@ -369,7 +370,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     }
     positions.delete(entry.id);
     items = [entry, ...items.filter((i) => i.id !== entry.id)].slice(0, config.limit);
-    save();
+    save(entry.id);
   }
   const controller = new AbortController();
   function listen<T = unknown>(name: string, fn: (detail: T) => void) {
@@ -380,7 +381,28 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   });
   listen<{ scope: string; edit: (list: InboxItem[]) => InboxItem[] }>('sonner-ssr:inbox-edit', (d) => {
     if (d?.scope !== scope) return;
-    items = d.edit(items);
+    const edited = d.edit(items);
+    // Reconcile only rows involved in the click. A new result with the same
+    // ID stays unread. A later progress tick can inherit the read mark.
+    const changed = new Set<string>();
+    if (config.persist) {
+      try {
+        for (const [index, item] of edited.entries()) {
+          if (item.read !== items[index]?.read && localStorage.getItem(key(item.id)) !== (stored.get(item.id) ?? null))
+            changed.add(key(item.id));
+        }
+      } catch (e) {
+        onError?.(e);
+      }
+    }
+    if (changed.size) {
+      const earlier = new Map(edited.map((item) => [item.id, item]));
+      load(true, changed);
+      items = items.map((item) => {
+        const old = earlier.get(item.id);
+        return old && (!changed.has(key(item.id)) || tick(old, item)) ? { ...item, read: old.read } : item;
+      });
+    } else items = edited;
     save();
   });
   listen<{ id: string; title: string; type: string }>('sonner-ssr:delivered', (d) => {
@@ -447,7 +469,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   });
   // A reload can discard both the progress timer and the framework's cleanup.
   function flushProgress() {
-    if (timer !== undefined) store(true);
+    if (timer !== undefined) store();
   }
   window.addEventListener('pagehide', flushProgress, { signal: controller.signal });
   window.addEventListener(

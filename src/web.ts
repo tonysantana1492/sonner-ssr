@@ -320,8 +320,8 @@ function makeCard(
     key.onclick = () => expand?.(!!fold.inert);
     summary.onclick = (e) => {
       // A drag that selects words is not a click. Assistive technology clicks without a pointer, and detail is 0.
-      const moved = e.detail > 0 && from && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 10;
-      if (!used && !moved && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
+      const moved = e.detail > 0 && (used || (from && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 10));
+      if (!moved && !(e.target as Element).closest('button,details')) expand?.(!!fold.inert);
     };
   }
   body.append(notice);

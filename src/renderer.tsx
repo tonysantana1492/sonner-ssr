@@ -232,7 +232,7 @@ function promise<T>(
 ) {
   const id = named(opts.id);
   // Inherit only the prior run's spinner. An unrelated loading toast is not ours.
-  let spinner = inherit(id);
+  let spinner: Item | undefined;
   const stale = () => runs.get(id) !== release;
   // Replacing a run detaches its listener without closing the replacement.
   const release = (close?: Event | true) => {
@@ -247,23 +247,27 @@ function promise<T>(
       return item;
     }
   };
-  pending.delete(id);
-  runs.set(id, release);
-  signal?.addEventListener('abort', release);
-  if (loading != null) {
-    // A subscriber can abort or replace this operation synchronously during publication.
-    send('loading', (item) => {
-      spinner = item;
-    })(loading, {
-      ...opts,
-      id,
-      description: typeof description === 'function' ? undefined : description,
-    });
+  // An already cancelled call still settles and runs finally, but never owns this ID.
+  if (!signal?.aborted) {
+    spinner = inherit(id);
+    pending.delete(id);
+    runs.set(id, release);
+    signal?.addEventListener('abort', release);
+    if (loading != null) {
+      // A subscriber can abort or replace this operation synchronously during publication.
+      send('loading', (item) => {
+        spinner = item;
+      })(loading, {
+        ...opts,
+        id,
+        description: typeof description === 'function' ? undefined : description,
+      });
+    }
   }
-  if (signal?.aborted) release(true);
   async function finish<V>(kind: 'success' | 'error', message: Message<V>, value: V) {
     if (stale()) return;
     const result = typeof message === 'function' ? await message(value) : message;
+    if (stale()) return;
     if (result == null) return release(true);
     const detail = typeof description === 'function' ? await description(value) : description;
     if (stale()) return;

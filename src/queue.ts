@@ -5,12 +5,12 @@ import { loadCards } from './card-loader.js';
 import {
   composeNotification,
   parseNotification,
-  notificationDescription,
   notificationTitle,
   type MessageInput,
   type NotificationJSON,
 } from './json.js';
-import { toast } from './renderer.js';
+import { sendCard as sendText } from './card-text.js';
+import { named, send as publish } from './toast-store.js';
 import { cancelledQueue, keptQueue, queueClaims, watchLogout } from './disconnect.js';
 import { uid } from './uid.js';
 import type { payload } from './channels.js';
@@ -19,14 +19,6 @@ import type { payload } from './channels.js';
 export const inboxChannel = ({ notification, title, body }: ReturnType<typeof payload>) =>
   emit('delivered', createFlash(notification.type, title, body ? { description: body } : {}));
 type Entry = { queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
-function fallback(doc: NotificationJSON) {
-  const { sticky, duration } = doc.behavior ?? {};
-  toast[doc.type](notificationTitle(doc), {
-    ...(doc.id && { id: doc.id }),
-    description: notificationDescription(doc),
-    ...(sticky ? { duration: Infinity } : duration && { duration }),
-  });
-}
 export interface QueueSettings {
   /** Keeps apart the messages of each account. Tabs with the same scope show a message once. */
   scope: string;
@@ -291,13 +283,13 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         if (hash) readClaims();
         const paused = () => !navigator.onLine || (!entry.critical && deferred());
         if (disposed || showing.has(entry) || pending.get(id) !== entry || paused()) return;
-        // Gone means another tab delivered or cleared it. A different copy is only that tab waiting to be seen.
+        // Only the exact persisted revision owns the delivery. A sibling queue can
+        // clear or replace the group while this instance waits for a lock or code.
         const raw = storedEntries.get(id);
-        if (raw) {
-          const marker = localStorage.getItem(cancelled + id);
-          if (localStorage.getItem(prefix + id) === null || (marker && marker === revision(raw)))
-            return remove(id, entry);
-        }
+        const superseded = () =>
+          raw !== undefined &&
+          (localStorage.getItem(prefix + id) !== raw || localStorage.getItem(cancelled + id) === revision(raw));
+        if (superseded()) return remove(id, entry);
         // Compare the enqueue time so a background tab cannot replay an already delivered message.
         const at = claims[token];
         // Sent again by this same tab, an urgent one is another event, such as a second failed payment.
@@ -325,9 +317,10 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
             // Clear, logout and disposal invalidate both render paths. Keep an unshown
             // persisted entry on disposal so the next page can deliver it once.
             if (current !== generation || pending.get(id) !== entry || paused()) return;
+            if (superseded()) return remove(id, entry);
             showing.add(entry);
             if (cards) cards.sendCard(doc);
-            else fallback(doc);
+            else sendText(doc, undefined, named(doc.id), publish);
           }
         } catch (error) {
           // A newer message of the group began to count again. This one was not seen, so it counts too.

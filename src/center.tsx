@@ -81,6 +81,7 @@ function History({ storageKey, appearance, limit = 40, labels }: Props) {
         if (Array.isArray(saved))
           set(saved.filter((x) => typeof x?.read === 'boolean' && listable(x.event)).slice(0, max));
       } catch {}
+    else set((entries) => (entries.length > max ? entries.slice(0, max) : entries));
     readySet(true);
     function add(event: Flash, frame?: Partial<Entry>) {
       if (listable(event)) set((prev) => merge(prev, { ...frame, event, read: false }).slice(0, max));

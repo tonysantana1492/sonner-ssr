@@ -182,21 +182,22 @@ export const titled = (text: string, name: string) =>
   shorten(String(text ?? '').replaceAll('\0', ''), 480).trim() || name;
 export function composeNotification(input: unknown): NotificationJSON {
   if (!input || typeof input !== 'object' || !('title' in input)) return parseNotification(input);
-  const { title, description, icon, actions, ...props } = input as MessageInput;
+  const { title, description = '', icon = '', actions = [], ...props } = input as MessageInput;
+  if (!Array.isArray(actions)) fail('notification.actions');
   const short = (text: string) => (typeof text === 'string' ? shorten(text, 480) : text);
   const content: Block[] = [{ kind: 'title', text: short(title) }];
-  if (description) content.push({ kind: 'description', text: short(description) });
-  if (icon)
+  if (description !== '') content.push({ kind: 'description', text: short(description) });
+  if (icon !== '')
     content.unshift({
-      kind: 'icon',
       ...(typeof icon === 'string' ? (icon.trim().startsWith('<') ? { svg: icon } : { url: icon }) : icon),
+      kind: 'icon',
     });
   try {
     return parseNotification({
       ...props,
       version: 1,
       content,
-      ...(actions?.length && { expanded: [{ kind: 'actions', items: actions }] }),
+      ...(actions.length && { expanded: [{ kind: 'actions', items: actions }] }),
     });
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;

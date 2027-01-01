@@ -25,7 +25,7 @@ jobs:
 
   recovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +47,8 @@ jobs:
         run: node scripts/test-stability.mjs
       - name: Check logout during loading, concurrent Inbox writes, promises and grouped cards
         run: node scripts/test-lifecycle.mjs
+      - name: Check queued actions, cross-window edits, agent logout, gestures and socket delivery
+        run: node scripts/test-boundaries.mjs
       - name: Verify public and scoped flash batches across sign-out and reload
         run: node scripts/test-session-redirect.mjs
 
