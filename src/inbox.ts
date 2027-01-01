@@ -326,12 +326,20 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   // persisted row for both replacements and removals. An error handler can
   // synchronously clear the inbox, unmount it or sign out during this read.
   let generation = 0;
-  function reconcile(id: string) {
+  function reconcile(id: string, incoming?: InboxItem) {
     if (!config.persist) return true;
     const current = generation;
     const name = key(id);
     try {
-      if (localStorage.getItem(name) !== (stored.get(id) ?? null)) load(true, new Set([name]));
+      const raw = localStorage.getItem(name);
+      if (raw !== (stored.get(id) ?? null)) {
+        const removed = raw === null && items.find((item) => item.id === id);
+        load(true, new Set([name]));
+        // A progress tick is an edit to the row just cleared. Only a fresh
+        // delivery (a new state, result or restart) may create a row again.
+        if (removed && incoming && (tick(removed, incoming) || stale(removed, incoming.seq, incoming.sentAt)))
+          return false;
+      }
     } catch (error) {
       onError?.(error);
     }
@@ -352,7 +360,7 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
       read: false,
     };
     if (!valid(entry)) return;
-    if (entry.seq > 0 && !reconcile(entry.id)) return;
+    if (entry.seq > 0 && !reconcile(entry.id, entry)) return;
     const old = items.find((i) => i.id === entry.id);
     const first = !heard.has(entry.id);
     if (old && entry.seq > 0 && stale(old, entry.seq, entry.sentAt)) {

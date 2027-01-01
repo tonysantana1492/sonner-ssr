@@ -255,3 +255,29 @@ for (const surface of ['inbox', 'queue']) {
     }, surface),
   );
 }
+
+// A concurrent clear cancels an edit to a missing row. A later restart or result still belongs in the list.
+for (const [kind, seq, sentAt, title, active, keep] of [
+  ['tick', 4, 400, 'Work 4', true, false],
+  ['late', 5, 200, 'Outdated', false, false],
+  ['restart', 1, 400, 'Work 1', true, true],
+  ['result', 4, 400, 'Complete', false, true],
+]) {
+  const expected = keep ? [title] : [];
+  test('cleared-row-' + kind, [expected, expected], async (p) => {
+    await iframe(p);
+    await p.evaluate(() => notifyInbox({ id: 'j', title: 'Work 3', seq: 3, sentAt: 300, active: true }, 'project'));
+    await p.waitForFunction(() => other.rows()[0] === 'Work 3');
+    await p.evaluate(
+      (next) => {
+        other.clearInbox('project');
+        notifyInbox(next, 'project');
+      },
+      { id: 'j', seq, sentAt, title, active },
+    );
+    const first = await p.evaluate(() => rows());
+    await p.reload();
+    await p.waitForFunction(() => window.ready);
+    return [first, await p.evaluate(() => rows())];
+  });
+}
