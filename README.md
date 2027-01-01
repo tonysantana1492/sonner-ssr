@@ -172,7 +172,7 @@ It has the names of Sonner 2.0.8 ([full reference](https://github.com/tonysantan
 
 **In your code**
 
-- `toast.promise` returns the result of the operation, and rejects when it fails, after showing the error. Catch it where you wait for it. A newer toast with the same id wins over its result, unless it is `toast.loading`.
+- `toast.promise` returns the result of the operation, and rejects when it fails, after showing the error. Catch it where you wait for it. A newer toast with the same id wins over its result, unless it is `toast.loading`. An already aborted signal leaves the current toast alone. The operation still settles and `finally` still runs.
 - A `Toaster` that leaves the page takes its toasts with it. Keep it in the layout.
 - The toasts have fewer `data-*` attributes, and the `ref` of the `Toaster` is its list. Check the CSS and the tests that select them.
 - It does not share toasts with the `sonner` package. Remove it when nothing imports it.

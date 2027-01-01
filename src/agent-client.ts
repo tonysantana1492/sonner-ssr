@@ -1,6 +1,7 @@
 import { agentFlow, parseAgent, validateAnswers, type Answers, type AgentDesign } from './agent.js';
 import { parseFrame, actions, type Frame, validId } from './flow.js';
 import { stale } from './history.js';
+import { watchLogout } from './disconnect.js';
 import { openStream } from './stream.js';
 import { notificationTitle, type NotificationJSON } from './json.js';
 import { notifyInbox, mountInbox } from './inbox.js';
@@ -208,7 +209,7 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
       let busy = false;
       async function act(event: string) {
         const now = current;
-        if (busy || !now || (event === 'approve' && !HTMLFormElement.prototype.reportValidity.call(form))) return;
+        if (closed || busy || !now || (event === 'approve' && !HTMLFormElement.prototype.reportValidity.call(form))) return;
         busy = true;
         status.textContent = '';
         const buttons = footer.querySelectorAll('button');
@@ -254,26 +255,37 @@ export function mountAgent(host: HTMLElement, input: unknown, options: Options) 
     if (focused) heading.focus({ preventScroll: true });
   }
   box.append(el('p', word('Connecting…')), status);
-  if (url)
-    stop = openStream(url.href, {
-      message(data) {
-        try {
-          receive(data);
-        } catch (e) {
-          error(e);
-        }
-      },
-      error,
-      open() {
-        status.textContent = '';
-      },
-    });
-  else if ('subscribe' in options) stop = options.subscribe(receive);
-  return () => {
+  // A custom subscription may synchronously deliver a frame or sign out during setup.
+  const unwatch = watchLogout(dispose);
+  function dispose() {
+    if (closed) return;
     closed = true;
-    stop();
+    unwatch();
     box.remove();
-  };
+    stop();
+  }
+  try {
+    if (url)
+      stop = openStream(url.href, {
+        message(data) {
+          try {
+            receive(data);
+          } catch (e) {
+            error(e);
+          }
+        },
+        error,
+        open() {
+          status.textContent = '';
+        },
+      });
+    else if ('subscribe' in options) stop = options.subscribe(receive);
+    if (closed) stop();
+    return dispose;
+  } catch (e) {
+    dispose();
+    throw e;
+  }
 }
 const plain = 'padding:5px 8px;border:0;color:inherit;background:none;cursor:pointer;font:inherit;font-size:12px';
 // The caller supplies a fresh, authenticated task list on each visit. Closing a
@@ -364,8 +376,12 @@ export function mountWorkspace(
     for (const stop of stops) stop();
     throw e;
   }
-  return () => {
-    for (const stop of stops) stop();
+  const unwatch = watchLogout(dispose);
+  function dispose() {
+    if (!stops.length) return;
+    unwatch();
+    for (const stop of stops.splice(0)) stop();
     wrap.remove();
-  };
+  }
+  return dispose;
 }

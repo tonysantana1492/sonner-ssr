@@ -47,6 +47,8 @@ In a second shell, run `npm run test:e2e`. Repeat against a production build wit
 
 After `npm run pack:demo`, `npm run test:bundle` builds a small app with webpack and with Turbopack and checks the first download of its page: the code of the server and of the cards must stay out of it. Run it when you change what an entry exports or imports.
 
+After `npm run pack:demo`, run `BROWSER=firefox node scripts/test-boundaries.mjs` to exercise the installed package across windows, failed downloads, session changes and gestures. Use `chromium` or `webkit` for the other engines. Pass part of a case name as an argument to isolate it.
+
 ## Open the pull request
 
 1. Keep it to one change, and explain what users will notice.

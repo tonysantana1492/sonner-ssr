@@ -5,12 +5,12 @@ import { loadCards } from './card-loader.js';
 import {
   composeNotification,
   parseNotification,
-  notificationDescription,
   notificationTitle,
   type MessageInput,
   type NotificationJSON,
 } from './json.js';
-import { toast } from './renderer.js';
+import { sendCard as sendText } from './card-text.js';
+import { named, send as publish } from './toast-store.js';
 import { cancelledQueue, keptQueue, queueClaims, watchLogout } from './disconnect.js';
 import { uid } from './uid.js';
 import type { payload } from './channels.js';
@@ -19,14 +19,6 @@ import type { payload } from './channels.js';
 export const inboxChannel = ({ notification, title, body }: ReturnType<typeof payload>) =>
   emit('delivered', createFlash(notification.type, title, body ? { description: body } : {}));
 type Entry = { queuedAt: number; doc: NotificationJSON; count: number; critical: boolean };
-function fallback(doc: NotificationJSON) {
-  const { sticky, duration } = doc.behavior ?? {};
-  toast[doc.type](notificationTitle(doc), {
-    ...(doc.id && { id: doc.id }),
-    description: notificationDescription(doc),
-    ...(sticky ? { duration: Infinity } : duration && { duration }),
-  });
-}
 export interface QueueSettings {
   /** Keeps apart the messages of each account. Tabs with the same scope show a message once. */
   scope: string;
@@ -291,13 +283,27 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         if (hash) readClaims();
         const paused = () => !navigator.onLine || (!entry.critical && deferred());
         if (disposed || showing.has(entry) || pending.get(id) !== entry || paused()) return;
-        // Gone means another tab delivered or cleared it. A different copy is only that tab waiting to be seen.
-        const raw = storedEntries.get(id);
-        if (raw) {
-          const marker = localStorage.getItem(cancelled + id);
-          if (localStorage.getItem(prefix + id) === null || (marker && marker === revision(raw)))
-            return remove(id, entry);
-        }
+        // Foreground and background tabs may have queued identical copies independently.
+        // The visible tab can claim the stored copy, but never a different payload or group count.
+        let raw = storedEntries.get(id);
+        const superseded = () => {
+          if (!raw) return false;
+          const latest = localStorage.getItem(prefix + id);
+          if (!latest || localStorage.getItem(cancelled + id) === revision(latest)) return true;
+          if (raw !== latest) {
+            const other = JSON.parse(latest);
+            if (
+              other.count !== entry.count ||
+              other.critical !== entry.critical ||
+              JSON.stringify(other.doc) !== JSON.stringify(entry.doc)
+            )
+              return true;
+            storedEntries.set(id, latest);
+            raw = latest;
+          }
+          return false;
+        };
+        if (superseded()) return remove(id, entry);
         // Compare the enqueue time so a background tab cannot replay an already delivered message.
         const at = claims[token];
         // Sent again by this same tab, an urgent one is another event, such as a second failed payment.
@@ -325,9 +331,10 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
             // Clear, logout and disposal invalidate both render paths. Keep an unshown
             // persisted entry on disposal so the next page can deliver it once.
             if (current !== generation || pending.get(id) !== entry || paused()) return;
+            if (superseded()) return remove(id, entry);
             showing.add(entry);
             if (cards) cards.sendCard(doc);
-            else fallback(doc);
+            else sendText(doc, undefined, named(doc.id), publish);
           }
         } catch (error) {
           // A newer message of the group began to count again. This one was not seen, so it counts too.
@@ -342,13 +349,8 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
         }
         // An old completion must not claim a message sent after clear or logout.
         if (current !== generation) return;
-        // After a newer message of this tab, the copy is of that one.
-        if (storedEntries.has(id) && pending.get(id) === entry)
-          try {
-            // The copy that another tab stored is delivered too.
-            const other = JSON.parse(localStorage.getItem(prefix + id) ?? 'null');
-            if (JSON.stringify(other?.doc) === JSON.stringify(entry.doc)) localStorage.removeItem(prefix + id);
-          } catch {}
+        // Retire only the revision claimed before delivery, even if another tab
+        // queued the same content again during an asynchronous callback.
         remove(id, entry);
         const shown = Date.now();
         // A different queue may have committed a child while deliver was awaiting it.

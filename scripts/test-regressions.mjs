@@ -157,6 +157,7 @@ const task = JSON.stringify({ id: 'a', seq: 1, state: 'review', sentAt: 1, done:
 const server = createServer((req, res) => {
   if (req.url === '/gone') {
     requests.set(req.url, (requests.get(req.url) ?? 0) + 1);
+    if (requests.get(req.url) === 5) res.once('finish', () => server.emit('fifth-404'));
     return res.writeHead(404).end();
   }
   if (files.has(req.url)) return res.setHeader('content-type', 'text/javascript').end(files.get(req.url));
@@ -187,6 +188,9 @@ const focusCase = 'the hotkey holds the toasts until focus leaves them';
 const buttonFocusCase =
   'the focus or a press can go from one button to another of a toast that newer ones would push out';
 const dragCase = 'a slow drag does not open a card';
+const hoverCase = 'reading one card holds the whole stack';
+const holdCase = 'keyboard focus or a finger on one card holds its neighbors';
+const flickCase = 'a flick or a short drag towards the edge closes a toast, with a finger or a mouse';
 const tests = {
   async 'a pressed button dims inside its own shape, without the square of the browser'(page) {
     const look = (el) => {
@@ -1250,20 +1254,21 @@ const tests = {
       [0, 0],
     ]);
   },
-  async 'reading one card holds the whole stack'(page) {
-    await page.evaluate(async () => {
-      render(h(GlassToaster));
+  async [hoverCase](page) {
+    await page.bringToFront();
+    const duration = 3000;
+    await page.evaluate(async (duration) => {
+      await new Promise((ready) => render(h(AfterMount, { ready }, h(GlassToaster))));
       window.el = host();
-      await sleep(50);
       for (const text of ['one', 'two', 'three']) {
-        toast(text, { duration: 1500 });
-        el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
+        toast(text, { duration });
+        el.show(card(text, { behavior: { duration }, appearance: { position: 'top-left' } }));
       }
-      showCard(card('json', { behavior: { duration: 1500 }, appearance: { position: 'bottom-right', limit: 4 } }));
-      await sleep(600);
-    });
-    // A hover waits for frames, and WebKit can stop painting for seconds on a busy machine while the time runs out.
+      showCard(card('json', { behavior: { duration }, appearance: { position: 'bottom-right', limit: 4 } }));
+    }, duration);
+    // Wait for the actual stack before taking coordinates. The two surfaces can mount in different frames.
     const point = async (web) => {
+      await page.waitForFunction((web) => cards(web ? el.shadowRoot : document).length === 3, web);
       const at = await page.evaluate((web) => {
         const root = web ? el.shadowRoot : document;
         for (const a of root.getAnimations()) a.finish();
@@ -1271,22 +1276,25 @@ const tests = {
         return [left + width / 2, top + height / 2];
       }, web);
       await page.mouse.move(...at);
+      await page.waitForFunction((web) => cards(web ? el.shadowRoot : document).some((c) => c.matches(':hover')), web);
     };
     const count = () => page.evaluate(() => [cards().length, cards(el.shadowRoot).length]);
     await point(false);
-    await page.waitForTimeout(2200);
+    // Wait beyond the lifetime of every visible toast, including the unhovered control.
+    await page.waitForTimeout(duration + 700);
+    await page.waitForFunction(() => !cards(el.shadowRoot).length);
     assert.deepEqual(await count(), [3, 0]);
-    await page.evaluate(async () => {
+    await page.evaluate((duration) => {
       for (const text of ['one', 'two', 'three'])
-        el.show(card(text, { behavior: { duration: 1500 }, appearance: { position: 'top-left' } }));
-      await sleep(600);
-    });
+        el.show(card(text, { behavior: { duration }, appearance: { position: 'top-left' } }));
+    }, duration);
     await point(true);
-    // The fourth React card waited behind the limit, so it starts its time later.
-    await page.waitForTimeout(3800);
+    await page.waitForTimeout(duration + 700);
+    // The fourth React card starts its timer only when the first slot opens.
+    await page.waitForFunction(() => !cards().length);
     assert.deepEqual(await count(), [0, 3]);
     await page.mouse.move(500, 400);
-    await page.waitForTimeout(1900);
+    await page.waitForFunction(() => !cards(el.shadowRoot).length);
     assert.deepEqual(await count(), [0, 0]);
   },
   async 'closing a focused card does not hold the others'(page) {
@@ -1888,13 +1896,17 @@ const tests = {
     assert.ok(left);
   },
   async 'an address that never answers is reported once and given up'(page) {
-    const errors = await page.evaluate(async () => {
-      let errors = 0;
-      connectLive('/gone', { onError: () => errors++ });
-      await sleep(17500);
-      return errors;
+    // Observe the fifth response on the server. WebKit can omit the response
+    // event for failed EventSource requests and background timers can run late.
+    const last = once(server, 'fifth-404', { signal: AbortSignal.timeout(45000) });
+    await page.evaluate(() => {
+      window.outages = 0;
+      connectLive('/gone', { onError: () => window.outages++ });
     });
-    assert.deepEqual([errors, requests.get('/gone')], [1, 5]);
+    await last;
+    // A spurious sixth retry would arrive after another 16 seconds.
+    await page.waitForTimeout(17500);
+    assert.deepEqual([await page.evaluate(() => window.outages), requests.get('/gone')], [1, 5]);
   },
   async 'an erased inbox is not written back'(page) {
     const stored = await page.evaluate(() => {
@@ -2138,19 +2150,23 @@ const tests = {
   },
   async [focusCase](page) {
     await page.bringToFront();
+    // The keyboard listener is installed in a passive effect after the live region appears.
+    const duration = 3000;
     await page.evaluate(async () => {
-      render(h(Toaster));
-      if (!(await until(() => document.hasFocus() && document.querySelector('.ssr-live')))) throw Error('No focus');
-      toast('Plain', { duration: 2000 });
-      showCard(card('Card', { behavior: { duration: 2000 } }));
-      await until(() => cards().length === 2);
+      await new Promise((ready) => render(h(AfterMount, { ready }, h(Toaster))));
     });
+    await page.waitForFunction(() => document.hasFocus() && document.querySelector('.ssr-live'));
+    await page.evaluate((duration) => {
+      toast('Plain', { duration });
+      showCard(card('Card', { behavior: { duration } }));
+    }, duration);
+    await page.waitForFunction(() => document.hasFocus() && cards().length === 2);
     await page.keyboard.press('Alt+t');
     await page.waitForFunction(() => document.activeElement?.matches('.ssr-live > ol:focus-visible'), null, {
-      timeout: 1500,
+      timeout: 5000,
     });
     // Hold the stack longer than both durations, then let the browser report the expiry.
-    await page.waitForTimeout(2600);
+    await page.waitForTimeout(duration + 600);
     const count = () => page.evaluate(() => cards().length);
     const out = [await count()];
     await page.evaluate(() => document.activeElement.blur());
@@ -2289,15 +2305,17 @@ const tests = {
       wide: [480, 24],
     });
   },
-  async 'a flick or a short drag towards the edge closes a toast, with a finger or a mouse'(page) {
+  async [flickCase](page) {
+    await page.bringToFront();
     const drag = async (position, x, y, wait = 0) => {
       await page.evaluate(async (position) => {
-        render(h(Toaster, { position }));
-        await sleep(50);
+        await new Promise((ready) => render(h(AfterMount, { ready }, h(Toaster, { position }))));
         toast('Drag me', { duration: Infinity });
-        await sleep(600);
       }, position);
-      const box = await page.locator('[data-sonner-toast]').boundingBox();
+      const target = page.locator('[data-sonner-toast]');
+      // Wait for a stable hit target before timing the real mouse gesture.
+      await target.hover({ trial: true });
+      const box = await target.boundingBox();
       await page.mouse.move(box.x + 120, box.y + box.height / 2);
       await page.mouse.down();
       // A flick needs just one move. Avoid an extra browser round trip while the pointer is down.
@@ -2307,6 +2325,8 @@ const tests = {
         if (wait) await page.waitForTimeout(wait);
       }
       await page.mouse.up();
+      // The store changes on pointerup. React may commit the inert flag one frame later.
+      await page.waitForFunction(() => cards().length === toast.getToasts().length);
       const left = await page.evaluate(() => cards().length);
       await page.evaluate(() => toast.dismiss());
       await page.reload();
@@ -2970,19 +2990,19 @@ const tests = {
     assert.match(result[4], /^My page.*First$/s);
   },
   async 'a dialog of React that only holds text can change it'(page) {
-    const text = await page.evaluate(async () => {
-      render(h(Talk));
-      await sleep(50);
-      toast('First', { duration: Infinity });
-      await sleep(100);
-      change('two');
-      await sleep(100);
-      const during = cards().length;
-      change('');
-      await sleep(100);
-      return [during, cards().length];
-    });
-    assert.deepEqual(text, [1, 1]);
+    const dialog = page.locator('main [role=dialog]');
+    await page.evaluate(() => render(h(Talk)));
+    await dialog.waitFor();
+    await page.evaluate(() => toast('First', { duration: Infinity }));
+    const waitForToast = () => page.waitForFunction(() => cards().length === 1 && cards()[0].textContent.includes('First'));
+    await waitForToast();
+    await page.evaluate(() => change('two'));
+    await dialog.filter({ hasText: 'two' }).waitFor();
+    await waitForToast();
+    await page.evaluate(() => change(''));
+    await dialog.waitFor({ state: 'detached' });
+    await waitForToast();
+    assert.equal(await page.evaluate(() => cards().length), 1);
   },
   async 'a stack that a tap opened waits until it is closed'(page) {
     const result = await page.evaluate(async () => {
@@ -3697,7 +3717,8 @@ const tests = {
     });
     assert.equal(left, 0);
   },
-  async 'keyboard focus or a finger on one card holds its neighbors'(page) {
+  async [holdCase](page) {
+    await page.bringToFront();
     const left = [];
     for (const kind of ['react', 'web'])
       for (const use of ['focus', 'finger']) {
@@ -3708,13 +3729,19 @@ const tests = {
               const main = document.body.appendChild(document.createElement('main'));
               document.querySelector('main').replaceWith(main);
               const element = kind === 'web' ? host() : undefined;
-              const leave = element ? undefined : mount(h(Toaster, { expand: true }));
-              await sleep(50);
+              let leave;
+              if (!element)
+                await new Promise((ready) => {
+                  leave = mount(h(AfterMount, { ready }, h(Toaster, { expand: true })));
+                });
               const show = element ? (doc) => element.show(doc) : showCard;
               const root = element?.shadowRoot ?? document;
               const button = { kind: 'actions', items: [{ type: 'custom', label: 'Go', value: 'x', close: false }] };
-              for (const id of ['a', 'b', 'c']) show(card(id, { id, behavior: { duration: 700 } }, [button]));
-              await until(() => cards(root).length === 3);
+              const duration = 1500;
+              for (const id of ['a', 'b', 'c']) show(card(id, { id, behavior: { duration } }, [button]));
+              if (!(await until(() => cards(root).length === 3))) throw Error('Stack did not mount');
+              // Send the touch after paint, when React has attached the stack listeners.
+              await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
               const key = root.querySelector('.qa-buttons button');
               const finger = (type) =>
                 root.querySelector('.json-body').dispatchEvent(
@@ -3728,11 +3755,11 @@ const tests = {
                 );
               if (use === 'focus') key.focus({ focusVisible: true });
               else finger('pointerdown');
-              await sleep(1100);
+              await sleep(duration + 400);
               const during = cards(root).length;
               if (use === 'focus') key.blur();
               else finger('pointerup');
-              await sleep(1300);
+              await until(() => !cards(root).length);
               const after = cards(root).length;
               leave?.();
               return [during, after];
@@ -4507,24 +4534,23 @@ const tests = {
     assert.deepEqual(seen, [true, false, true]);
   },
   async 'a click still opens a card after the mouse went over it'(page) {
-    await page.evaluate(async () => {
-      render(h(GlassToaster));
-      await sleep(50);
+    await page.evaluate(() => render(h(GlassToaster)));
+    await page.locator('[data-sonner-toaster]').first().waitFor({ state: 'attached' });
+    await page.evaluate(() => {
       const more = [{ kind: 'text', text: 'More' }];
       showCard(card('Order', { behavior: { sticky: true }, expanded: more }));
-      await until(() => document.querySelector('.qa-toggle'));
-      await sleep(500);
     });
-    const box = await page.locator('.json-body').first().boundingBox();
-    const open = () => page.evaluate(() => document.querySelector('.qa-toggle').ariaExpanded);
-    await page.mouse.click(box.x + 10, box.y + 8);
-    await page.waitForTimeout(400);
-    assert.equal(await open(), 'true');
+    const body = page.locator('.json-body').first();
+    const expanded = (value) => page.locator('.qa-toggle[aria-expanded="' + value + '"]').waitFor();
+    await expanded(false);
+    // Playwright waits for stable coordinates before the physical click.
+    await body.click({ position: { x: 10, y: 8 } });
+    await expanded(true);
+    const box = await body.boundingBox();
     await page.mouse.move(box.x + 120, box.y + 8, { steps: 4 });
     // Assistive technology clicks without a pointer.
-    await page.evaluate(() => document.querySelector('.json-body').click());
-    await page.waitForTimeout(400);
-    assert.equal(await open(), 'false');
+    await body.evaluate((element) => element.click());
+    await expanded(false);
     // A button that was pressed somewhere else and released here is not a swipe.
     await page.mouse.move(5, 5);
     await page.mouse.down();
@@ -5224,7 +5250,7 @@ try {
   };
   // Other contexts can steal focus or delay pointer input past a short toast expiry in Firefox.
   if (name === 'firefox') {
-    for (const test of [focusCase, buttonFocusCase, dragCase]) {
+    for (const test of [focusCase, buttonFocusCase, dragCase, hoverCase, holdCase, flickCase]) {
       const focus = queue.findIndex(([title]) => title === test);
       if (focus >= 0) await runCases(queue.splice(focus, 1));
     }
