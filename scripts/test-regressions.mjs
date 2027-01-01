@@ -157,6 +157,7 @@ const task = JSON.stringify({ id: 'a', seq: 1, state: 'review', sentAt: 1, done:
 const server = createServer((req, res) => {
   if (req.url === '/gone') {
     requests.set(req.url, (requests.get(req.url) ?? 0) + 1);
+    if (requests.get(req.url) === 5) res.once('finish', () => server.emit('fifth-404'));
     return res.writeHead(404).end();
   }
   if (files.has(req.url)) return res.setHeader('content-type', 'text/javascript').end(files.get(req.url));
@@ -1888,10 +1889,9 @@ const tests = {
     assert.ok(left);
   },
   async 'an address that never answers is reported once and given up'(page) {
-    // Observe the actual fifth response. Background timers can stretch the four retry delays.
-    const last = page.waitForResponse((r) => r.url() === origin + 'gone' && requests.get('/gone') === 5, {
-      timeout: 45000,
-    });
+    // Observe the fifth response on the server. WebKit can omit the response
+    // event for failed EventSource requests and background timers can run late.
+    const last = once(server, 'fifth-404', { signal: AbortSignal.timeout(45000) });
     await page.evaluate(() => {
       window.outages = 0;
       connectLive('/gone', { onError: () => window.outages++ });
