@@ -6,6 +6,7 @@ export const keptInbox = 'sonner-ssr:inbox:';
 export const keptRows = 'sonner-ssr:inbox-row:';
 export const keptQueue = 'sonner-ssr:pending:';
 export const cancelledQueue = 'sonner-ssr:cancelled:';
+export const queueCounters = 'sonner-ssr:counter:';
 export const queueClaims = 'sonner-ssr:claims:';
 // A failed key must not interrupt the rest of the sign-out. Retry before returning
 // so a later login cannot lose its data to a delayed cleanup.
@@ -84,7 +85,7 @@ export function disconnectRealtime() {
     } catch {}
   }
   try {
-    const prefixes = [keptInbox, keptRows, keptQueue, cancelledQueue, queueClaims];
+    const prefixes = [keptInbox, keptRows, keptQueue, cancelledQueue, queueCounters, queueClaims];
     for (const key of Object.keys(localStorage))
       if (prefixes.some((prefix) => key.startsWith(prefix))) forget(localStorage, key);
   } catch {}

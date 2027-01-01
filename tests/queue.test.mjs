@@ -359,3 +359,50 @@ for (const outcome of ['failure', 'success']) {
     assert.deepEqual(shown, ['Saved', 'Saved']);
   });
 }
+
+test('a full counter store still leaves a restorable card', async (t) => {
+  const { create, localStorage: store } = page(t);
+  const errors = [],
+    shown = [];
+  const opts = {
+    scope: 'quota',
+    persist: true,
+    delay: 60000,
+    deliver: (d) => shown.push(words(d)),
+    onError: (e) => errors.push(e.message),
+  };
+  const q = create(opts);
+  globalThis.localStorage = {
+    getItem: store.getItem,
+    removeItem: store.removeItem,
+    setItem(key, value) {
+      if (key.startsWith('sonner-ssr:counter:')) throw Error('quota');
+      store.setItem(key, value);
+    },
+  };
+  q.send(card('Recover'));
+  q.dispose();
+  globalThis.localStorage = store;
+  await create(opts).flush();
+  assert.deepEqual([errors, shown], [['quota'], ['Recover']]);
+});
+
+test('parallel counters cannot cross a group or session boundary', async (t) => {
+  const { create, localStorage: store } = page(t);
+  const seen = [];
+  const options = { persist: true, delay: 60000, deliver: (d) => seen.push(words(d)) };
+  const a = create({ ...options, scope: 'a' });
+  const b = create({ ...options, scope: 'a:"b"' });
+  for (const group of ['x', 'x:"2"']) {
+    a.send(card('First'), { group });
+    b.send(card('First'), { group });
+    b.send(card(group), { group });
+  }
+  a.clear();
+  await b.flush();
+  assert.deepEqual(seen, ['× 2 x', '× 2 x:"2"']);
+  assert.equal(
+    Object.keys(store).some((k) => k.startsWith('sonner-ssr:counter:')),
+    false,
+  );
+});

@@ -12,6 +12,7 @@ import {
 import { sendCard as sendText } from './card-text.js';
 import { named, send as publish } from './toast-store.js';
 import { cancelledQueue, keptQueue, queueClaims, watchLogout } from './disconnect.js';
+import { counters } from './queue-counters.js';
 import { uid } from './uid.js';
 import type { payload } from './channels.js';
 
@@ -79,6 +80,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     throw TypeError('Provide a scope and nonnegative delay');
   const pending = new Map<string, Entry>();
   const key = queueClaims + scope;
+  const parts = persist ? counters(scope) : undefined;
   let wakeAt = 0;
   let timer: number | undefined,
     disposed = false;
@@ -131,7 +133,9 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     if (storedEntries.has(id)) return;
     const k = prefix + id;
     try {
-      if (localStorage.getItem(k) === raw) localStorage.removeItem(k);
+      const latest = localStorage.getItem(k);
+      if (latest === raw) localStorage.removeItem(k);
+      if (latest === raw || latest === null) parts?.clear(id);
       const marker = localStorage.getItem(cancelled + id);
       if (marker && marker === revision(raw)) localStorage.removeItem(cancelled + id);
     } catch (e) {
@@ -159,7 +163,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     storedEntries.delete(id);
     if (raw !== undefined) eraseCopy(id, raw);
   }
-  function store(id: string, entry: Entry) {
+  function store(id: string, entry: Entry, delta: number, reset = false) {
     try {
       const raw = JSON.stringify({ ...entry, revision: uid() });
       localStorage.setItem(prefix + id, raw);
@@ -168,6 +172,14 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       const previous = storedEntries.get(id);
       storedEntries.delete(id);
       if (previous) eraseCopy(id, previous);
+      onError?.(e);
+      return;
+    }
+    // A full store can still hold the card even when its extra counter does not fit.
+    try {
+      if (reset) parts?.clear(id);
+      parts?.add(id, entry, delta);
+    } catch (e) {
       onError?.(e);
     }
   }
@@ -244,6 +256,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       storedEntries.set(id, raw);
     } catch {
       localStorage.removeItem(prefix + id);
+      parts?.clear(id);
     }
   }
   // A group restored by another window can be cleared or edited before this
@@ -280,7 +293,8 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     );
   }
   function schedule() {
-    wake(Date.now() + delay);
+    // Re-evaluate saved deadlines after restoring, reconnecting or leaving an editor.
+    if (pending.size) wake(Date.now());
   }
   // An explicit flush may also retry exhausted entries.
   const flush = () => {
@@ -300,6 +314,13 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
   }
   async function drain(urgent: boolean, only: Entry | undefined, manual: boolean, nested: boolean) {
     if (disposed || !navigator.onLine) return;
+    if (parts) {
+      try {
+        parts.merge(pending);
+      } catch (error) {
+        onError?.(error);
+      }
+    }
     const deferred = () => document.hidden || typing();
     for (const [id, entry] of [...pending].sort((a, b) => Number(b[1].critical) - Number(a[1].critical))) {
       if ((only && only !== entry) || showing.has(entry) || (!manual && waiting(entry))) continue;
@@ -393,7 +414,7 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
               remove(id, newer);
             } else {
               newer.count += entry.count;
-              if (before) store(id, newer);
+              if (before) store(id, newer, entry.count);
             }
           }
           throw error;
@@ -441,7 +462,11 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
     for (const [id, entry] of pending) remove(id, entry);
     if (persist) {
       try {
-        for (const k of unread ?? Object.keys(localStorage)) if (k.startsWith(prefix)) localStorage.removeItem(k);
+        for (const k of unread ?? Object.keys(localStorage))
+          if (k.startsWith(prefix)) {
+            localStorage.removeItem(k);
+            parts?.clear(k.slice(prefix.length));
+          }
       } catch (e) {
         onError?.(e);
       }
@@ -483,12 +508,12 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       if (previous) cancel(previous);
       pending.set(id, entry);
       if (persist) {
-        unread?.delete(prefix + id);
-        store(id, entry);
+        const replacing = unread?.delete(prefix + id);
+        store(id, entry, duplicate ? 0 : 1, replacing || (!!existing && showing.has(existing)));
       }
       trim();
       if (critical) return run(true, entry);
-      wake(entry.startedAt + delay);
+      wake(entry.critical ? queuedAt : entry.startedAt + delay);
     },
     flush,
     clear,
