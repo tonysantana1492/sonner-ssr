@@ -1,16 +1,4 @@
-import { test, block, intercept } from './browser.mjs';
-async function peer(p) {
-  const [other] = await Promise.all([
-    p.waitForEvent('popup'),
-    p.evaluate(() => {
-      window.other = open('/', '_blank');
-    }),
-  ]);
-  await other.waitForFunction(() => window.ready);
-  await p.waitForFunction(() => other.ready);
-  await p.bringToFront();
-  return other;
-}
+import { test, block, intercept, peer } from './browser.mjs';
 for (const op of ['clear', 'logout', 'complete', 'update', 'noop']) {
   test(
     `window-read-race-${op}`,

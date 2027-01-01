@@ -217,23 +217,43 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       restoreTimer = window.setTimeout(() => restore(attempt + 1), retryMs * 2 ** attempt);
     for (const error of errors) onError?.(error);
   }
+  function decode(raw: string, marker: string | null): Entry {
+    const { doc, queuedAt, count, critical, revision } = JSON.parse(raw);
+    if (
+      (marker && marker === (revision ?? String(queuedAt))) ||
+      !Number.isSafeInteger(queuedAt) ||
+      queuedAt > Date.now() ||
+      Date.now() - queuedAt > 86400000 ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      typeof critical !== 'boolean'
+    )
+      throw TypeError('Invalid or expired entry');
+    return { queuedAt, count, critical, doc: parseNotification(doc) };
+  }
   function recover(id: string, raw: string, marker: string | null) {
     try {
-      const { doc, queuedAt, count, critical, revision } = JSON.parse(raw);
-      if (
-        (marker && marker === (revision ?? String(queuedAt))) ||
-        !Number.isSafeInteger(queuedAt) ||
-        queuedAt > Date.now() ||
-        Date.now() - queuedAt > 86400000 ||
-        !Number.isSafeInteger(count) ||
-        count < 1 ||
-        typeof critical !== 'boolean'
-      )
-        throw TypeError('Invalid or expired entry');
-      pending.set(id, { queuedAt, count, critical, doc: parseNotification(doc) });
+      pending.set(id, decode(raw, marker));
       storedEntries.set(id, raw);
     } catch {
       localStorage.removeItem(prefix + id);
+    }
+  }
+  // A group restored by another window can be cleared or edited before this
+  // window queues its next message. Never inherit an obsolete count or priority.
+  function groupBeforeSend(id: string, entry?: Entry) {
+    const before = storedEntries.get(id);
+    if (!before) return entry;
+    try {
+      const raw = localStorage.getItem(prefix + id);
+      if (!raw) return;
+      const marker = localStorage.getItem(cancelled + id);
+      if (marker === revision(raw)) return;
+      if (raw === before) return entry;
+      return decode(raw, marker);
+    } catch (error) {
+      onError?.(error);
+      return;
     }
   }
   if (persist) restore();
@@ -340,8 +360,18 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
           // A newer message of the group began to count again. This one was not seen, so it counts too.
           const newer = pending.get(id);
           if (generation === current && newer && newer !== entry) {
-            newer.count += entry.count;
-            if (storedEntries.has(id)) store(id, newer);
+            const before = storedEntries.get(id);
+            if (
+              before &&
+              (localStorage.getItem(prefix + id) !== before ||
+                localStorage.getItem(cancelled + id) === revision(before))
+            ) {
+              // Retire only our copy. A later delivery may have replaced or cleared it.
+              remove(id, newer);
+            } else {
+              newer.count += entry.count;
+              if (before) store(id, newer);
+            }
           }
           throw error;
         } finally {
@@ -410,16 +440,19 @@ export function createQueue({ scope, persist = false, delay = 350, deliver, retr
       { group, critical = false }: { group?: string; critical?: boolean } = {},
     ) {
       if (disposed) throw Error('Queue disposed');
+      const current = generation;
       const doc = composeNotification(card);
       const id = group ?? doc.id ?? doc.type + ':' + notificationTitle(doc);
-      const existing = pending.get(id);
+      const previous = pending.get(id);
+      const existing = groupBeforeSend(id, previous);
+      if (current !== generation) return;
       const entry = {
         queuedAt: Date.now(),
         doc,
         count: existing && !showing.has(existing) ? existing.count + 1 : 1,
         critical: critical || !!existing?.critical,
       };
-      if (existing) cancel(existing);
+      if (previous) cancel(previous);
       pending.set(id, entry);
       if (persist) {
         unread?.delete(prefix + id);
