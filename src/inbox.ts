@@ -322,14 +322,15 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
   function mark(id: string, read: boolean) {
     change((list) => list.map((i) => (i.id === id ? { ...i, read } : i)));
   }
-  function add(x: Notice) {
+  function add(x: Notice, event: Event) {
     const entry = {
       id: x.id,
       title: x.title,
       app: x.app ?? '',
       sender: x.sender ?? '',
       category: x.category ?? 'Updates',
-      time: Math.max(Date.now(), (items[0]?.time ?? 0) + 1),
+      // Multiple views on the page must persist the same revision for one dispatch.
+      time: Math.max(Math.floor(performance.timeOrigin + event.timeStamp), (items[0]?.time ?? 0) + 1),
       active: x.active ?? false,
       seq: x.seq ?? 0,
       ...(x.sentAt !== undefined && { sentAt: x.sentAt }),
@@ -373,11 +374,11 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     save(entry.id);
   }
   const controller = new AbortController();
-  function listen<T = unknown>(name: string, fn: (detail: T) => void) {
-    window.addEventListener(name, (e) => fn((e as CustomEvent).detail), { signal: controller.signal });
+  function listen<T = unknown>(name: string, fn: (detail: T, event: Event) => void) {
+    window.addEventListener(name, (e) => fn((e as CustomEvent).detail, e), { signal: controller.signal });
   }
-  listen<{ scope: string; item: Notice }>('sonner-ssr:inbox', (d) => {
-    if (d?.scope === scope) add(d.item);
+  listen<{ scope: string; item: Notice }>('sonner-ssr:inbox', (d, event) => {
+    if (d?.scope === scope) add(d.item, event);
   });
   listen<{ scope: string; edit: (list: InboxItem[]) => InboxItem[] }>('sonner-ssr:inbox-edit', (d) => {
     if (d?.scope !== scope) return;
@@ -405,20 +406,23 @@ export function mountInbox(host: HTMLElement, settings: InboxSettings = defaultI
     } else items = edited;
     save();
   });
-  listen<{ id: string; title: string; type: string }>('sonner-ssr:delivered', (d) => {
-    if (d?.title) add({ id: d.id, title: d.title, category: d.type });
+  listen<{ id: string; title: string; type: string }>('sonner-ssr:delivered', (d, event) => {
+    if (d?.title) add({ id: d.id, title: d.title, category: d.type }, event);
   });
-  listen('sonner-ssr:frame', (d) => {
+  listen('sonner-ssr:frame', (d, event) => {
     const f = parseFrame(d);
     if (f.notification)
-      add({
-        id: f.id,
-        title: notificationTitle(f.notification),
-        category: 'Live',
-        active: !f.done,
-        seq: f.seq,
-        sentAt: f.sentAt,
-      });
+      add(
+        {
+          id: f.id,
+          title: notificationTitle(f.notification),
+          category: 'Live',
+          active: !f.done,
+          seq: f.seq,
+          sentAt: f.sentAt,
+        },
+        event,
+      );
     else {
       const old = items.find((item) => item.id === f.id);
       if (!old?.seq || stale(old, f.seq, f.sentAt)) return;

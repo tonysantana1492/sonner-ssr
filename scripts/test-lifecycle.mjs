@@ -1471,21 +1471,30 @@ try {
     await page.locator('[data-toast-id="other"]').getByText('Completed').waitFor();
     assert.deepEqual(await page.evaluate(() => window.changes), ['delivered', 'duplicate', 'delivered']);
   });
-  for (const mode of ['invalid', 'silent', 'aborted']) {
-    await scenario('a pending card passes its spinner to a replacement that is ' + mode, async (page) => {
+  for (const mode of ['invalid', 'silent', 'aborted', 'pre-aborted']) {
+    await scenario('a pending card and a replacement that is ' + mode, async (page) => {
       const state = await page.evaluate(async (mode) => {
         const task = Promise.withResolvers();
         const id = 'work';
         const old = toast.promise(task.promise, { id, loading: 'Saving', success: 'Obsolete' });
         const card = toast.send({ id, type: 'info', title: 'Intermediate' });
+        const abort = new AbortController();
+        if (mode === 'pre-aborted') abort.abort();
         const next =
           mode === 'invalid'
             ? toast.send({ id, version: 1, type: 'info', content: [] })
-            : toast.promise(Promise.resolve(2), { id, signal: mode === 'aborted' ? AbortSignal.abort() : undefined });
+            : toast.promise(Promise.resolve(2), { id, signal: abort.signal });
+        if (mode === 'aborted') abort.abort();
         task.resolve(1);
         const results = await Promise.allSettled([old, card, next]);
         return [results.map((r) => r.status), toast.getToasts().length, window.delivered];
       }, mode);
+      // A pre-aborted operation never owns the pending card or its spinner.
+      if (mode === 'pre-aborted') {
+        assert.deepEqual(state, [['fulfilled', 'fulfilled', 'fulfilled'], 1, ['work']]);
+        await page.getByText('Intermediate', { exact: true }).waitFor();
+        return;
+      }
       assert.deepEqual(state, [['fulfilled', 'fulfilled', mode === 'invalid' ? 'rejected' : 'fulfilled'], 0, []]);
       await page.locator('[data-toast-id="work"]').waitFor({ state: 'detached' });
     });
@@ -1493,16 +1502,19 @@ try {
   await scenario('replacements retire only the spinner they inherited', async (page) => {
     const states = await page.evaluate(async () => {
       const states = [];
-      for (const mode of ['silent', 'abort', 'loading', 'progress', 'success', 'external']) {
+      for (const mode of ['silent', 'abort', 'loading', 'progress', 'success', 'external', 'pre-abort']) {
         const old = Promise.withResolvers();
-        const previous = toast.promise(old.promise, { id: mode, loading: 'Saving', success: 'Stale' });
+        const previous = toast.promise(old.promise, { id: mode, loading: 'Saving', success: 'Original' });
         const run = Promise.withResolvers();
+        const controller = new AbortController();
         const next = toast.promise(run.promise, {
           id: mode,
-          ...(mode === 'abort' && { signal: AbortSignal.abort(), success: 'Ignored' }),
+          ...(mode === 'abort' && { signal: controller.signal, success: 'Ignored' }),
+          ...(mode === 'pre-abort' && { signal: AbortSignal.abort(), success: 'Ignored' }),
           ...((mode === 'loading' || mode === 'progress') && { loading: 'New' }),
           ...(mode === 'success' && { success: 'Done' }),
         });
+        if (mode === 'abort') controller.abort();
         if (mode === 'progress') toast.loading('Uploading 90%', { id: mode });
         if (mode === 'external') toast.loading('Independent', { id: mode });
         old.resolve(1);
@@ -1512,7 +1524,7 @@ try {
       }
       return states;
     });
-    assert.deepEqual(states, [null, null, null, null, 'Done', 'Independent']);
+    assert.deepEqual(states, [null, null, null, null, 'Done', 'Independent', 'Original']);
     await page.getByText('Independent', { exact: true }).waitFor();
     assert.equal(await page.getByText('Saving', { exact: true }).count(), 0);
   });
