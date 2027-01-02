@@ -931,6 +931,8 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
                 if (resize) requestAnimationFrame(mark);
                 else mark();
               }
+              // offsetWidth rounds to whole pixels. The computed border box keeps the fraction.
+              if (!card.hasAttribute('data-own')) card.style.setProperty('--w', getComputedStyle(card).width);
               // A resizing sibling is already animated. Following it with another
               // transition makes the cards overlap until that transition catches up.
               const offset = y + 'px';

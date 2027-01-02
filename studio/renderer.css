@@ -10,8 +10,8 @@
   background: transparent;
   overflow: visible;
   --edge: var(--offset);
-  --start: 0%;
-  --side: 0%;
+  --start: 0;
+  --side: 0;
   --v: var(--vertical);
   /* The names of Sonner. Its own stylesheet can be on the page too, and then it agrees with this one. */
   --width: 356px;
@@ -55,12 +55,12 @@
 }
 .ssr-native[data-x-position='right'] {
   --align: right;
-  --side: 100%;
+  --side: 1;
   right: var(--offset-right);
 }
 .ssr-native[data-x-position='center'] {
   --align: center;
-  --side: 50%;
+  --side: 0.5;
   left: 50%;
   transform: translateX(-50%);
 }
@@ -77,13 +77,12 @@
   --ssr-ink: var(--normal-text, CanvasText);
   --ssr-line: var(--normal-border, #8882);
   --width: 100%;
-  --x: 0%;
   --mobile-offset-left: 0px;
   opacity: 1;
   touch-action: pan-y;
   grid-area: 1/1;
   min-width: 0;
-  transform: translate(var(--x), calc(var(--dir, 1) * var(--y, 0px)));
+  transform: translateY(calc(var(--dir, 1) * var(--y, 0px)));
   z-index: calc(100 - var(--depth));
   /* The back cards follow the measured height of the front card on every resize.
      Transitioning that measurement again makes Firefox flash before the first fade. */
@@ -97,16 +96,11 @@
   pointer-events: auto;
   overflow-wrap: anywhere;
 }
-/* The same percentage refers to the track in left and the toast in translate.
-   Their difference aligns any width without measuring either box in JavaScript. */
 .ssr-native:dir(rtl) {
-  --start: 100%;
+  --start: 1;
 }
 .ssr-native > li:not([data-own]) {
-  --x: calc(var(--start) - var(--side));
-  left: calc(-1 * var(--x));
-  /* Scale the translated card around its visible center. */
-  transform-origin: calc(50% + var(--x));
+  left: calc((var(--side) - var(--start)) * (100% - var(--w)));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -261,11 +255,11 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
    to the stack, so an interrupted entrance can continue to a new depth. */
 @starting-style {
   .ssr-native > li:not(.studio-fade, .studio-pop, .studio-slide, .studio-glow) {
-    transform: translate(var(--x), var(--entry));
+    transform: translateY(var(--entry));
     opacity: 0;
   }
   .ssr-native[data-y-position='top'] > li[data-back='true'] {
-    transform: translate(var(--x), calc(var(--end, 0px) + 100%));
+    transform: translateY(calc(var(--end, 0px) + 100%));
   }
 }
 .ssr-native button {
@@ -335,7 +329,7 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
 .ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] {
   overflow: hidden;
   height: var(--front);
-  transform: translate(var(--x), calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
+  transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
   pointer-events: none;
 }
 .ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] > * {
