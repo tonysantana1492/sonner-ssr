@@ -10,6 +10,8 @@
   background: transparent;
   overflow: visible;
   --edge: var(--offset);
+  --start: 0%;
+  --side: 0%;
   --v: var(--vertical);
   /* The names of Sonner. Its own stylesheet can be on the page too, and then it agrees with this one. */
   --width: 356px;
@@ -48,12 +50,17 @@
   top: var(--offset-top);
 }
 .ssr-native[data-x-position='left'] {
+  --align: left;
   left: var(--offset-left);
 }
 .ssr-native[data-x-position='right'] {
+  --align: right;
+  --side: 100%;
   right: var(--offset-right);
 }
 .ssr-native[data-x-position='center'] {
+  --align: center;
+  --side: 50%;
   left: 50%;
   transform: translateX(-50%);
 }
@@ -70,12 +77,13 @@
   --ssr-ink: var(--normal-text, CanvasText);
   --ssr-line: var(--normal-border, #8882);
   --width: 100%;
+  --x: 0%;
   --mobile-offset-left: 0px;
   opacity: 1;
   touch-action: pan-y;
   grid-area: 1/1;
   min-width: 0;
-  transform: translateY(calc(var(--dir, 1) * var(--y, 0px)));
+  transform: translate(var(--x), calc(var(--dir, 1) * var(--y, 0px)));
   z-index: calc(100 - var(--depth));
   /* The back cards follow the measured height of the front card on every resize.
      Transitioning that measurement again makes Firefox flash before the first fade. */
@@ -89,8 +97,16 @@
   pointer-events: auto;
   overflow-wrap: anywhere;
 }
+/* The same percentage refers to the track in left and the toast in translate.
+   Their difference aligns any width without measuring either box in JavaScript. */
+.ssr-native:dir(rtl) {
+  --start: 100%;
+}
 .ssr-native > li:not([data-own]) {
-  left: var(--x);
+  --x: calc(var(--start) - var(--side));
+  left: calc(-1 * var(--x));
+  /* Scale the translated card around its visible center. */
+  transform-origin: calc(50% + var(--x));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -100,14 +116,8 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
   font: 14px/1.45 system-ui;
 }
 /* Your own JSX and unstyled toasts are as wide as what they hold, and sit on the edge of the stack. */
-.ssr-native[data-x-position='right'] > li[data-own] {
-  justify-self: right;
-}
-.ssr-native[data-x-position='left'] > li[data-own] {
-  justify-self: left;
-}
-.ssr-native[data-x-position='center'] > li[data-own] {
-  justify-self: center;
+.ssr-native > li[data-own] {
+  justify-self: var(--align);
 }
 .ssr-live {
   position: absolute;
@@ -236,14 +246,12 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
     --v: var(--mobile-y);
   }
   .ssr-native[data-x-position] {
+    --align: stretch;
     left: var(--offset-left);
     right: var(--offset-right);
     width: auto;
     max-width: none;
     transform: none;
-  }
-  .ssr-native[data-x-position] > li[data-own] {
-    justify-self: stretch;
   }
   .ssr-native [data-styled='true'] [data-content] {
     flex: 1 1 9rem;
@@ -253,11 +261,11 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
    to the stack, so an interrupted entrance can continue to a new depth. */
 @starting-style {
   .ssr-native > li:not(.studio-fade, .studio-pop, .studio-slide, .studio-glow) {
-    transform: translateY(var(--entry));
+    transform: translate(var(--x), var(--entry));
     opacity: 0;
   }
   .ssr-native[data-y-position='top'] > li[data-back='true'] {
-    transform: translateY(calc(var(--end, 0px) + 100%));
+    transform: translate(var(--x), calc(var(--end, 0px) + 100%));
   }
 }
 .ssr-native button {
@@ -327,7 +335,7 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
 .ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] {
   overflow: hidden;
   height: var(--front);
-  transform: translateY(calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
+  transform: translate(var(--x), calc(var(--depth) * var(--dir, 1) * 14px)) scale(calc(1 - var(--depth) * 0.05));
   pointer-events: none;
 }
 .ssr-native[data-stack='true']:not(:hover:not([data-touch]), :focus-within) > li[data-back='true'] > * {
