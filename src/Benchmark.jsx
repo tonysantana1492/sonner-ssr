@@ -4,7 +4,7 @@ import rows from "./benchmark.json";
 
 const metrics = [
   ["Download", "gzip", "Initial JavaScript · gzip, excluding React"],
-  ["DOM update", "p95", "95th percentile · 150 text updates per build"],
+  ["DOM update", "p95", "95th percentile · 450 text updates per build"],
   ["JS heap", "heap", "Median page heap · includes React and one toast"],
 ];
 

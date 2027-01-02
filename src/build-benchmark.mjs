@@ -3,6 +3,7 @@ const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const { packages, optional, esbuild, react, browser } = read(
   "benchmarks/benchmark.json",
 );
+const previewCommit = "535c948a36dd0a832cc7e23b83f5b40f850208cf";
 const size = (n) => (n / 1000).toFixed(1) + " KB";
 const ms = (n) => n.toFixed(1) + " ms";
 const names = {
@@ -18,7 +19,12 @@ const rows = Object.entries(names).map(([id, name]) => {
     a.toSorted((x, y) => x - y)[Math.ceil(q * a.length) - 1];
   const samples = runs.flatMap((r) => r.ms);
   if (
-    runs.length !== 5 ||
+    !Number.isSafeInteger(gzip) ||
+    gzip <= 0 ||
+    gzip > packages[id].bytes ||
+    samples.some((n) => !Number.isFinite(n) || n < 0) ||
+    runs.some((r) => !Number.isSafeInteger(r.heap) || r.heap <= 0) ||
+    runs.length !== 15 ||
     runs.some((r) => r.ms.length !== 30) ||
     quantile(samples, 0.5) !== median ||
     quantile(samples, 0.95) !== p95 ||
@@ -48,9 +54,20 @@ const label = (r) => r.name + " " + r.version;
 page[1] = "How much JavaScript does a toast need?";
 page[2] = [
   {
-    p: "We measured the first download, the time to update one visible toast and the JavaScript heap. Sonner SSR 2.5.1 is the npm build used on this site. The 2.6.0 preview comes from commit 67bad2b.",
+    p:
+      "We measured the first download, the time to update one visible toast and the JavaScript heap. Sonner SSR 2.5.1 is the npm build used on this site. The 2.6.0 preview comes from commit " +
+      previewCommit.slice(0, 7) +
+      ".",
   },
   { h: "First download" },
+  {
+    p:
+      "For Sonner SSR we imported `toast` and `Toaster` from `sonner-ssr/sonner` in 2.5.1 and from `sonner-ssr` in the preview. The preview adds " +
+      (packages.preview.gzip - packages["sonner-ssr"].gzip).toLocaleString(
+        "en-US",
+      ) +
+      " gzip bytes over 2.5.1. Both measurements include the styles that ship with the renderer.",
+  },
   {
     p:
       "We bundled toast and its viewport with esbuild " +
@@ -60,12 +77,16 @@ page[2] = [
   {
     table: [
       ["Package", "Gzip", "Page heap"],
-      rows.map((r) => [label(r), r.gzip.label, r.heap.label + " heap"]),
+      rows.map((r) => [
+        label(r),
+        r.gzip.value.toLocaleString("en-US") + " bytes gzip",
+        r.heap.label + " heap",
+      ]),
     ],
   },
   {
     p:
-      "Heap is the median of five fresh pages after garbage collection with one toast visible. It includes React " +
+      "Heap is the median of 15 fresh pages after garbage collection with one toast visible. It includes React " +
       react +
       " and the test page. Small differences can vary between runs. One MB is 1,000,000 bytes.",
   },
@@ -80,7 +101,7 @@ page[2] = [
     p:
       "In headless Chromium " +
       browser +
-      " on Linux with reduced motion, we rotated the order over five rounds. Each page created one toast and warmed up with five changes. We timed the next 30 changes from the API call until a MutationObserver saw the new text. The 95th percentile covers 95% of the 150 samples. This excludes paint and network delivery. Timings depend on the machine and browser.",
+      " on Linux with reduced motion, we rotated the order over 15 rounds, restarting the browser after the first five. Each page created one toast and warmed up with five changes. We timed the next 30 changes from the API call until a MutationObserver saw the new text. We sorted all 450 samples for each build and report the median and 95th percentile. This excludes paint and network delivery. Timings depend on the machine and browser.",
   },
   { h: "Optional imports in 2.5.1" },
   {
@@ -105,7 +126,7 @@ page[2] = [
         "Terminal",
         `git clone https://github.com/tonysantana1492/sonner-ssr.git source
 cd source
-git checkout 67bad2b7c3bd0095befcd7657950d5cee06c8a38
+git checkout ${previewCommit}
 pnpm install --frozen-lockfile --ignore-scripts
 npm run build
 npm pack --ignore-scripts --pack-destination ..
