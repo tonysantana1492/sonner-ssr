@@ -6,13 +6,13 @@
       "value": 6842,
       "label": "6.8 KB"
     },
-    "median": "0.6 ms",
+    "median": "0.7 ms",
     "p95": {
-      "value": 1.700000001117587,
-      "label": "1.7 ms"
+      "value": 2,
+      "label": "2.0 ms"
     },
     "heap": {
-      "value": 2120392,
+      "value": 2120916,
       "label": "2.12 MB"
     }
   },
@@ -20,16 +20,16 @@
     "name": "Sonner SSR",
     "version": "2.6.0 preview",
     "gzip": {
-      "value": 10549,
+      "value": 10544,
       "label": "10.5 KB"
     },
     "median": "0.7 ms",
     "p95": {
-      "value": 1.300000000745058,
-      "label": "1.3 ms"
+      "value": 3,
+      "label": "3.0 ms"
     },
     "heap": {
-      "value": 2236260,
+      "value": 2235552,
       "label": "2.24 MB"
     }
   },
@@ -42,8 +42,8 @@
     },
     "median": "1.0 ms",
     "p95": {
-      "value": 2.200000001117587,
-      "label": "2.2 ms"
+      "value": 2.400000000372529,
+      "label": "2.4 ms"
     },
     "heap": {
       "value": 2202080,
@@ -57,13 +57,13 @@
       "value": 4724,
       "label": "4.7 KB"
     },
-    "median": "0.6 ms",
+    "median": "0.7 ms",
     "p95": {
-      "value": 1.900000000372529,
-      "label": "1.9 ms"
+      "value": 1.599999999627471,
+      "label": "1.6 ms"
     },
     "heap": {
-      "value": 2130112,
+      "value": 2130124,
       "label": "2.13 MB"
     }
   },
@@ -76,8 +76,8 @@
     },
     "median": "0.6 ms",
     "p95": {
-      "value": 1.799999998882413,
-      "label": "1.8 ms"
+      "value": 1.400000000372529,
+      "label": "1.4 ms"
     },
     "heap": {
       "value": 2209420,

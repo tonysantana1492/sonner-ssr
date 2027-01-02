@@ -64,7 +64,7 @@ const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/javascript");
   res.end(js);
 });
-const browser = await chromium.launch();
+let browser = await chromium.launch();
 const result = {
   node: process.version,
   esbuild: version,
@@ -106,7 +106,12 @@ try {
     );
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  for (let round = 0; round < 5; round++)
+  // Keep the first five rounds and repeat the full rotation twice in a fresh browser.
+  for (let round = 0; round < 15; round++) {
+    if (round === 5) {
+      await browser.close();
+      browser = await chromium.launch();
+    }
     for (let j = 0; j < packages.length; j++) {
       const pkg = packages[(j + round) % packages.length],
         page = await browser.newPage({ reducedMotion: "reduce" });
@@ -161,6 +166,7 @@ try {
       await page.close();
       console.log(round, pkg, usedSize);
     }
+  }
   const percentile = (a, q) =>
     a.toSorted((a, b) => a - b)[Math.ceil(a.length * q) - 1];
   for (const info of Object.values(result.packages)) {

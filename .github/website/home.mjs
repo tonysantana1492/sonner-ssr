@@ -545,6 +545,12 @@ const handset = async () => {
   }
 };
 const benchmark = async () => {
+  const data = await (await fetch(new URL("benchmarks/benchmark.json", base))).json();
+  const formats = {
+    "DOM update": (row) => row.p95.toFixed(1) + " ms",
+    "JS heap": (row) => (row.heap / 1e6).toFixed(2) + " MB",
+    Download: (row) => (row.gzip / 1000).toFixed(1) + " KB",
+  };
   for (const width of [320, 1440]) {
     const p = await open("Main", width);
     const panel = p.getByRole("region", {name:"Toast benchmarks"});
@@ -552,6 +558,12 @@ const benchmark = async () => {
       const button = panel.getByRole("button",{name});
       await button.click();
       const content = await panel.innerText();
+      const values = await panel.locator("[aria-live] > div").allInnerTexts();
+      const rows = Object.values(data.packages);
+      ok("published values " + name + " " + width,
+        values.length === rows.length && rows.every((row, i) =>
+          values[i].includes(row.version) && values[i].trim().endsWith(formats[name](row))),
+        values);
       ok(name+" "+width, await button.getAttribute("aria-pressed")==="true" && content.split(" "+unit).length===6 && content.includes("2.6.0 preview") && content.includes("2.5.1 npm") && await panel.evaluate(e=>e.scrollWidth<=e.clientWidth), content);
     }
     for (const link of await panel.getByRole("link").all()) {
