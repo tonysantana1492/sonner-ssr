@@ -394,6 +394,52 @@ const tests = {
     });
     assert.deepEqual(shown, [1, 1, 1, 2]);
   },
+  async 'a new toast schedules its expiry only once per update'(page) {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const counts = await page.evaluate(async () => {
+      render(h(Toaster));
+      await until(() => document.querySelector('.ssr-native'));
+      const schedule = window.setTimeout;
+      let starts = 0;
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms >= 59000 && ms <= 60000) starts++;
+        return schedule(fn, ms, ...args);
+      };
+      try {
+        const result = [];
+        for (const text of ['Saving', 'Saved']) {
+          toast(text, { id: 'save', duration: 60000 });
+          await until(() => cards()[0]?.textContent.includes(text));
+          await sleep(100);
+          result.push(starts);
+        }
+        return result;
+      } finally {
+        window.setTimeout = schedule;
+      }
+    });
+    assert.deepEqual(counts, [1, 2]);
+  },
+  async 'fractional widths follow a live change of direction and preserve earlier utility layers'(page) {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(async () => {
+      render(h(Toaster, { expand: true }));
+      await until(() => document.querySelector('.ssr-native'));
+      document.head.insertAdjacentHTML('afterbegin', '<style>@layer utilities{.fraction{width:201.375px}}</style>');
+      toast('Fraction', { duration: Infinity, className: 'fraction' });
+      await until(() => cards().length);
+    });
+    for (const dir of ['ltr', 'rtl']) {
+      const [width, gap] = await page.evaluate((value) => {
+        document.documentElement.dir = value;
+        const card = cards()[0];
+        const box = card.getBoundingClientRect();
+        return [box.width, card.parentElement.getBoundingClientRect().right - box.right];
+      }, dir);
+      assert(Math.abs(width - 201.375) < 0.05, dir + ' width ' + width);
+      assert(Math.abs(gap) < 0.05, dir + ' gap ' + gap);
+    }
+  },
   async 'a toast with its own width stays at its side and moves no other'(page) {
     const measure = () =>
       page.evaluate(async () => {

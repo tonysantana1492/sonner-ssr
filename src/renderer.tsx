@@ -459,8 +459,7 @@ function Notice({
 }) {
   const ref = useRef<HTMLLIElement>(null);
   const drag = useRef<{ x: number; y: number; at: number } | null>(null);
-  const resume = useRef<(() => void) | undefined>(undefined);
-  const held = useRef(reading);
+  const resume = useRef<((reading: boolean) => void) | undefined>(undefined);
   function reset(node: HTMLElement) {
     drag.current = null;
     node.style.translate = node.style.userSelect = '';
@@ -535,7 +534,8 @@ function Notice({
     // Reading one card holds the whole stack, so its neighbours do not leave or move meanwhile.
     const stack = node.parentElement ?? node;
     let hover = stack.matches(':hover') && media('(hover:hover)').matches,
-      pressed = false;
+      pressed = false,
+      held = false;
     const { felt, version } = item;
     if (felt.time?.version !== version || felt.time.ms !== ms) felt.time = { version, ms, left: ms };
     const time = felt.time;
@@ -551,13 +551,16 @@ function Notice({
     function sync() {
       stop();
       // A click leaves focus on its button. Only keyboard focus on another card holds this one.
-      if (document.hidden || held.current || node?.matches(':focus-within') || inUse(stack) || hover || pressed) return;
+      if (document.hidden || held || node?.matches(':focus-within') || inUse(stack) || hover || pressed) return;
       start = performance.now();
       // A longer wait overflows the timer of the browser, which would then fire at once.
       timer = window.setTimeout(() => expire(item, 'time'), Math.min(time.left, 2 ** 31 - 1));
     }
-    sync();
-    resume.current = sync;
+    // The effect below runs after every commit, including this first one.
+    resume.current = (reading) => {
+      held = reading;
+      sync();
+    };
     const controller = new AbortController();
     const events = { signal: controller.signal };
     document.addEventListener('visibilitychange', sync, events);
@@ -603,8 +606,7 @@ function Notice({
   }, [item, ms, waiting]);
   // A card that leaves while focused reports no blur. Look again whenever the stack changes.
   useEffect(() => {
-    held.current = reading;
-    resume.current?.();
+    resume.current?.(reading);
     item.felt.look?.();
   });
   const { icon: override = options.icons?.[item.type] } = item;
@@ -919,9 +921,6 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
           // Grid siblings share an anchor, so removing one never jumps the rest.
           const layout = (resize = false) => {
             let y = 0;
-            // The browser puts a toast that is not as wide as the list at the side where text starts.
-            const side = { center: 0.5, right: 1 }[x] ?? 0,
-              start = +(getComputedStyle(el).direction === 'rtl');
             for (const card of el.children as HTMLCollectionOf<HTMLElement>) {
               if (card.inert) continue;
               // A card scrolls by itself.
@@ -932,7 +931,8 @@ export function Toaster({ realtime, appearance, mobile, mobileBreakpoint = 600, 
                 if (resize) requestAnimationFrame(mark);
                 else mark();
               }
-              card.style.setProperty('--x', (side - start) * (el.clientWidth - card.offsetWidth) + 'px');
+              // offsetWidth rounds to whole pixels. The computed border box keeps the fraction.
+              if (!card.hasAttribute('data-own')) card.style.setProperty('--w', getComputedStyle(card).width);
               // A resizing sibling is already animated. Following it with another
               // transition makes the cards overlap until that transition catches up.
               const offset = y + 'px';

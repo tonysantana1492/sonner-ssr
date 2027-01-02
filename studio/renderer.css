@@ -10,6 +10,8 @@
   background: transparent;
   overflow: visible;
   --edge: var(--offset);
+  --start: 0;
+  --side: 0;
   --v: var(--vertical);
   /* The names of Sonner. Its own stylesheet can be on the page too, and then it agrees with this one. */
   --width: 356px;
@@ -48,12 +50,17 @@
   top: var(--offset-top);
 }
 .ssr-native[data-x-position='left'] {
+  --align: left;
   left: var(--offset-left);
 }
 .ssr-native[data-x-position='right'] {
+  --align: right;
+  --side: 1;
   right: var(--offset-right);
 }
 .ssr-native[data-x-position='center'] {
+  --align: center;
+  --side: 0.5;
   left: 50%;
   transform: translateX(-50%);
 }
@@ -89,8 +96,11 @@
   pointer-events: auto;
   overflow-wrap: anywhere;
 }
+.ssr-native:dir(rtl) {
+  --start: 1;
+}
 .ssr-native > li:not([data-own]) {
-  left: var(--x);
+  left: calc((var(--side) - var(--start)) * (100% - var(--w)));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -100,14 +110,8 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
   font: 14px/1.45 system-ui;
 }
 /* Your own JSX and unstyled toasts are as wide as what they hold, and sit on the edge of the stack. */
-.ssr-native[data-x-position='right'] > li[data-own] {
-  justify-self: right;
-}
-.ssr-native[data-x-position='left'] > li[data-own] {
-  justify-self: left;
-}
-.ssr-native[data-x-position='center'] > li[data-own] {
-  justify-self: center;
+.ssr-native > li[data-own] {
+  justify-self: var(--align);
 }
 .ssr-live {
   position: absolute;
@@ -236,14 +240,12 @@ ol:where(.ssr-native) > li:where(:not([data-own])) {
     --v: var(--mobile-y);
   }
   .ssr-native[data-x-position] {
+    --align: stretch;
     left: var(--offset-left);
     right: var(--offset-right);
     width: auto;
     max-width: none;
     transform: none;
-  }
-  .ssr-native[data-x-position] > li[data-own] {
-    justify-self: stretch;
   }
   .ssr-native [data-styled='true'] [data-content] {
     flex: 1 1 9rem;
