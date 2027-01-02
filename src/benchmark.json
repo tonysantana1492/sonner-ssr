@@ -1,0 +1,87 @@
+[
+  {
+    "name": "Sonner SSR",
+    "version": "2.5.1 npm",
+    "gzip": {
+      "value": 6842,
+      "label": "6.8 KB"
+    },
+    "median": "0.6 ms",
+    "p95": {
+      "value": 1.700000001117587,
+      "label": "1.7 ms"
+    },
+    "heap": {
+      "value": 2120392,
+      "label": "2.12 MB"
+    }
+  },
+  {
+    "name": "Sonner SSR",
+    "version": "2.6.0 preview",
+    "gzip": {
+      "value": 10549,
+      "label": "10.5 KB"
+    },
+    "median": "0.7 ms",
+    "p95": {
+      "value": 1.300000000745058,
+      "label": "1.3 ms"
+    },
+    "heap": {
+      "value": 2236260,
+      "label": "2.24 MB"
+    }
+  },
+  {
+    "name": "Sonner",
+    "version": "2.0.8",
+    "gzip": {
+      "value": 9754,
+      "label": "9.8 KB"
+    },
+    "median": "1.0 ms",
+    "p95": {
+      "value": 2.200000001117587,
+      "label": "2.2 ms"
+    },
+    "heap": {
+      "value": 2202080,
+      "label": "2.20 MB"
+    }
+  },
+  {
+    "name": "React Hot Toast",
+    "version": "2.6.1",
+    "gzip": {
+      "value": 4724,
+      "label": "4.7 KB"
+    },
+    "median": "0.6 ms",
+    "p95": {
+      "value": 1.900000000372529,
+      "label": "1.9 ms"
+    },
+    "heap": {
+      "value": 2130112,
+      "label": "2.13 MB"
+    }
+  },
+  {
+    "name": "React Toastify",
+    "version": "11.0.5",
+    "gzip": {
+      "value": 9547,
+      "label": "9.5 KB"
+    },
+    "median": "0.6 ms",
+    "p95": {
+      "value": 1.799999998882413,
+      "label": "1.8 ms"
+    },
+    "heap": {
+      "value": 2209420,
+      "label": "2.21 MB"
+    }
+  }
+]

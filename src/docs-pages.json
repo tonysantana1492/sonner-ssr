@@ -3975,44 +3975,109 @@
    ],
    [
     "Size",
-    "Small enough to forget about.",
+    "How much JavaScript does a toast need?",
     [
      {
-      "p": "This is what a browser downloads for a toast and the place it shows, minified and gzipped, with React left out."
+      "p": "We measured the first download, the time to update one visible toast and the JavaScript heap. Sonner SSR 2.5.1 is the npm build used on this site. The 2.6.0 preview comes from commit 67bad2b."
+     },
+     {
+      "h": "First download"
+     },
+     {
+      "p": "We bundled toast and its viewport with esbuild 0.28.2 in production mode. Each size sums the gzipped entry and static imports. React, React DOM and chunks loaded later are excluded. One KB is 1,000 bytes."
      },
      {
       "table": [
        [
         "Package",
-        "Size"
+        "Gzip",
+        "Page heap"
        ],
        [
         [
-         "Sonner SSR 2.5.1",
-         "6.8 KB"
+         "Sonner SSR 2.5.1 npm",
+         "6.8 KB",
+         "2.12 MB heap"
         ],
         [
-         "React Toastify 11.0.5",
-         "9.5 KB"
+         "Sonner SSR 2.6.0 preview",
+         "10.5 KB",
+         "2.24 MB heap"
         ],
         [
          "Sonner 2.0.8",
-         "9.8 KB"
+         "9.8 KB",
+         "2.20 MB heap"
+        ],
+        [
+         "React Hot Toast 2.6.1",
+         "4.7 KB",
+         "2.13 MB heap"
+        ],
+        [
+         "React Toastify 11.0.5",
+         "9.5 KB",
+         "2.21 MB heap"
         ]
        ]
       ]
      },
      {
-      "h": "Everything else is optional"
+      "p": "Heap is the median of five fresh pages after garbage collection with one toast visible. It includes React 19.2.9 and the test page. Small differences can vary between runs. One MB is 1,000,000 bytes."
      },
      {
-      "p": "You download these only if you import them. They share code, so don’t add them up."
+      "h": "Updating one toast"
+     },
+     {
+      "table": [
+       [
+        "Package",
+        "Median",
+        "95th percentile"
+       ],
+       [
+        [
+         "Sonner SSR 2.5.1 npm",
+         "0.6 ms median",
+         "1.7 ms p95"
+        ],
+        [
+         "Sonner SSR 2.6.0 preview",
+         "0.7 ms median",
+         "1.3 ms p95"
+        ],
+        [
+         "Sonner 2.0.8",
+         "1.0 ms median",
+         "2.2 ms p95"
+        ],
+        [
+         "React Hot Toast 2.6.1",
+         "0.6 ms median",
+         "1.9 ms p95"
+        ],
+        [
+         "React Toastify 11.0.5",
+         "0.6 ms median",
+         "1.8 ms p95"
+        ]
+       ]
+      ]
+     },
+     {
+      "p": "In headless Chromium 158.0.8127.0 on Linux with reduced motion, we rotated the order over five rounds. Each page created one toast and warmed up with five changes. We timed the next 30 changes from the API call until a MutationObserver saw the new text. The 95th percentile covers 95% of the 150 samples. This excludes paint and network delivery. Timings depend on the machine and browser."
+     },
+     {
+      "h": "Optional imports in 2.5.1"
+     },
+     {
+      "p": "These modules share code, so their individual sizes do not add up to the combined size."
      },
      {
       "table": [
        [
         "Part",
-        "Size"
+        "Gzip"
        ],
        [
         [
@@ -4034,13 +4099,13 @@
       "h": "Measure it yourself"
      },
      {
-      "p": "From the repository, this repeats the comparison."
+      "p": "Start in an empty directory with Node 24 and pnpm 12.23.0. The script writes all samples to benchmark.json."
      },
      {
       "code": [
        [
         "Terminal",
-        "npm run build && npm run bench:compare"
+        "git clone https://github.com/tonysantana1492/sonner-ssr.git source\ncd source\ngit checkout 67bad2b7c3bd0095befcd7657950d5cee06c8a38\npnpm install --frozen-lockfile --ignore-scripts\nnpm run build\nnpm pack --ignore-scripts --pack-destination ..\ncd ..\nnpm init -y\nnpm install --ignore-scripts sonner-ssr@2.5.1 preview@file:sonner-ssr-2.6.0.tgz react@19.2.9 react-dom@19.2.9 esbuild@0.28.2 playwright@1.66.1 sonner@2.0.8 react-hot-toast@2.6.1 react-toastify@11.0.5\nnpx playwright install chromium\ncurl -fsSLO https://tonysantana1492.github.io/sonner-ssr/benchmarks/benchmark.mjs\nnode benchmark.mjs"
        ]
       ],
       "at": "term"

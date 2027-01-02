@@ -1,4 +1,5 @@
 // Writes the home, playground and docs pages from src/. The Studio has its own build in build.mjs.
+import "./src/build-benchmark.mjs";
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
