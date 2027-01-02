@@ -544,5 +544,22 @@ const handset = async () => {
     await q.close();
   }
 };
-await run({ square, welcome, once, handset, gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
+const benchmark = async () => {
+  for (const width of [320, 1440]) {
+    const p = await open("Main", width);
+    const panel = p.getByRole("region", {name:"Toast benchmarks"});
+    for (const [name, unit] of [["DOM update","ms"],["JS heap","MB"],["Download","KB"]]) {
+      const button = panel.getByRole("button",{name});
+      await button.click();
+      const content = await panel.innerText();
+      ok(name+" "+width, await button.getAttribute("aria-pressed")==="true" && content.split(" "+unit).length===6 && content.includes("2.6.0 preview") && content.includes("2.5.1 npm") && await panel.evaluate(e=>e.scrollWidth<=e.clientWidth), content);
+    }
+    for (const link of await panel.getByRole("link").all()) {
+      const response = await p.request.get(new URL(await link.getAttribute("href"),p.url()).href);
+      ok(await link.innerText(),response.ok());
+    }
+    await p.close();
+  }
+};
+await run({ benchmark, square, welcome, once, handset, gallery, updates, upload, wheels, clear, tap, late, refused, editor, focus, pages, stack, scroll, skill, haptics, scenes, wide: real(1440), narrow: real(390), desktop: hero(1440), phone: hero(390, { hasTouch: true }), control, answers, designs, calm, size });
 await end();
